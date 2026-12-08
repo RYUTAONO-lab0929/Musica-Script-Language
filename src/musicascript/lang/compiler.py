@@ -89,6 +89,7 @@ class _Ctx:
     lets: dict[str, A.Expr]
     diags: list[Diagnostic] = field(default_factory=list)
     n_events: int = 0
+    speakers: str | None = None  # declared speaker layout name (spatial checks)
 
     def err(self, code: str, msg: str, span: A.Span = (0, 0), hint: str | None = None) -> None:
         self.diags.append(Diagnostic(code, "error", msg, span[0], span[1], hint))
@@ -123,6 +124,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
             diags.append(Diagnostic("MS201", "error", f"'{let.name}' defined twice", *let.span))
         lets[let.name] = let.expr
     ctx = _Ctx(tuning, tempo, lets, diags)
+    ctx.speakers = piece.speakers.name if piece.speakers is not None else None
 
     instruments: list[IR.DeviceDef] = []
     inst_ids: set[str] = set()
@@ -199,6 +201,19 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
     channels = piece.channels
     if not 1 <= channels <= 16:
         ctx.err("MS204", f"channels must be 1..16, got {channels}")
+    speakers = _speakers(piece, ctx)
+    if channels > 2:
+        # the plugin runtime feeds effects 1 or 2 channels; fail at compile, not at render
+        for bus_decl in piece.buses:
+            for call in bus_decl.chain:
+                if call.func.startswith("plugin."):
+                    ctx.err(
+                        "MS208",
+                        f"plugin effect '{call.func}' supports 1- or 2-channel pieces only "
+                        f"(this piece has {channels})",
+                        call.span,
+                        "use built-in fx.* effects on multichannel pieces",
+                    )
 
     errors = [d for d in ctx.diags if d.severity == "error"]
     if errors:
@@ -218,6 +233,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         seed=seed,
         duration=max(duration, 0.01),
         channels=channels,
+        speakers=speakers,
         meter=piece.meter,
         tempo=tempo.segments(),
         tuning=tuning,
@@ -686,8 +702,8 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
                 if ctx.n_events > MAX_EVENTS or cursor > MAX_DURATION_S:
                     break
         elif isinstance(item, A.ControlStmt):
-            c = _control(item, inst_kind, ctx)
-            if c and any(o.target == c.target for o in controls):
+            c = _control(item, inst_kind, part.instrument, ctx)
+            if c and any(IR.control_key(o) == IR.control_key(c) for o in controls):
                 ctx.err("MS288", f"'{c.target}' is controlled twice", item.span)
             elif c:
                 controls.append(c)
@@ -697,7 +713,75 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
     )
 
 
-def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve | None:
+def _speakers(piece: A.Piece, ctx: _Ctx) -> IR.SpeakerLayout | None:
+    """Resolve `speakers <layout>` (spatial controls are checked in `_control`)."""
+    decl = piece.speakers
+    if decl is None:
+        return None
+    if decl.name not in IR.SPEAKER_PRESETS:
+        ctx.err(
+            "MS205",
+            f"unknown speaker layout '{decl.name}'",
+            decl.span,
+            "layouts: " + ", ".join(IR.SPEAKER_PRESETS),
+        )
+        return None
+    layout = IR.speaker_layout(decl.name)
+    if len(layout.speakers) != piece.channels:
+        ctx.err(
+            "MS205",
+            f"speakers {decl.name} needs channels {len(layout.speakers)}, got {piece.channels}",
+            decl.span,
+            f"add 'channels {len(layout.speakers)}'",
+        )
+    return layout
+
+
+def _control(
+    stmt: A.ControlStmt, inst_kind: str, inst_name: str, ctx: _Ctx
+) -> IR.ControlCurve | None:
+    if "." in stmt.target:
+        # <instrument>.<param>: always the instrument parameter, never a track control
+        owner, _, param = stmt.target.rpartition(".")
+        if owner != inst_name:
+            ctx.err(
+                "MS280",
+                f"'{owner}' is not this part's instrument",
+                stmt.span,
+                f"use '{inst_name}.<param>' or a bare control name",
+            )
+            return None
+        spec = DEVICES.get(inst_kind, {}).get(param)
+        if spec is None and inst_kind.startswith("plugin."):
+            spec = Param("num", None)
+        if spec is None or spec.type not in ("db", "num", "hz", "time"):
+            ctx.err("MS280", f"{inst_kind} has no numeric parameter '{param}'", stmt.span)
+            return None
+        c = _curve(stmt, param, spec, ctx)
+        return c.model_copy(update={"device": inst_name}) if c else None
+    if stmt.target in IR.LAYOUT_TARGETS and ctx.speakers is None:
+        ctx.err(
+            "MS206",
+            f"'{stmt.target}' needs a speaker layout",
+            stmt.span,
+            "declare e.g. 'speakers ring8' with 'channels 8'"
+            + (
+                f", or write '{inst_name}.{stmt.target}' for the plugin parameter"
+                if inst_kind.startswith("plugin.")
+                else ""
+            ),
+        )
+        return None
+    if stmt.target == "pan" and ctx.speakers is not None:
+        ctx.err("MS206", "'pan' is not used with speakers; use azimuth", stmt.span)
+        return None
+    if stmt.target == "elevation":
+        ctx.warn(
+            "MS207",
+            f"layout '{ctx.speakers}' is horizontal: elevation is kept in the IR but does not "
+            "change the standalone render",
+            stmt.span,
+        )
     spec = TRACK_CONTROLS.get(stmt.target) or DEVICES.get(inst_kind, {}).get(stmt.target)
     if spec is None and inst_kind.startswith("plugin."):
         # plugin parameter: name and range are checked by runtime.plugin against what the
@@ -708,7 +792,8 @@ def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve 
             "MS280",
             f"'{stmt.target}' is not a controllable parameter of this part",
             stmt.span,
-            "track controls: gain, pan, azimuth; or a numeric parameter of the instrument",
+            "track controls: gain, pan, azimuth, elevation, distance; or a numeric parameter "
+            "of the instrument",
         )
         return None
     if stmt.target not in TRACK_CONTROLS and not spec.continuous:

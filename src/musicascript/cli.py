@@ -89,6 +89,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--json", action="store_true")
     s = asub.add_parser("show", help="show one asset (local view, includes its path)")
     s.add_argument("id")
+    s = asub.add_parser("analyze", help="measure descriptors of registered audio samples")
+    s.add_argument("--id", action="append", dest="ids", help="only this asset id (repeatable)")
+    s.add_argument("--force", action="store_true", help="re-analyse unchanged files")
+    s.add_argument("--limit", type=int, help="analyse at most N files in this run")
+    s = asub.add_parser("search", help="find analysed samples by descriptive words")
+    s.add_argument("query", help="e.g. 'dark sustained granular texture'")
+    s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--json", action="store_true", help="full per-descriptor evidence")
+    asub.add_parser("vocabulary", help="list the words `assets search` understands")
 
     c = sub.add_parser("plugins", help="VST3/AU plugin runtime (local only)")
     psub = c.add_subparsers(dest="plugins_cmd", required=True)
@@ -256,6 +265,8 @@ def _validate(file: str, ruleset: str, as_json: bool) -> int:
 
 def _assets(a: argparse.Namespace) -> int:
     from musicascript import assets
+    from musicascript.assets import analysis as sample_analysis
+    from musicascript.assets import search as sample_search
 
     try:
         roots = assets.load_roots()
@@ -302,7 +313,50 @@ def _assets(a: argparse.Namespace) -> int:
             if item is None:
                 print(f"unknown asset id '{a.id}'", file=sys.stderr)
                 return 1
+            if item["kind"] == "audio":
+                item["analysis"] = sample_analysis.get_analysis(con, a.id)
             print(json.dumps(item, indent=2, ensure_ascii=False))
+            return 0
+        if a.assets_cmd == "analyze":
+            if a.limit is not None and a.limit < 1:
+                print("--limit must be >= 1", file=sys.stderr)
+                return 2
+            if a.ids:
+                audio_ids = {x["id"] for x in assets.list_assets(con, "audio")}
+                missing = [i for i in a.ids if i not in audio_ids]
+                if missing:
+                    print(
+                        f"unknown audio asset id(s): {', '.join(missing)}"
+                        " (run `musica assets scan`)",
+                        file=sys.stderr,
+                    )
+                    return 1
+            done = sample_analysis.analyze_registry(
+                con, force=a.force, asset_ids=a.ids, limit=a.limit
+            )
+            print(json.dumps(done.to_dict(), indent=2))
+            return 0
+        if a.assets_cmd == "search":
+            res = sample_search.search(con, a.query, limit=max(1, min(a.limit, 1000)))
+            if a.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
+            if res["unknown_terms"]:
+                print(f"not in vocabulary (ignored): {', '.join(res['unknown_terms'])}")
+            if not res["terms"]:
+                print("no known descriptive words; see `musica assets vocabulary`")
+                return 1
+            if not res["results"]:
+                print("no analysed samples match (run `musica assets analyze` first?)")
+                return 0
+            for r in res["results"]:
+                print(f"{r['score']:.3f}\t{r['id']}\t{r['name']}\n\t{r['explanation']}")
+            return 0
+        if a.assets_cmd == "vocabulary":
+            for t in sample_search.VOCABULARY.values():
+                rules = ", ".join(f"{r.descriptor} {r.describe()}" for r in t.rules)
+                aliases = f" (also: {', '.join(t.aliases)})" if t.aliases else ""
+                print(f"{t.name}{aliases}: {t.meaning} -> {rules}")
             return 0
     return 0
 

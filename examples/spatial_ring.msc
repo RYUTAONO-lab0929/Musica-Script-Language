@@ -1,0 +1,26 @@
+// Spatial composition: a drone circles an 8-speaker ring while receding,
+// and a pluck pattern stays in front at a fixed distance.
+piece "Spatial ring" {
+  meta { seed: 23 }
+  tempo 90
+  tuning edo(12, a4: 440hz)
+  length 8s
+  channels 8
+  speakers ring8
+
+  instrument drone = synth.subtractive(wave: "saw", cutoff: 900hz, attack: 0.5s, release: 1s)
+  instrument pl = synth.pluck(decay: 1s, brightness: 0.5)
+
+  part orbit on drone {
+    at 0s: tone 7s at A2 vel 0.6
+    azimuth: curve(0s: 0, 8s: 360)
+    distance: curve(0s: 1, 8s: 4)
+    elevation: curve(0s: 0, 8s: 30)
+  }
+
+  part front on pl {
+    repeat 16 every 0.5s from 0s: seq [E4:0.25s, B4:0.25s] vel 0.5
+    azimuth: 0
+    distance: 2
+  }
+}

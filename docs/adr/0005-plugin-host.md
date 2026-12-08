@@ -106,3 +106,10 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
   effect automation is reachable through the runtime API but not yet from the language.
 - Plugin instrument output is stereo; on non-stereo pieces it is downmixed and spatialised
   like standalone stereo voices. Plugin effects support 1- and 2-channel pieces only.
+  With a speaker layout (IR 0.3.0, MS-023) it is folded to mono and panned by 2-D VBAP with distance
+  attenuation like any standalone track; see MUSIC_IR_SPEC "Spatial". IR 0.3.0 gives the bare track control
+  targets `elevation` / `distance` the meaning "spatial trajectory"; a plugin parameter keyed `distance` or
+  `elevation` is addressed with `device` = the instrument id (language: `<instrument>.distance`). The 0.2.0 → 0.3.0
+  migration rewrites such 0.2.0 controls to that form instead of rejecting them, and plugin parameter keys are
+  unchanged (only `gain`, `pan`, `azimuth`, `component` are reserved, for instruments and effects alike), so
+  `Bus.controls` on a plugin effect's `distance` keep working.

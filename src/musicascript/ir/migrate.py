@@ -17,7 +17,7 @@ import json
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from .models import SCHEMA_VERSION, MusicIR
+from .models import LAYOUT_TARGETS, SCHEMA_VERSION, MusicIR
 
 RawIR = dict[str, Any]
 Step = Callable[[RawIR], RawIR]
@@ -55,9 +55,37 @@ def _v010_to_v020(data: RawIR) -> RawIR:
     return data
 
 
+def _v020_to_v030(data: RawIR) -> RawIR:
+    """0.2.0 -> 0.3.0 adds the optional `MusicIR.speakers` layout and gives the track control
+    targets `elevation` / `distance` with `device` null the meaning "spatial trajectory".
+    In 0.2.0 such a control could only be an instrument parameter (e.g. a plugin parameter
+    keyed `distance`), so it is rewritten losslessly to the device-qualified form
+    (`device` = the track's instrument), which 0.3.0 still reads as that parameter. A 0.2.0
+    document has no layout, so it keeps its legacy panning and renders exactly as before.
+    Documents claiming 0.2.0 that already contain `speakers` are rejected."""
+    if "speakers" in data:
+        raise MigrationError("schema 0.2.0 has no MusicIR.speakers")
+    tracks = data.get("tracks")
+    for t in tracks if isinstance(tracks, list) else []:
+        if not isinstance(t, dict):
+            continue
+        controls = t.get("controls")
+        inst = t.get("instrument")
+        for c in controls if isinstance(controls, list) else []:
+            if (
+                isinstance(c, dict)
+                and c.get("target") in LAYOUT_TARGETS
+                and c.get("device") is None
+                and isinstance(inst, str)
+            ):
+                c["device"] = inst
+    return data
+
+
 MIGRATIONS: dict[str, Migration] = {
     "0.1.0": Migration("0.2.0", _v010_to_v020),
-    "0.2.0": Migration("0.2.0", _identity),
+    "0.2.0": Migration("0.3.0", _v020_to_v030),
+    "0.3.0": Migration("0.3.0", _identity),
 }
 
 

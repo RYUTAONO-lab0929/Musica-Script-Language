@@ -11,8 +11,9 @@ no filesystem paths, and render to non-silent audio with the standalone runtime.
 | `azimuth_8ch.json` | `src/azimuth_8ch.msc` | 8 output channels, `azimuth` curve, `repeat` |
 | `ratio_tuning.json` | `src/ratio_tuning.msc` | 7-step `ratios` tuning addressed by `^n` degrees, 7/8 meter |
 | `param_control.json` (0.2.0) | `examples/param_control.msc` | continuous instrument-param curves, bus effect-param curves (`Bus.controls`) |
+| `spatial_ring.json` (0.3.0) | `examples/spatial_ring.msc` | `ring8` speaker layout, `azimuth`/`distance`/`elevation` trajectories |
 
-The first four are frozen snapshots of schema 0.1.0 (loaded via the 0.1.0 → 0.2.0 migration); `param_control` is 0.2.0. Fixtures are not golden compiler output: do not regenerate
+The first four are frozen snapshots of schema 0.1.0 and `param_control` of 0.2.0 (all loaded via the migration chain); `spatial_ring` is 0.3.0. Fixtures are not golden compiler output: do not regenerate
 them when the compiler changes. When the schema version changes, keep these files and add
 new fixtures for the new version (see docs/MUSIC_IR_SPEC.md "Versioning").
 
@@ -24,4 +25,5 @@ uv run musica compile tests/fixtures/ir/src/tone_only.msc -o tests/fixtures/ir/t
 uv run musica compile tests/fixtures/ir/src/azimuth_8ch.msc -o tests/fixtures/ir/azimuth_8ch.json
 uv run musica compile tests/fixtures/ir/src/ratio_tuning.msc -o tests/fixtures/ir/ratio_tuning.json
 uv run musica compile examples/param_control.msc -o tests/fixtures/ir/param_control.json   # schema 0.2.0
+uv run musica compile examples/spatial_ring.msc -o tests/fixtures/ir/spatial_ring.json     # schema 0.3.0
 ```

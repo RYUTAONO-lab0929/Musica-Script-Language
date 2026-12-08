@@ -25,11 +25,37 @@ from musicascript.theory.harmony import (
     parse_key,
     roman_numeral,
 )
+from musicascript.theory.pcset import (
+    FORTE_PRIME_FORMS,
+    OffGridError,
+    forte_number,
+    forte_prime_form,
+    interval_class_vector,
+    normal_form,
+    prime_form,
+)
+from musicascript.theory.posttonal import (
+    MEDIEVAL_STYLES,
+    SERIAL_STYLES,
+    isorhythm_from_track,
+    pitch_classes,
+)
 from musicascript.theory.rulesets import get as get_ruleset
 from musicascript.theory.rulesets import names as ruleset_names
 from musicascript.theory.view import NoteView, ScoreView, Slice, tuning_key
 
 __all__ = [
+    "FORTE_PRIME_FORMS",
+    "MEDIEVAL_STYLES",
+    "OffGridError",
+    "SERIAL_STYLES",
+    "forte_number",
+    "forte_prime_form",
+    "interval_class_vector",
+    "isorhythm_from_track",
+    "normal_form",
+    "pitch_classes",
+    "prime_form",
     "COMMON_PRACTICE_STYLES",
     "Chord",
     "HarmonyLabel",

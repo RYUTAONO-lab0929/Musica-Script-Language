@@ -1,0 +1,278 @@
+"""Rhythmic transforms and medieval isorhythm (talea x color).
+
+Durations are exact `Fraction`s (ints, Fractions, `"3/8"` strings; floats via their decimal
+repr, e.g. `0.75` → 3/4). Units are whatever the caller uses (beats, breves, ...).
+
+Transforms
+----------
+- `augment(durs, f)` / `diminish(durs, f)`: multiply / divide every duration by f > 0.
+- `retrograde(seq)`, `rotate(seq, k)`: reverse; rotate left by k (any sequence).
+- `is_nonretrogradable(durs)`: the duration sequence reads the same backwards (a palindrome),
+  Messiaen's "non-retrogradable rhythm" (Olivier Messiaen, *Technique de mon langage
+  musical*, Paris: Leduc, 1944).
+- `added_value(durs, index, value, how)`: Messiaen's "added value" (same source): a short
+  value added to a rhythm, either as an extra note/rest inserted after `durs[index]`
+  (`how="insert"`) or by lengthening `durs[index]` (`how="extend"`, like adding a dot).
+  The returned list only carries durations: whether an inserted value is a note or a rest
+  is left to the caller.
+
+Isorhythm
+---------
+A *talea* is a repeating duration pattern, a *color* a repeating pitch pattern; in an
+isorhythmic tenor they are laid against each other and need not have equal lengths.
+`isorhythm(color, talea, ...)` generates the events; `rests` marks talea positions that are
+rests (they consume a duration but no color pitch); `talea_factors` gives a duration
+multiplier per talea statement (e.g. `[1, 1, Fraction(1, 2), Fraction(1, 2)]` for a
+diminution section).
+
+`detect_isorhythm(events)` finds the smallest color period (over the pitched events) and the
+smallest talea period (over durations and rest flags), allowing each talea statement to be a
+uniformly scaled copy of the first (diminution/augmentation) when the factor changes only
+between sections of at least two statements, and reports the factors. A period is only
+reported if the pattern is stated at least twice (period <= length / 2); a trailing
+incomplete statement must agree with the start of the pattern.
+
+Pitches are compared exactly as given (use integer steps, `Fraction`s or rounded cents — see
+`musicascript.theory.isorhythm_from_track`); nothing is snapped to 12-EDO.
+"""
+
+from __future__ import annotations
+
+import numbers
+from collections.abc import Hashable, Iterable, Sequence
+from dataclasses import dataclass, field
+from fractions import Fraction
+from math import lcm
+from typing import Any, Literal, TypeVar
+
+from musicascript.theory.core import TheoryError
+
+T = TypeVar("T")
+
+
+def as_duration(value: object) -> Fraction:
+    if isinstance(value, bool):
+        raise TheoryError(f"not a duration: {value!r}")
+    if isinstance(value, Fraction):
+        d = value
+    elif isinstance(value, numbers.Integral):
+        d = Fraction(int(value))
+    elif isinstance(value, float):
+        d = Fraction(repr(value))
+    elif isinstance(value, str):
+        d = Fraction(value.strip())
+    else:
+        raise TheoryError(f"not a duration: {value!r}")
+    if d <= 0:
+        raise TheoryError(f"durations must be positive, got {d}")
+    return d
+
+
+def durations(values: Iterable[object]) -> list[Fraction]:
+    return [as_duration(v) for v in values]
+
+
+def augment(durs: Iterable[object], factor: object = 2) -> list[Fraction]:
+    f = as_duration(factor)
+    return [d * f for d in durations(durs)]
+
+
+def diminish(durs: Iterable[object], factor: object = 2) -> list[Fraction]:
+    f = as_duration(factor)
+    return [d / f for d in durations(durs)]
+
+
+def retrograde(seq: Sequence[T]) -> list[T]:
+    return list(reversed(seq))
+
+
+def rotate(seq: Sequence[T], k: int) -> list[T]:
+    """Rotate left by k (`rotate([a, b, c], 1) == [b, c, a]`); negative k rotates right."""
+    if not seq:
+        return []
+    k %= len(seq)
+    return list(seq[k:]) + list(seq[:k])
+
+
+def is_nonretrogradable(durs: Iterable[object]) -> bool:
+    d = durations(durs)
+    return d == d[::-1]
+
+
+def added_value(
+    durs: Iterable[object],
+    index: int,
+    value: object | None = None,
+    how: Literal["insert", "extend"] = "insert",
+) -> list[Fraction]:
+    """Add a short value at `index` (default value: the smallest duration in the rhythm)."""
+    d = durations(durs)
+    if not d:
+        raise TheoryError("added value needs a non-empty rhythm")
+    if not -len(d) <= index < len(d):
+        raise TheoryError(f"index {index} out of range for {len(d)} durations")
+    index %= len(d)
+    v = as_duration(value) if value is not None else min(d)
+    if how == "insert":
+        return d[: index + 1] + [v] + d[index + 1 :]
+    if how == "extend":
+        return d[:index] + [d[index] + v] + d[index + 1 :]
+    raise TheoryError(f"how must be 'insert' or 'extend', got {how!r}")
+
+
+# --------------------------------------------------------------------------- isorhythm
+
+
+@dataclass(frozen=True)
+class IsoEvent:
+    pitch: Hashable | None  # None = rest
+    dur: Fraction
+
+    @property
+    def is_rest(self) -> bool:
+        return self.pitch is None
+
+
+def isorhythm(
+    color: Sequence[Hashable],
+    talea: Sequence[object],
+    *,
+    rests: Iterable[int] = (),
+    statements: int | None = None,
+    talea_factors: Sequence[object] | None = None,
+) -> list[IsoEvent]:
+    """Lay `color` against `talea`.
+
+    `statements`: number of talea statements; default = until color and talea end together
+    (lcm of the color length and the number of pitched talea positions, in pitched events).
+    `talea_factors`: per-statement duration multipliers (length = statements, or it sets the
+    number of statements when `statements` is None).
+    """
+    tal = durations(talea)
+    if not color or not tal:
+        raise TheoryError("color and talea must both be non-empty")
+    rest_idx = set(rests)
+    if any(not 0 <= i < len(tal) for i in rest_idx):
+        raise TheoryError("rest indices must lie inside the talea")
+    pitched_per_talea = len(tal) - len(rest_idx)
+    if pitched_per_talea == 0:
+        raise TheoryError("the talea has no pitched positions")
+    if statements is None:
+        if talea_factors is not None:
+            statements = len(talea_factors)
+        else:
+            statements = lcm(len(color), pitched_per_talea) // pitched_per_talea
+    if statements < 1:
+        raise TheoryError("statements must be >= 1")
+    factors = [Fraction(1)] * statements
+    if talea_factors is not None:
+        if len(talea_factors) != statements:
+            raise TheoryError("talea_factors must give one factor per talea statement")
+        factors = [as_duration(f) for f in talea_factors]
+    out: list[IsoEvent] = []
+    c = 0
+    for s in range(statements):
+        for i, d in enumerate(tal):
+            if i in rest_idx:
+                out.append(IsoEvent(None, d * factors[s]))
+            else:
+                out.append(IsoEvent(color[c % len(color)], d * factors[s]))
+                c += 1
+    return out
+
+
+def smallest_period(seq: Sequence[Any]) -> int | None:
+    """Smallest p with seq[i] == seq[i+p] for all i, stated at least twice (p <= len/2)."""
+    n = len(seq)
+    for p in range(1, n // 2 + 1):
+        if all(seq[i] == seq[i + p] for i in range(n - p)):
+            return p
+    return None
+
+
+@dataclass(frozen=True)
+class TaleaPeriod:
+    period: int  # events per talea statement
+    factors: tuple[Fraction, ...]  # duration multiplier of each (possibly partial) statement
+
+
+def talea_period(
+    durs: Sequence[object], rest_flags: Sequence[bool] | None = None, *, scaled: bool = True
+) -> TaleaPeriod | None:
+    """Smallest talea period; with `scaled`, each statement may be the first one times a
+    constant factor (diminution / augmentation).
+
+    To keep scaling from explaining any rhythm (every sequence is a "scaled" period-1
+    talea), a scaled reading is accepted only if the factor changes between *sections* of at
+    least two complete statements each (e.g. factors 1, 1, 1/2, 1/2); a trailing incomplete
+    statement must use the last section's factor."""
+    d = durations(durs)
+    flags = list(rest_flags) if rest_flags is not None else [False] * len(d)
+    if len(flags) != len(d):
+        raise TheoryError("rest_flags must match durations")
+    n = len(d)
+    for p in range(1, n // 2 + 1):
+        if any(flags[i] != flags[i % p] for i in range(n)):
+            continue
+        factors: list[Fraction] = []
+        ok = True
+        for start in range(0, n, p):
+            chunk = d[start : start + p]
+            f = chunk[0] / d[0]
+            if not scaled and f != 1:
+                ok = False
+                break
+            if any(chunk[j] != d[j] * f for j in range(len(chunk))):
+                ok = False
+                break
+            factors.append(f)
+        if ok and (not scaled or _sections_ok(factors, n % p != 0)):
+            return TaleaPeriod(p, tuple(factors))
+    return None
+
+
+def _sections_ok(factors: list[Fraction], partial_last: bool) -> bool:
+    complete = factors[:-1] if partial_last else factors
+    runs: list[list[Fraction]] = []
+    for f in complete:
+        if runs and runs[-1][0] == f:
+            runs[-1].append(f)
+        else:
+            runs.append([f])
+    if len(runs) > 1 and any(len(r) < 2 for r in runs):
+        return False
+    return not (partial_last and complete and factors[-1] != complete[-1])
+
+
+@dataclass(frozen=True)
+class IsorhythmAnalysis:
+    color_period: int | None  # pitched events per color statement
+    talea: TaleaPeriod | None
+    color: tuple[Hashable, ...] = field(default=())
+    talea_pattern: tuple[Fraction, ...] = field(default=())
+
+    @property
+    def is_isorhythmic(self) -> bool:
+        return self.talea is not None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "color_period": self.color_period,
+            "color": [str(c) for c in self.color],
+            "talea_period": self.talea.period if self.talea else None,
+            "talea": [str(t) for t in self.talea_pattern],
+            "talea_factors": [str(f) for f in self.talea.factors] if self.talea else [],
+            "isorhythmic": self.is_isorhythmic,
+        }
+
+
+def detect_isorhythm(events: Sequence[IsoEvent], *, scaled: bool = True) -> IsorhythmAnalysis:
+    pitches = [e.pitch for e in events if not e.is_rest]
+    cp = smallest_period(pitches)
+    tp = talea_period([e.dur for e in events], [e.is_rest for e in events], scaled=scaled)
+    return IsorhythmAnalysis(
+        color_period=cp,
+        talea=tp,
+        color=tuple(pitches[:cp]) if cp else (),
+        talea_pattern=tuple(e.dur for e in events[: tp.period]) if tp else (),
+    )

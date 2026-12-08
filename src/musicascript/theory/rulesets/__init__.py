@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from musicascript.theory.core import Ruleset, TheoryError
-from musicascript.theory.rulesets import chorale, common_practice, generic
+from musicascript.theory.rulesets import chorale, common_practice, generic, serial
 
 _REGISTRY: dict[str, Ruleset] = {}
 
@@ -25,7 +25,7 @@ def names() -> list[str]:
     return sorted(_REGISTRY)
 
 
-for _rs in (generic.RULESET, common_practice.RULESET, chorale.RULESET):
+for _rs in (generic.RULESET, common_practice.RULESET, chorale.RULESET, serial.RULESET):
     register(_rs)
 
 __all__ = ["get", "names", "register"]

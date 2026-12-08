@@ -43,10 +43,28 @@ def test_demo_directories_are_complete() -> None:
         assert (d.path / "ir.json").stat().st_size < 500_000
 
 
+def _same(a: Any, b: Any, path: str = "") -> None:
+    """Structural equality; floats may differ in the last bits across platforms' libm (the
+    tempo-ramp times of demo 06 do between macOS and Linux), so they compare at 1e-9 relative."""
+    if isinstance(a, float) or isinstance(b, float):
+        assert isinstance(a, int | float) and isinstance(b, int | float), path
+        assert a == pytest.approx(b, rel=1e-9, abs=1e-12), path
+    elif isinstance(a, dict):
+        assert isinstance(b, dict) and a.keys() == b.keys(), path
+        for k in a:
+            _same(a[k], b[k], f"{path}.{k}")
+    elif isinstance(a, list):
+        assert isinstance(b, list) and len(a) == len(b), path
+        for i, (x, y) in enumerate(zip(a, b, strict=True)):
+            _same(x, y, f"{path}[{i}]")
+    else:
+        assert a == b, path
+
+
 @pytest.mark.parametrize("demo", DEMOS, ids=IDS)
 def test_source_compiles_to_committed_ir(demo: Any) -> None:
     ir = build.build_ir(demo)
-    assert ir.to_json() + "\n" == (demo.path / "ir.json").read_text(encoding="utf-8")
+    _same(json.loads(ir.to_json()), _json(demo.path / "ir.json"))
     assert build.warnings_of(demo) == []
 
 

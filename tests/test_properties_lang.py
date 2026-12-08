@@ -16,9 +16,9 @@ Generator coverage (kept honest; extend it when the grammar grows):
   inside statements, blank lines, `//` comments (containing quotes, braces, `->`, `//`).
 - not covered: positional device arguments, `@name` value refs, list-valued `meta`, plugin
   devices, compile errors (the generator only emits programs that compile).
-- deliberately avoided (known bugs, each pinned by a strict xfail below): a pitchless
-  `tone <dur>` directly followed by an `at` statement (#60); a separator-less `meta` key
-  spelled like a unit after a numeric value (#63).
+- formerly avoided, now generated (regressions pinned below): a pitchless `tone <dur>`
+  directly followed by an `at` statement (#60); a separator-less `meta` key spelled like a
+  unit after a numeric value (#63).
 """
 
 from __future__ import annotations
@@ -172,9 +172,8 @@ def event_expr(draw: st.DrawFn, sc: Scope) -> Tokens:
         out = ["tone", draw(durations)] + (["at", *draw(pitch(sc))] if draw(st.booleans()) else [])
     else:
         out = draw(seq_expr(sc))
-    # A bare `tone <dur>` followed by an `at` statement does not parse (issue #60, see
-    # test_bare_tone_followed_by_at_statement), so pitchless tones always carry `vel`.
-    if draw(st.booleans()) or out[0] == "tone" and len(out) == 2:
+    # a pitchless `tone <dur>` may be followed by an `at` statement (issue #60)
+    if draw(st.booleans()):
         out += ["vel", num(draw(in_range(0.0, 1.0)))]
     return out
 
@@ -219,7 +218,7 @@ def curve_or_value(draw: st.DrawFn, p: Param, lo: float, hi: float) -> Tokens:
     return out
 
 
-UNIT_NAMES = {"ms", "khz", "hz", "db", "st", "s", "b", "c"}
+UNIT_NAMES = ["ms", "kHz", "hz", "Hz", "dB", "db", "st", "s", "b", "c"]
 TRACK_CTL = {
     "gain": (Param("db", 0.0), -60.0, 12.0),
     "pan": (Param("num", 0.0), -1.0, 1.0),
@@ -296,9 +295,9 @@ def programs(draw: st.DrawFn) -> list[Line]:
         decls.append(["channels", str(draw(st.integers(1, 4)))])
     if draw(st.booleans()):
         entries: list[Tokens] = []
-        # keys spelled like a unit need a separator after a numeric value (issue #63)
+        # keys spelled like a unit need no separator after a numeric value (issue #63)
         for k in draw(
-            st.lists(names.filter(lambda n: n not in UNIT_NAMES), max_size=3, unique=True)
+            st.lists(st.one_of(names, st.sampled_from(UNIT_NAMES)), max_size=3, unique=True)
         ):
             v = draw(
                 st.one_of(
@@ -549,23 +548,13 @@ def test_retrograde_involution_and_unit_augment(let: str, decl: str) -> None:
     assert _same(up, [(s, d, 2 * f) for s, d, f in base])
 
 
-# ---- known language bug (xfail strict: flips to a failure once fixed)
-@pytest.mark.xfail(
-    strict=True,
-    reason="grammar ambiguity: `tone <dur>` takes the next statement's `at` as its pitch "
-    "(LALR shift); GitHub issue #60",
-)
+# ---- former language bugs (were strict xfails until fixed)
 def test_bare_tone_followed_by_at_statement() -> None:
     src = 'piece "t" {\n instrument i = synth.sine()\n part p on i {\n  at 0s: tone 1s\n  at 2s: seq [C4:1b]\n }\n}\n'
     ir, _ = compile_source(src)
     assert len(ir.tracks[0].events) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="separator-less meta entry whose key is spelled like a unit is lexed as the "
-    "previous value's unit; GitHub issue #63",
-)
 def test_meta_entry_named_like_a_unit_without_separator() -> None:
     src = 'piece "t" {\n meta { seed: 7 s: 1 }\n instrument i = synth.sine()\n part p on i { at 0s: seq [C4:1b] }\n}\n'
     ir, _ = compile_source(src)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
@@ -390,7 +391,8 @@ def _syntax_diag(e: UnexpectedInput, source: str) -> Diagnostic:
     expected: set[str] = set()
     if isinstance(e, UnexpectedToken):
         expected = set(e.accepts or e.expected)
-        got = f"unexpected {e.token.type} {str(e.token)!r}"
+        kind = "AT" if e.token.type == "_AT" else e.token.type
+        got = f"unexpected {kind} {str(e.token)!r}"
     elif isinstance(e, UnexpectedCharacters):
         expected = set(e.allowed or ())
         pos = e.pos_in_stream or 0
@@ -402,6 +404,47 @@ def _syntax_diag(e: UnexpectedInput, source: str) -> Diagnostic:
         got = "unexpected end of input"
     else:
         got = "syntax error"
-    nice = sorted(x for x in expected if not x.startswith("__"))[:8]
+    # `_AT` is the keyword `at` that starts an `at <time>:` statement (grammar.lark, #60)
+    shown = {"AT" if x == "_AT" else x for x in expected}
+    nice = sorted(x for x in shown if not x.startswith("__"))[:8]
     hint = f"expected one of: {', '.join(nice)}" if nice else None
+    spaced = _spaced_unit_near(source, _error_offset(e, source))
+    if spaced is not None:
+        number, unit = spaced
+        hint = (
+            f"a unit must directly follow its number: write {number}{unit}, not {number} {unit}"
+            + (f"; {hint}" if hint else "")
+        )
     return Diagnostic("MS100", "error", got, line, col, hint)
+
+
+def _error_offset(e: UnexpectedInput, source: str) -> int:
+    if isinstance(e, UnexpectedToken) and e.token.start_pos is not None:
+        return int(e.token.start_pos)
+    if isinstance(e, UnexpectedEOF):
+        return len(source)
+    return int(getattr(e, "pos_in_stream", 0) or 0)
+
+
+_UNIT_NAMES = r"(?:ms|kHz|hz|Hz|dB|db|st|s|b|c|%)"
+_SPACED_UNIT = re.compile(
+    r"(?<![\w.])([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))[ \t\r\n]+(" + _UNIT_NAMES + r")(?![\w])"
+)
+_BLANK_TAIL = re.compile(r"(?:\s|//[^\n]*)*")
+_STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*')
+
+
+def _spaced_unit_near(source: str, offset: int) -> tuple[str, str] | None:
+    """`<number> <unit>` with whitespace in between, at or just before a syntax error.
+
+    Since #63 a unit must touch its number (`1b`, as LANGUAGE_SPEC.md always said); older
+    sources with `1 b` now fail to parse, and this names the cause instead of only the
+    expected tokens. Strings and comments are masked so their text never matches.
+    """
+    masked = _STRING_OR_COMMENT.sub(lambda m: " " * len(m.group(0)), source)
+    for m in _SPACED_UNIT.finditer(masked, 0, min(len(masked), offset + 64)):
+        if m.start() <= offset <= m.end() or (
+            m.end() < offset and _BLANK_TAIL.fullmatch(source, m.end(), offset)
+        ):
+            return m.group(1), m.group(2)
+    return None

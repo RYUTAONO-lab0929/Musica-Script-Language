@@ -136,6 +136,19 @@ class Ruleset:
         }
 
 
+def normalize_style(tag: object) -> str:
+    """Canonical style tag: lower case, `-` and spaces folded to `_` ("Common-Practice" ->
+    "common_practice")."""
+    return "_".join(str(tag).strip().lower().replace("-", " ").split())
+
+
+def rule_applies(rule: Rule, style: object) -> bool:
+    """False if the rule declares its own style scope and the piece's style is outside it."""
+    if not rule.scope or style is None:
+        return True
+    return normalize_style(style) in rule.scope
+
+
 def severity_of(kind: RuleKind) -> str:
     return _SEVERITY[kind]
 

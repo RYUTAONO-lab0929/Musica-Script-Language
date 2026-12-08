@@ -27,13 +27,14 @@ from functools import cmp_to_key
 from itertools import combinations
 
 from musicascript.theory.core import Rule, Ruleset, Violation
+from musicascript.theory.harmony import COMMON_PRACTICE_STYLES
 from musicascript.theory.view import NoteView, ScoreView, Slice, midi_name
 
 NAME = "common_practice.basic"
-STYLES = frozenset({"common_practice", "tonal", "baroque", "classical", "romantic"})
+STYLES = COMMON_PRACTICE_STYLES
 
 
-class _VoiceOrder:
+class VoiceOrder:
     """Pairwise upper/lower relation from co-sounding slices."""
 
     def __init__(self, view: ScoreView, slices: list[Slice]) -> None:
@@ -64,9 +65,21 @@ class _VoiceOrder:
         return -1 if self.above(a, b) else 1
 
 
-def _parallels(view: ScoreView, pc_interval: int, label: str, rule_id: str) -> list[Violation]:
+def parallels(
+    view: ScoreView,
+    pc_interval: int,
+    label: str,
+    rule_id: str,
+    *,
+    contrary: bool = False,
+) -> list[Violation]:
+    """Two voices form the same perfect interval (mod octave) at consecutive common sonorities.
+
+    `contrary=False`: both voices move in the same direction (hard "parallels").
+    `contrary=True`: both voices move in opposite directions ("by contrary motion", soft).
+    """
     slices = view.grid_slices
-    order = _VoiceOrder(view, slices)
+    order = VoiceOrder(view, slices)
     out: list[Violation] = []
     last: dict[tuple[str, str], tuple[NoteView, NoteView]] = {}
     for s in slices:
@@ -79,50 +92,72 @@ def _parallels(view: ScoreView, pc_interval: int, label: str, rule_id: str) -> l
                 continue
             u1, l1 = prev
             du, dl = u2.midi - u1.midi, l2.midi - l1.midi
-            if du == 0 or dl == 0 or (du > 0) != (dl > 0):
-                continue  # oblique, static or contrary motion
+            if du == 0 or dl == 0:
+                continue  # oblique or static motion
+            if ((du > 0) == (dl > 0)) == contrary:
+                continue  # wrong kind of motion for this check
             if abs(u1.midi - l1.midi) % 12 != pc_interval:
                 continue
             if abs(u2.midi - l2.midi) % 12 != pc_interval:
                 continue
-            out.append(_parallel_violation(rule_id, label, upper, lower, (u1, l1, u2, l2)))
+            out.append(
+                _parallel_violation(rule_id, label, upper, lower, (u1, l1, u2, l2), contrary)
+            )
     return out
 
 
 def _parallel_violation(
-    rule_id: str, label: str, upper: str, lower: str, notes: tuple[NoteView, ...]
+    rule_id: str,
+    label: str,
+    upper: str,
+    lower: str,
+    notes: tuple[NoteView, ...],
+    contrary: bool = False,
 ) -> Violation:
     u1, l1, u2, l2 = notes
+    motion = " by contrary motion" if contrary else ""
+    fixes = (
+        (
+            f"keep one of '{upper}' / '{lower}' on a common tone (oblique motion)",
+            f"change the second sonority so the voices form a third or sixth instead of {label}",
+        )
+        if contrary
+        else (
+            f"move '{upper}' or '{lower}' in contrary or oblique motion",
+            f"change the second sonority so the voices form a third or sixth instead of {label}",
+        )
+    )
     return Violation(
         rule=rule_id,
-        kind="hard",
+        kind="soft" if contrary else "hard",
         location=u2.location(),
         related=(l2.location(), u1.location(), l1.location()),
         reason=(
-            f"parallel {label} between '{upper}' and '{lower}': "
+            f"parallel {label}{motion} between '{upper}' and '{lower}': "
             f"{midi_name(l1.midi)}/{midi_name(u1.midi)} -> "
             f"{midi_name(l2.midi)}/{midi_name(u2.midi)} "
             f"at {u1.start:g}s -> {u2.start:g}s"
         ),
-        fix_candidates=(
-            f"move '{upper}' or '{lower}' in contrary or oblique motion",
-            f"change the second sonority so the voices form a third or sixth instead of {label}",
-            f'if intentional, add the rule id to meta: allow: "{rule_id}"',
-        ),
+        fix_candidates=(*fixes, f'if intentional, add the rule id to meta: allow: "{rule_id}"'),
     )
 
 
 def _check_fifths(view: ScoreView) -> list[Violation]:
-    return _parallels(view, 7, "fifths", f"{NAME}.parallel_fifths")
+    return parallels(view, 7, "fifths", f"{NAME}.parallel_fifths")
 
 
 def _check_octaves(view: ScoreView) -> list[Violation]:
-    return _parallels(view, 0, "octaves/unisons", f"{NAME}.parallel_octaves")
+    return parallels(view, 0, "octaves/unisons", f"{NAME}.parallel_octaves")
 
 
 def _check_crossing(view: ScoreView) -> list[Violation]:
+    return crossing(view, f"{NAME}.voice_crossing")
+
+
+def crossing(view: ScoreView, rule_id: str) -> list[Violation]:
+    """Adjacent currently-sounding voices (by `VoiceOrder`) whose pitches are inverted."""
     slices = view.grid_slices
-    order = _VoiceOrder(view, slices)
+    order = VoiceOrder(view, slices)
     out: list[Violation] = []
     seen: set[tuple[str, int, str, int]] = set()
     for s in slices:
@@ -137,7 +172,7 @@ def _check_crossing(view: ScoreView) -> list[Violation]:
             seen.add(key)
             out.append(
                 Violation(
-                    rule=f"{NAME}.voice_crossing",
+                    rule=rule_id,
                     kind="soft",
                     location=u.location(),
                     related=(lo.location(),),

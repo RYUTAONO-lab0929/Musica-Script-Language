@@ -295,7 +295,8 @@ def test_retention_after_job_never_touches_running_job(
         assert (_jobs_dir(tmp_path) / quick["id"] / "mix.wav").is_file()
         assert c.get(f"/jobs/{old}").json()["status"] == "expired"
         assert not (_jobs_dir(tmp_path) / old).exists()
-        assert not (_jobs_dir(tmp_path) / ".trash").exists()  # deleted, not just moved
+        trash = _jobs_dir(tmp_path) / ".trash"  # deleted, not just moved
+        assert not trash.exists() or not any(trash.iterdir())
         assert (running_dir / "partial.bin").is_file()
         assert c.get(f"/jobs/{long_id}").json()["status"] == "running"
         assert c.post(f"/jobs/{long_id}/cancel").json()["status"] == "cancelled"
@@ -495,6 +496,61 @@ def test_leftover_trash_cleaned_on_startup(tmp_path: Path, home: Path) -> None:
     with _make_client(tmp_path):
         assert not trash.exists()
         assert (precious / "keep.txt").is_file()
+
+
+# ---------------------------------------------------------------- review fixes (#61)
+def test_refused_submit_never_prunes(tmp_path: Path, home: Path) -> None:
+    """A submit refused with JobLimitError must not expire or delete a finished job."""
+    kept = _seed(tmp_path, 1)
+    m = _manager(tmp_path, max_pending_jobs=1, max_retained_jobs=1)
+    try:
+        assert (_jobs_dir(tmp_path) / kept).is_dir()  # within the limit at startup
+        busy = jobs_mod.Job("f" * 32, "render", _jobs_dir(tmp_path) / ("f" * 32), {}, 60.0)
+        m._jobs[busy.id] = busy  # the pending limit is reached
+        try:
+            with pytest.raises(jobs_mod.JobLimitError):
+                m.submit("render", {"source": "piece {", "sample_rate": 22050})
+        finally:
+            m._jobs.pop(busy.id)
+        assert (_jobs_dir(tmp_path) / kept).is_dir()
+        assert [(r["id"], r["status"]) for r in _db_rows(tmp_path)] == [(kept, "completed")]
+    finally:
+        m.shutdown()
+
+
+def test_trash_dir_removed_between_create_and_rename(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`.trash` disappearing right after `_private_dir` (another thread or a user removing it)
+    must not make retention skip the job: it is recreated and the move retried."""
+    m = _manager(tmp_path, max_retained_jobs=0)
+    try:
+        old = _seed(tmp_path, 1)  # written after the startup pass
+        trash_dir = _jobs_dir(tmp_path) / ".trash"
+        real = jobs_mod._private_dir
+        removed: list[Path] = []
+
+        def private_then_rmdir(p: Path) -> None:
+            real(p)
+            if p == trash_dir and not removed:
+                p.rmdir()  # the interleaving: gone before the rename
+                removed.append(p)
+
+        monkeypatch.setattr(jobs_mod, "_private_dir", private_then_rmdir)
+        with m._lock:
+            trash = m._prune()
+        assert removed == [trash_dir]
+        assert len(trash) == 1 and trash[0].parent == trash_dir and trash[0].is_dir()
+        assert not (_jobs_dir(tmp_path) / old).exists()
+        assert [r["status"] for r in _db_rows(tmp_path)] == ["expired"]
+        assert trash_dir.stat().st_mode & 0o777 == 0o700
+        m._empty_trash(trash)
+        # emptied, but the dir itself stays while the server runs (no rmdir race)
+        assert trash_dir.is_dir() and not any(trash_dir.iterdir())
+    finally:
+        m.shutdown()
+    _manager(tmp_path).shutdown()  # startup removes the empty trash dir
+    assert not trash_dir.exists()
 
 
 def test_history_files_are_private(tmp_path: Path, home: Path, hello_src: str) -> None:

@@ -14,7 +14,10 @@
 - Retention runs on startup, on submit and after every job: finished job dirs beyond the
   limits are moved into `<jobs_dir>/.trash/` under the lock and deleted outside it (only
   direct, non-symlink children of the jobs root; never an active job's dir, nor the job that
-  has just finished). Their history rows become `expired` and lose the result body.
+  has just finished). Their history rows become `expired` and lose the result body. The
+  `.trash` dir itself is removed only on startup (under the home lock, before any job thread
+  exists), so a concurrent retention pass never loses it between creating and using it.
+- A submit refused for the job limit changes nothing: the limit is checked before retention.
 """
 
 from __future__ import annotations
@@ -229,6 +232,11 @@ class JobManager:
             with self._lock:
                 trash = self._prune()
             self._empty_trash(trash)
+            # no job thread exists yet: the only time `.trash` itself may go
+            try:
+                self._trash_dir.rmdir()  # only if empty; never follows a symlink
+            except OSError:
+                pass
         except BaseException:
             self._home_lock.close()
             raise
@@ -247,14 +255,12 @@ class JobManager:
             self.settings.render_timeout_s if kind == "render" else self.settings.compose_timeout_s
         )
         with self._lock:
+            # before retention: a refused submit must not expire or delete a finished job
+            self._check_job_limit()
             trash = self._safe_prune(reserve=1)
         self._empty_trash(trash)  # before the free-space check
         with self._lock:
-            active = len(self._jobs)
-            if active >= self.settings.max_pending_jobs:
-                raise JobLimitError(
-                    f"too many active jobs ({active}); limit is {self.settings.max_pending_jobs}"
-                )
+            self._check_job_limit()  # again: other submits may have run meanwhile
             if shutil.disk_usage(self.settings.jobs_dir).free < self.settings.min_free_bytes:
                 raise JobStorageError("not enough free disk space for a new job")
             job_id = uuid.uuid4().hex
@@ -312,6 +318,14 @@ class JobManager:
         self._home_lock.close()  # releases the flock
 
     # ------------------------------------------------------------ internals
+    def _check_job_limit(self) -> None:
+        # caller holds self._lock
+        active = len(self._jobs)
+        if active >= self.settings.max_pending_jobs:
+            raise JobLimitError(
+                f"too many active jobs ({active}); limit is {self.settings.max_pending_jobs}"
+            )
+
     def _row(self, job: Job) -> dict[str, Any]:
         return {
             "id": job.id,
@@ -515,12 +529,8 @@ class JobManager:
                 and (s.job_ttl_s is None or now - ts <= s.job_ttl_s)
             ):
                 continue
-            _private_dir(self._trash_dir)
-            target = self._trash_dir / f"{d.name}-{uuid.uuid4().hex[:8]}"
-            try:
-                d.rename(target)  # same file system: atomic, fast; deleted outside the lock
-            except OSError:
-                log.warning("retention could not move job %s", d.name)
+            target = self._move_to_trash(d)
+            if target is None:
                 continue
             trash.append(target)
             count -= 1
@@ -534,8 +544,33 @@ class JobManager:
                 log.exception("could not mark pruned jobs as expired")
         return trash
 
+    def _move_to_trash(self, d: Path) -> Path | None:
+        """Rename a job dir into the trash dir (caller holds self._lock); None on failure.
+
+        `.trash` is not removed while the server runs, but if it vanishes between being
+        created and the rename anyway (removed by hand), it is recreated and the rename is
+        retried once instead of leaving the job for a later pass."""
+        for attempt in (1, 2):
+            _private_dir(self._trash_dir)
+            target = self._trash_dir / f"{d.name}-{uuid.uuid4().hex[:8]}"
+            try:
+                d.rename(target)  # same file system: atomic, fast; deleted outside the lock
+            except FileNotFoundError:
+                if attempt == 1 and not self._trash_dir.exists():
+                    continue  # the trash dir went away: recreate it and retry
+                log.warning("retention could not move job %s", d.name)
+                return None
+            except OSError:
+                log.warning("retention could not move job %s", d.name)
+                return None
+            return target
+        log.warning("retention could not move job %s", d.name)
+        return None
+
     def _empty_trash(self, paths: Iterable[Path]) -> None:
-        """Delete trash entries (outside self._lock). Only children of the trash dir."""
+        """Delete trash entries (outside self._lock). Only children of the trash dir.
+        The trash dir itself stays (see `__init__`): removing it here would race with a
+        retention pass in another thread."""
         trash = self._trash_dir
         for p in paths:
             if p.parent != trash:
@@ -544,10 +579,6 @@ class JobManager:
                 p.unlink(missing_ok=True)
             else:
                 shutil.rmtree(p, ignore_errors=True)  # removes symlinks, never follows them
-        try:
-            trash.rmdir()  # only if empty
-        except OSError:
-            pass
 
     @staticmethod
     def _collect(job: Job, exitcode: int | None) -> JobStatus:

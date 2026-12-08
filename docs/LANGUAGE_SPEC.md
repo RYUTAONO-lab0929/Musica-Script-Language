@@ -60,6 +60,9 @@ Part items:
 - `at <time>: <event> [vel <0..1>]`
 - `repeat <n> every <time> from <time>: <event> [vel x]`
 - `<control>: <value>` or `<control>: curve(<time>: <value>, ...) [interp linear|exp|step|smooth]`
+- Positions count from 0 at the start of the piece (or of the section instance, see Sections). A position before
+  that start — `at -1s`, `repeat ... from -1b`, or a `repeat` whose negative `every` steps below 0 — is an error
+  (MS232, once per statement), as is a position or curve-point time too large to be a finite number of seconds.
 
 Events/expressions:
 - `seq [item, ...]` where item = `<pitch>:<dur> [{params}]` | `rest:<dur>` | `chord [<pitch>, ...]:<dur> [{params}]` | `<name>` | `<call>`
@@ -212,7 +215,8 @@ form [A * 2, B, A]                             // order and repetition; without 
   kept and overlaps the next section (warning MS312, once per section). A section with neither material nor length is
   an error (MS313).
 - Inside a section, a position in `b` counts beats from the beat at which the instance starts; `s`/`ms` are seconds
-  from its start.
+  from its start. A position never precedes the instance start (MS232), even when the absolute
+  time would still be ≥ 0.
 - Every instance is evaluated anew, so `choose` inside a repeated section can differ per repeat.
 - The compiler records every instance in Music IR `form` (`{name, start, end, occurrence}`, schema 0.5.0); the events
   themselves are in the parts' tracks.
@@ -354,6 +358,7 @@ measurements, not guarantees for other machines. The budget leaves room for v0.1
 | MS212 | seed is not an integer in 0..2^53−1 |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |
+| MS232 | event position before the start of its piece or section (`at`, `repeat ... from`/`every`), or a position / curve-point time that is not a finite time |
 | MS240–242 | pitch errors |
 | MS250–251 | unknown names / wrong expression kind |
 | MS252 | arithmetic or comparison on incompatible values, division by zero, non-finite result |

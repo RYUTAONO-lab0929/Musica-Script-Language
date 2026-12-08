@@ -68,7 +68,9 @@ class TempoMap:
         return f"TempoMap(bpm0={self.bpm0!r}, bpm1={self.bpm1!r}, ramp_beats={self.ramp!r})"
 
     def seconds(self, beat: float) -> float:
-        if self.ramp <= 0:
+        # before beat 0 the initial tempo holds (keeps negative times defined under a ramp,
+        # where the log formula would leave its domain; such positions are reported as MS232)
+        if self.ramp <= 0 or beat < 0:
             return beat * 60.0 / self.bpm0
         k = (self.bpm1 - self.bpm0) / self.ramp
         b = min(beat, self.ramp)
@@ -79,7 +81,7 @@ class TempoMap:
         return t
 
     def beats(self, seconds: float) -> float:
-        if self.ramp <= 0:
+        if self.ramp <= 0 or seconds < 0:
             return seconds * self.bpm0 / 60.0
         k = (self.bpm1 - self.bpm0) / self.ramp
         t_ramp = self.seconds(self.ramp)
@@ -1694,29 +1696,84 @@ def _place(
         t += dur
 
 
+def _position_ok(start: float, offset: str | None, frame: str, span: A.Span, ctx: _Ctx) -> bool:
+    """MS232: an event position must be a finite time, not before the start of its frame.
+
+    `offset` is the offending position as written (e.g. `-1s`) when it lies before the frame
+    start, else None. A position that is valid as written can still overflow to a
+    non-finite time (a huge beat count at a slow tempo); that is reported here too, before
+    it reaches IR validation.
+    """
+    if offset is not None:
+        ctx.err(
+            "MS232",
+            f"position {offset} is before the start of {frame}",
+            span,
+            f"positions count from 0 at the start of {frame}; use 0s or later",
+        )
+        return False
+    if not math.isfinite(start) or start < 0:
+        ctx.err(
+            "MS232",
+            "position is too large to be represented as a time",
+            span,
+            f"events must end within {MAX_DURATION_S:.0f}s; use a smaller position",
+        )
+        return False
+    return True
+
+
 def _place_items(
-    items: tuple[A.PartItem, ...], origin: float, events: Events, inst: IR.DeviceDef, ctx: _Ctx
+    items: tuple[A.PartItem, ...],
+    origin: float,
+    events: Events,
+    inst: IR.DeviceDef,
+    ctx: _Ctx,
+    frame: str = "the piece",
 ) -> None:
-    """Place the `at` / `repeat` statements of `items`, with times relative to `origin`."""
+    """Place the `at` / `repeat` statements of `items`, with times relative to `origin`
+    (the start of `frame`: the piece, or a section instance)."""
     for item in items:
         if isinstance(item, A.AtStmt):
-            start = _rel_seconds(item.time, origin, ctx, item.span)
-            _place(start, item.event, item.span, events, inst, ctx)
+            q = item.time
+            span = q.span if q.span != (0, 0) else item.span
+            below = f"{q.value:g}{q.unit}" if q.value < 0 else None
+            # check before converting: a negative beat count has no meaning under the tempo map
+            if below is not None:
+                _position_ok(0.0, below, frame, span, ctx)
+                continue
+            start = _rel_seconds(q, origin, ctx, item.span)
+            if _position_ok(start, None, frame, span, ctx):
+                _place(start, item.event, item.span, events, inst, ctx)
         elif isinstance(item, A.RepeatStmt):
             if not 1 <= item.count <= MAX_REPEAT:
                 ctx.err("MS263", f"repeat count must be 1..{MAX_REPEAT}", item.span)
                 continue
             q = item.start
+            if q.value < 0:
+                _position_ok(0.0, f"{q.value:g}{q.unit}", frame, item.span, ctx)
+                continue
             cursor = _rel_seconds(q, origin, ctx, item.span)
             for i in range(item.count):
                 if item.every.unit != q.unit:
                     # advance in seconds, measuring each step at its own position (tempo ramps)
                     if i > 0:
                         cursor += _dur_seconds_at(item.every, cursor, ctx)
-                    start = cursor
+                    rel = cursor - origin
+                    below = f"{rel:g}s" if rel < -1e-9 else None
+                    start = max(cursor, origin)  # absorb round-off at the frame start
                 else:
-                    pos = A.Quantity(q.value + i * item.every.value, q.unit)
-                    start = _rel_seconds(pos, origin, ctx, item.span)
+                    value = q.value + i * item.every.value
+                    below = f"{value:g}{q.unit}" if value < 0 else None
+                    start = (
+                        _rel_seconds(A.Quantity(value, q.unit), origin, ctx, item.span)
+                        if below is None
+                        else 0.0
+                    )
+                if below is not None:
+                    below = f"{below} (repetition {i + 1})"
+                if not _position_ok(start, below, frame, item.span, ctx):
+                    break  # once per statement
                 _place(start, item.event, item.span, events, inst, ctx)
                 if ctx.n_events > MAX_EVENTS or cursor > MAX_DURATION_S:
                     break
@@ -1807,7 +1864,7 @@ def _form(
                 inst = valid[sp.part][1]
                 evs = events[sp.part]
                 before = len(evs)
-                _place_items(sp.items, origin, evs, inst, ctx)
+                _place_items(sp.items, origin, evs, inst, ctx, f"section '{sec.name}'")
                 material_end = max([material_end] + [e.start + e.dur for e in evs[before:]])
             if sec.length is not None:
                 end = origin + _dur_seconds_at(sec.length, origin, ctx)
@@ -2034,7 +2091,16 @@ def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.Control
             unit = {"db": "dB", "hz": "hz", "time": "s, ms or b", "num": "a number or %"}[spec.type]
             ctx.err("MS282", f"{stmt.target} expects {unit}", span)
             return None
-        pts.append((_to_seconds_abs(tq, ctx, span), v))
+        t = _to_seconds_abs(tq, ctx, span)
+        if not math.isfinite(t):
+            ctx.err(
+                "MS232",
+                "curve point time is too large to be represented as a time",
+                span,
+                f"place curve points within the {MAX_DURATION_S:.0f}s piece limit",
+            )
+            return None
+        pts.append((t, v))
     if [t for t, _ in pts] != sorted(t for t, _ in pts):
         ctx.err("MS283", "curve points must be in ascending time order", stmt.span)
         return None

@@ -1,0 +1,40 @@
+# SYNTHETIC TEST PROFILE. It describes no real composer, period, work or culture.
+format_version: "0.1.0"
+id: test.synthetic-tonal
+kind: work-group
+name: Synthetic tonal test profile (fictional)
+summary: Exercises every binding type of the profile format with fictional claims.
+parent: test.synthetic-parent
+scope:
+  tunings: [edo12]
+  styles: [tonal]
+  period: {label: fictional}
+dimensions:
+  voice_leading:
+    - id: avoids-parallel-fifths
+      statement: The fictional test repertoire avoids parallel fifths between voices.
+      sources: [{id: TEST-0001, locator: "synthetic section 1"}]
+      status: hypothesis
+      confidence: low
+      rules:
+        - {rule: common_practice.basic.parallel_fifths, kind: hard}
+        - {rule: common_practice.basic.voice_crossing, kind: soft}
+    - id: allows-parallel-octaves
+      statement: The fictional test repertoire deliberately doubles voices in octaves.
+      sources: [{id: TEST-0001}, {id: TEST-0002}]
+      status: hypothesis
+      confidence: low
+      rules:
+        - {rule: common_practice.basic.parallel_octaves, kind: intentional-exception}
+  melody:
+    - id: wide-range
+      statement: Fictional melodies stay within a configurable range.
+      sources: [{id: TEST-0002}]
+      status: hypothesis
+      confidence: medium
+      rules:
+        - {rule: generic.ranges.out_of_range, kind: hard}
+      algorithms:
+        - {id: test.synthetic_melody_walk, status: planned}
+limitations:
+  - Synthetic fixture for loader tests only; it carries no musical knowledge.

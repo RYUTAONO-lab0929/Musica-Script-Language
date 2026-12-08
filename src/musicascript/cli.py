@@ -79,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
 
     c = sub.add_parser("analyze", help="analyze a WAV file")
     c.add_argument("wav")
+    c.add_argument(
+        "--v2", action="store_true", help="evaluation v2: + BS.1770 loudness/LRA and structure"
+    )
+    c.add_argument("--png", help="also write a log-frequency spectrogram PNG here")
 
     c = sub.add_parser("fmt", help="format a .msc file")
     c.add_argument("file")
@@ -111,6 +115,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--max-wall-s", type=float, default=900.0, help="wall time (hard max 3600)")
     c.add_argument("--max-est-tokens", type=int, default=400_000)
     c.add_argument("--review-rounds", type=int, default=1, help="critic -> arranger rounds")
+    c.add_argument(
+        "--min-improvement",
+        type=float,
+        default=0.05,
+        help="objective-check deficit improvement that counts as progress",
+    )
+    c.add_argument("--patience", type=int, default=2, help="non-improving versions before stopping")
     c.add_argument("--no-assets", action="store_true", help="do not search the asset registry")
     c.add_argument("--sample-rate", type=int, default=48000)
 
@@ -227,8 +238,28 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "export":
             return _export(a.file, a.format, a.out)
         if a.cmd == "analyze":
+            if a.v2:
+                from musicascript.analysis.evaluate import MAX_EVAL_SECONDS, evaluate
+
+                info = sf.info(a.wav)
+                if info.frames > MAX_EVAL_SECONDS * info.samplerate:
+                    print(
+                        f"error: {info.duration:.0f} s is longer than the {MAX_EVAL_SECONDS:.0f} s "
+                        "limit of analyze --v2",
+                        file=sys.stderr,
+                    )
+                    return 1
             x, sr = sf.read(a.wav, always_2d=True)
-            print(json.dumps(analyze(x, sr), indent=2))
+            if a.v2:
+                rep = evaluate(x, sr)
+            else:
+                rep = analyze(x, sr)
+            if a.png:
+                from musicascript.analysis import spectrogram_file
+                from musicascript.analysis.image import spectrogram_png
+
+                spectrogram_png(spectrogram_file(a.wav), a.png)
+            print(json.dumps(rep, indent=2, default=float))
             return 0
         if a.cmd == "fmt":
             out = format_source(_read(a.file))
@@ -259,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
                 max_wall_s=a.max_wall_s,
                 max_est_tokens=a.max_est_tokens,
                 review_rounds=a.review_rounds,
+                min_improvement=a.min_improvement,
+                patience=a.patience,
             )
             result = compose_team(
                 a.prompt,

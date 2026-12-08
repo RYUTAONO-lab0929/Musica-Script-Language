@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from musicascript.analysis import analyze
+from musicascript.analysis.evaluate import evaluate, objective_deficit
 from musicascript.assets.loader import AssetError
 from musicascript.ir.models import MusicIR
 from musicascript.lang.compiler import compile_source
@@ -52,9 +52,9 @@ from .roles import (
     render_prompt,
     role_spec,
 )
+from .stopping import TOKEN_ESTIMATE, StopPolicy, StopTracker, est_tokens
 
-REPORT_VERSION = "0.1.0"
-TOKEN_ESTIMATE = "ceil(chars / 4) heuristic over system + prompt + reply; not a tokenizer count"
+REPORT_VERSION = "0.2.0"
 
 HARD_MAX_ITERATIONS = 8
 HARD_MAX_CALLS = 30
@@ -75,6 +75,11 @@ class Budget:
     usd_per_mtok_in: float | None = None
     usd_per_mtok_out: float | None = None
     review_rounds: int = 1  # critic -> arranger revision rounds
+    # Revise-loop stop criteria on the objective-check deficit (agent.stopping): stop the
+    # critic -> arranger rounds once `patience` rendered versions in a row improved the best
+    # deficit by less than `min_improvement` while some objective check still fails.
+    min_improvement: float = 0.05
+    patience: int = 2
     # Output tokens assumed for the next reply in the pre-call token/cost check. A single
     # reply can still overshoot it; the caps then stop the run before the following call.
     assumed_output_tokens: int = 4000
@@ -88,6 +93,8 @@ class Budget:
             max_est_tokens=max(1, self.max_est_tokens),
             review_rounds=max(0, min(self.review_rounds, 3)),
             assumed_output_tokens=max(0, self.assumed_output_tokens),
+            min_improvement=max(0.0, self.min_improvement),
+            patience=max(1, self.patience),
         )
 
 
@@ -96,10 +103,6 @@ class Stop(Exception):
         super().__init__(reason)
         self.reason = reason
         self.detail = detail
-
-
-def est_tokens(text: str) -> int:
-    return math.ceil(len(text) / 4)
 
 
 @dataclass
@@ -115,6 +118,8 @@ class Version:
     render_report: dict[str, Any] | None = None
     analysis: dict[str, Any] | None = None
     audio_problems: list[str] = field(default_factory=list)
+    deficit: dict[str, Any] | None = None
+    stop_decision: dict[str, Any] | None = None
     ir: MusicIR | None = field(default=None, repr=False)
     result: RenderResult | None = field(default=None, repr=False)
 
@@ -136,6 +141,8 @@ class Version:
             "render_report": self.render_report,
             "analysis": self.analysis,
             "audio_problems": self.audio_problems,
+            "objective_deficit": self.deficit,
+            "stop_decision": self.stop_decision,
         }
 
 
@@ -168,6 +175,16 @@ class TeamRun:
         self.role_log: list[dict[str, Any]] = []
         self.versions: list[Version] = []
         self.guide = language_guide()
+        # Wall time, cost and iteration caps are enforced by `Budget`; the tracker only adds
+        # the deficit-based criteria (target is None: passing checks never skips the critic).
+        self.tracker = StopTracker(
+            StopPolicy(
+                max_iterations=HARD_MAX_ITERATIONS,
+                min_improvement=self.budget.min_improvement,
+                patience=self.budget.patience,
+                target_deficit=None,
+            )
+        )
 
     # ------------------------------------------------------------------ budget & calls
     def elapsed(self) -> float:
@@ -288,8 +305,11 @@ class TeamRun:
             return v
         v.result = res
         v.render_report = res.report
-        v.analysis = analyze(res.mix, res.sr)
+        v.analysis = evaluate(res.mix, res.sr)
         v.audio_problems = audio_checks(v.analysis, ir.duration)
+        v.deficit = objective_deficit(v.analysis, ir.duration)
+        d = self.tracker.observe(v.deficit["deficit"], self.elapsed(), self.est_cost())
+        v.stop_decision = d.to_dict()
         return v
 
     def write_code(self, role: str, data: dict[str, Any], ruleset: str) -> Version:
@@ -398,6 +418,8 @@ class TeamRun:
         v = self.write_code("composer", plans, plan.ruleset)
         v = self.write_code("arranger", self._arranger_input(plans, v, None), plan.ruleset)
         for _ in range(self.budget.review_rounds):
+            if v.stop_decision is not None and v.stop_decision["reason"] == "no_improvement":
+                return "no_improvement"
             crit = self._critique(v)
             if crit is None or crit.verdict == "accept" or not crit.revision_requests:
                 return "critic_accepted" if crit is not None else "completed"
@@ -439,7 +461,7 @@ class TeamRun:
     def _finish(self, stop_reason: str, detail: str) -> dict[str, Any]:
         rendered = [v for v in self.versions if v.rendered]
         clean = [v for v in rendered if not v.audio_problems]
-        final = (clean or rendered)[-1] if rendered else None
+        final = clean[-1] if clean else _best_by_deficit(rendered)
         final_rec: dict[str, Any] | None = None
         if final is not None and final.result is not None and final.ir is not None:
             (self.out / "piece.msc").write_text(final.source, encoding="utf-8")
@@ -473,6 +495,7 @@ class TeamRun:
                 "est_cost_usd": self.est_cost(),
                 "token_estimate_method": TOKEN_ESTIMATE,
             },
+            "stopping": self.tracker.report(),
             "profiles": self.profiles,
             "roles": [{k: v for k, v in e.items() if not k.startswith("_")} for e in self.role_log],
             "versions": [v.record() for v in self.versions],
@@ -483,6 +506,19 @@ class TeamRun:
             json.dumps(report, indent=2, ensure_ascii=False, default=float), encoding="utf-8"
         )
         return report
+
+
+def _best_by_deficit(rendered: list[Version]) -> Version | None:
+    """The rendered version with the lowest finite objective-check deficit (earliest on
+    ties); the last rendered one if none has a finite deficit."""
+    scored = [
+        (v.deficit["deficit"], i, v)
+        for i, v in enumerate(rendered)
+        if v.deficit is not None and math.isfinite(v.deficit["deficit"])
+    ]
+    if scored:
+        return min(scored, key=lambda t: (t[0], t[1]))[2]
+    return rendered[-1] if rendered else None
 
 
 _CODE_FENCE = re.compile(r"```(?:musicascript|msc)[ \t]*\n(.*?)```", re.S)

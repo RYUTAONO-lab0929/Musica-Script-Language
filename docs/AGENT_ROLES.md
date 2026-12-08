@@ -40,6 +40,8 @@ historian ─▶ theorist ─▶ orchestrator ─▶ sound designer ─▶ perfo
 | estimated tokens (`--max-est-tokens`) | 400 000 | — |
 | estimated cost | off unless both per-Mtok prices are set | — |
 | critic → arranger rounds (`--review-rounds`) | 1 | 3 |
+| no-improvement patience (`--patience`) | 2 | — |
+| minimum deficit improvement (`--min-improvement`) | 0.05 | — |
 
 Each call is pre-checked against the caps, using the prompt estimate plus an assumed reply
 of `assumed_output_tokens` (default 4000) for the token and cost caps; a single reply can
@@ -51,10 +53,19 @@ not a tokenizer count, and with the `claude-code` provider no per-call price exi
 cost stays `null`. Replies are cut to 60 000 characters before parsing and in the report
 (`raw_output_truncated`), and every list item in a hand-off has a length limit.
 
-`stop_reason`: `critic_accepted`, `completed` (review rounds used up), `max_llm_calls`,
-`max_iterations`, `max_wall_time`, `max_est_tokens`, `max_est_cost`, `provider_error`.
-On any stop, the last version that rendered without audio problems (else the last rendered
-one) is exported as `piece.msc` / `piece.ir.json` / `piece.wav` / `stems/`.
+`stop_reason`: `critic_accepted`, `completed` (review rounds used up), `no_improvement`,
+`max_llm_calls`, `max_iterations`, `max_wall_time`, `max_est_tokens`, `max_est_cost`,
+`provider_error`.
+
+`no_improvement` (issue #27, `agent/stopping.py`): every rendered version gets an
+objective-check deficit (`analysis.evaluate.objective_deficit`, 0 when all audio sanity
+checks pass; not a quality score). The critic → arranger rounds stop once `patience`
+versions in a row lowered the best deficit by less than `min_improvement` while it was
+still above 0. Each version records `objective_deficit` and `stop_decision`; the report
+has `stopping`. The audio metrics shown to roles now include integrated loudness, max
+momentary / short-term loudness, loudness range and structure boundaries (evaluation v2).
+On any stop, the last version that rendered without audio problems (else the rendered
+version with the lowest objective-check deficit, earliest on ties) is exported as `piece.msc` / `piece.ir.json` / `piece.wav` / `stems/`.
 
 ## Report
 

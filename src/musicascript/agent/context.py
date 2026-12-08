@@ -282,6 +282,12 @@ CRITIC_METRICS = (
     "stereo_correlation",
     "onset_count",
     "dominant_frequencies_hz",
+    # evaluation v2 (#27)
+    "integrated_lufs",
+    "momentary_max_lufs",
+    "short_term_max_lufs",
+    "loudness_range_lu",
+    "structure_boundaries_s",
 )
 
 

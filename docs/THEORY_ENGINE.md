@@ -1,0 +1,93 @@
+# Theory Engine (MS-030 core)
+
+`musicascript.theory` validates Music IR against switchable, *scoped* rulesets and returns
+JSON reports for the AI agent (Compose → Compile → **Validate** → Render → Analyze → Revise).
+It depends only on `musicascript.ir` and `musicascript.tuning` — never on `lang` or `runtime`.
+
+## Rule model
+
+| Concept | Fields |
+|---|---|
+| `Rule` | `id` (namespaced by ruleset), `ruleset`, `kind`, `description`, `check(view) -> list[Violation]`, optional `scope` tags |
+| `Violation` | `rule`, `kind`, `severity`, `location`, `related` locations, `reason`, `fix_candidates`, `excepted` |
+| `Location` | `track`, `event_index` (index into the IR track's `events`), `time` (s), `beat`, `line` (from `NoteEvent.source`) |
+| `Ruleset` | `name`, `rules`, `tunings` (keys like `edo12`, `None` = any), `styles` (tags, `None` = any), `uses_12edo` |
+
+Kinds and severities: `hard` → error (fails validation), `soft` → warning,
+`statistical` / `aesthetic` → info. No built-in statistical/aesthetic rules exist yet; the
+kinds are part of the model and always appear in the report counts.
+
+**Intentional exceptions.** A piece declares `meta { allow: "rule.id, other.rule" }`
+(`prefix.*` matches every rule under a prefix). Matching violations stay in the report with
+`excepted: true`, `severity: "excepted"` and do not fail validation.
+
+## Scope enforcement
+
+Before any rule runs, `validate()` refuses (raises `RulesetScopeError`) when:
+
+- the ruleset declares `tunings` and the IR tuning key is not in it
+  (`edo<n>`, `ratios<k>`, `cents<k>`; e.g. a 12-EDO tonal ruleset on a 19-EDO or
+  just-intonation piece), or
+- the ruleset declares `styles`, the piece sets `meta.style`, and that tag is not in scope.
+
+This is how "Baroque rules are not applied to modern music" is enforced: a refusal, not a
+silently misleading report. If `meta.style` is absent, only the tuning gate applies.
+
+## ScoreView
+
+Built from Music IR: per track, note events sorted by onset; pitch as frequency (Hz) plus a
+*derived* nearest 12-EDO step (MIDI numbering, computed relative to the piece's own
+`tuning.reference_hz`, so `edo(12, a4: 415hz)` still names its A4 as 69) and its cents
+deviation. The 12-EDO derivations may only be used by rulesets with `uses_12edo=True`, which
+must declare `tunings={"edo12"}` (checked at construction).
+
+Inside a 12-EDO piece, notes more than **10 cents** off the grid (`C5+49c`, `530hz`, ...) are
+never rounded into 12-EDO: `ScoreView.grid_slices` excludes them, and the report lists them
+under `not_analysed` (severity `info`, with location and cents deviation).
+
+Vertical slices are the onset-synchronous sonorities across tracks; each track contributes its
+highest sounding note (a track = one voice). They are built in one sweep over sorted onsets
+with a per-track pointer and a max-heap of active notes (O(N log N)); measured: 50,000 notes
+in 4 tracks validate in ~0.29 s (`common_practice.basic`) and ~0.08 s (`generic.ranges`).
+`SynthEvent`/`AudioEvent` are not part of the view.
+
+## Built-in rulesets
+
+| Ruleset | Scope | Rules |
+|---|---|---|
+| `generic.ranges` | any tuning, any style | hard `out_of_range`: note Hz within `meta.range_<track>: [lo, hi]`, else `meta.range`, else 20 Hz–20 kHz. soft `extreme_leap`: > 2 octaves between consecutive notes of a track's melodic line (frequency ratio, tuning-neutral) |
+| `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison): two voices move in the same direction from one perfect interval to the same one at their next common sonority. soft `voice_crossing` between voices adjacent among those currently sounding |
+
+In `common_practice.basic`, which of two voices is "upper" is decided from the slices where
+both sound (higher on average there; ties → declared track order), so a voice that only runs
+high while the other rests does not create false crossings. Parallels compare each pair of
+voices with the *last slice where both sounded*, so **parallels across a rest (in one or both
+voices) are flagged**; use `meta { allow: ... }` if that is intended.
+
+Full counterpoint (species rules, hidden parallels, dissonance treatment) is issue #13.
+
+## CLI
+
+```bash
+uv run musica validate piece.msc --ruleset common_practice.basic          # human-readable
+uv run musica validate piece.ir.json --ruleset generic.ranges --json      # JSON report
+```
+
+Exit codes: `0` passed, `1` unexcepted hard violations, `2` unknown ruleset / out of scope.
+
+## Report (JSON)
+
+`report_version`, `piece`, `ruleset`, `scope`, `tuning`, `passed`, `counts`
+(`hard`/`soft`/`statistical`/`aesthetic` = unexcepted, plus `excepted`), `rules`, `allow`,
+`violations[]` (sorted by time, then track, then rule), `not_analysed[]` (12-EDO rulesets
+only: off-grid notes that were skipped; also counted in `counts.not_analysed`).
+
+## Limitations
+
+- Polyphonic tracks are reduced to the highest note per slice; inner notes of a chord track
+  are not checked for parallels.
+- Off-grid notes are skipped, not analysed microtonally; a voice whose note is off-grid is
+  absent from that slice for 12-EDO rules.
+- Range meta values must be in Hz (note names inside meta lists are not compiled to Hz).
+- Validation reports rule conformance only; it does not and cannot certify artistic value or
+  what a historical composer "would" have accepted.

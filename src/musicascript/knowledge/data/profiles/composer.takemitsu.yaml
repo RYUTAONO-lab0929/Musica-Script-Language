@@ -60,18 +60,18 @@ dimensions:
     - id: sea-motive
       statement: >-
         Takemitsu wrote about his music in terms of unordered pitch sets, among them the
-        "SEA" motive E-flat, E, A, set class (016), which recurs transposed,
-        inverted and reordered. Burt devotes a chapter of the 1980s works to the idea of a
-        "sea of tonality".
+        "SEA" motive E-flat, E, A, set class (016), which recurs transposed, inverted and
+        reordered.
       sources:
         - {id: SRC-HASEGAWA-2024, locator: "author's PDF p. 2"}
-        - {id: SRC-BURT-2001, locator: "ch. 10 (title: \"Towards the sea of tonality\")"}
         - {id: SRC-TAKEMITSU-1995}
       status: supported
       confidence: medium
       notes: >-
-        Hasegawa cites Burt for the SEA motive and Takemitsu's essay "Dream and Number" for
-        pitch sets; neither Burt's text nor the essay was read for this profile.
+        The motive is taken from Hasegawa 2024 (author's PDF p. 2), who cites Burt (2006 in
+        his bibliography) pp. 177-78 for it, and Takemitsu's essay "Dream and Number" for
+        pitch sets; neither Burt's text nor the essay was read for this profile. Burt's
+        "sea of tonality" chapter is cited only under late-tonal-turn.
       algorithms:
         - {id: theory.pcset.prime_form, status: implemented}
         - {id: theory.pcset.forte_number, status: implemented}

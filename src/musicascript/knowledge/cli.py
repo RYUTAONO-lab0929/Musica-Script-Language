@@ -1,5 +1,7 @@
 """`musica profiles list | show <id> | validate [path]`.
 
+Imported lazily by `musicascript.cli` only when the `profiles` subcommand runs.
+
 Exit codes: 0 = ok, 1 = validation errors (or unknown profile id), 2 = usage error.
 """
 
@@ -9,25 +11,16 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
-from musicascript.knowledge.loader import Catalog, load_catalog, validate_path
-
-
-def add_parser(sub: Any) -> None:
-    c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
-    psub = c.add_subparsers(dest="profiles_cmd", required=True)
-    s = psub.add_parser("list", help="list built-in and plugin profiles")
-    s.add_argument("--json", action="store_true")
-    s = psub.add_parser("show", help="show one profile with its resolved sources")
-    s.add_argument("id")
-    s = psub.add_parser("validate", help="validate a pack dir, profile file or sources.yaml")
-    s.add_argument("path", nargs="?", help="default: all built-in and plugin profiles")
-    s.add_argument("--sources", help="source registry for a single profile file")
-    s.add_argument("--json", action="store_true")
+if TYPE_CHECKING:
+    from musicascript.knowledge.loader import Catalog
 
 
 def run(a: argparse.Namespace) -> int:
+    """Dispatch `musica profiles ...` (the parser is defined in `musicascript.cli`)."""
+    from musicascript.knowledge.loader import load_catalog, validate_path
+
     if a.profiles_cmd == "list":
         return _list(load_catalog(), a.json)
     if a.profiles_cmd == "show":

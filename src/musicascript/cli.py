@@ -84,9 +84,16 @@ def main(argv: list[str] | None = None) -> int:
     s = asub.add_parser("show", help="show one asset (local view, includes its path)")
     s.add_argument("id")
 
-    from musicascript.knowledge.cli import add_parser as _add_profiles_parser
-
-    _add_profiles_parser(sub)
+    c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
+    psub = c.add_subparsers(dest="profiles_cmd", required=True)
+    s = psub.add_parser("list", help="list built-in and plugin profiles")
+    s.add_argument("--json", action="store_true")
+    s = psub.add_parser("show", help="show one profile with its resolved sources")
+    s.add_argument("id")
+    s = psub.add_parser("validate", help="validate a pack dir, profile file or sources.yaml")
+    s.add_argument("path", nargs="?", help="default: all built-in and plugin profiles")
+    s.add_argument("--sources", help="source registry for a single profile file")
+    s.add_argument("--json", action="store_true")
 
     a = ap.parse_args(argv)
     try:

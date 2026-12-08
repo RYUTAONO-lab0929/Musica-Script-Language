@@ -323,10 +323,11 @@ def test_cli_validate_fixture_and_errors(
 ) -> None:
     assert main(["profiles", "validate", str(FIX)]) == 0
     assert "profiles: ok (2 profiles, 2 sources, 0 errors, 1 warnings)" in capsys.readouterr().out
-    # single file: sources.yaml in the parent pack dir is discovered
-    assert main(["profiles", "validate", str(TONAL)]) == 1  # parent profile not loaded
+    # single file: sources.yaml and sibling profiles (for `parent`) of its pack are discovered
+    assert main(["profiles", "validate", str(TONAL)]) == 0
     out = capsys.readouterr()
-    assert "unknown parent profile" in out.err and "unknown source" not in out.err
+    assert "unknown parent" not in out.err and "unknown source" not in out.err
+    assert "0 errors" in out.out
     bad = make_pack(tmp_path, profile_yaml(tunings="[edo19]"))
     assert main(["profiles", "validate", str(bad), "--json"]) == 1
     rep = json.loads(capsys.readouterr().out)
@@ -343,7 +344,7 @@ def test_cli_list_and_show(
     def with_fixture(**kw: object) -> Catalog:
         return real(plugins=False, paths=[FIX])
 
-    monkeypatch.setattr("musicascript.knowledge.cli.load_catalog", with_fixture)
+    monkeypatch.setattr(loader, "load_catalog", with_fixture)
     assert main(["profiles", "list", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
     assert [r["id"] for r in rows] == ["test.synthetic-parent", "test.synthetic-tonal"]
@@ -386,3 +387,148 @@ def test_cli_keeps_existing_subcommands() -> None:
         "profiles",
     }
     assert expected <= set(seen)
+
+
+# ------------------------------------------------------- review fixes (PR #45)
+@pytest.mark.parametrize(
+    ("text", "needle"),
+    [
+        ("[" * 100_000 + "]" * 100_000, "nesting deeper"),
+        ("a: " + "{a: " * 5000 + "1" + "}" * 5000, "nesting deeper"),
+        ("? [a, b]\n: 1\n", "unhashable mapping key"),
+        ("? {a: 1}\n: 1\n", "unhashable mapping key"),
+        ("a: !!binary aGVsbG8=\n", "could not determine a constructor"),
+        ("a: !!set {x, y}\n", "could not determine a constructor"),
+        ("<<: {b: 2}\nc: 3\n", "could not determine a constructor"),
+        ("1: a\n1.0: b\n", "duplicate key"),
+    ],
+)
+def test_hostile_yaml_becomes_knowledge_error(tmp_path: Path, text: str, needle: str) -> None:
+    f = tmp_path / "x.yaml"
+    f.write_text(text)
+    with pytest.raises(KnowledgeError, match=needle):
+        read_yaml(f)
+
+
+def test_basic_yaml_types_still_load(tmp_path: Path) -> None:
+    f = tmp_path / "ok.yaml"
+    f.write_text("a: [1, 2.5, true, null, text]\nd: 2026-12-08\nm: {k: v}\n")
+    data = read_yaml(f)
+    assert data["a"] == [1, 2.5, True, None, "text"] and str(data["d"]) == "2026-12-08"
+
+
+def test_deep_yaml_in_pack_is_an_issue_not_a_crash(tmp_path: Path) -> None:
+    pack = make_pack(tmp_path, "? [a, b]\n: 1\n")
+    (pack / "profiles" / "deep.yaml").write_text("[" * 100_000 + "]" * 100_000)
+    assert main(["profiles", "validate", str(pack)]) == 1
+    cat = load_catalog(plugins=False, paths=[pack])
+    assert sum("invalid YAML" in m for m in errors(cat)) == 2
+
+
+def test_plugin_import_crash_is_an_issue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pkg = tmp_path / "site" / "crashing_msc_pack"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("raise RuntimeError('boom')\n")
+    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+    eps = importlib.metadata.EntryPoints(
+        [importlib.metadata.EntryPoint("crash", "crashing_msc_pack", loader.ENTRY_POINT_GROUP)]
+    )
+    monkeypatch.setattr(loader.importlib.metadata, "entry_points", lambda group: eps)
+    cat = load_catalog()
+    (msg,) = errors(cat)
+    assert "RuntimeError: boom" in msg
+    assert main(["profiles", "list"]) == 1  # reported, but list still runs
+    sys.modules.pop("crashing_msc_pack", None)
+
+
+def _parent_profile(pid: str, parent: str) -> str:
+    return f"""format_version: "0.1.0"
+id: {pid}
+kind: period
+name: Synthetic {pid}
+parent: {parent}
+limitations: [synthetic]
+"""
+
+
+def test_parent_cycles_are_errors(tmp_path: Path) -> None:
+    pack = make_pack(tmp_path)
+    prof = pack / "profiles"
+    (prof / "a.yaml").write_text(_parent_profile("test.a", "test.b"))
+    (prof / "b.yaml").write_text(_parent_profile("test.b", "test.a"))
+    (prof / "c.yaml").write_text(_parent_profile("test.c", "test.a"))  # hangs off the cycle
+    cat = load_catalog(plugins=False, paths=[pack])
+    cyc = [i for i in cat.errors if "parent cycle" in i.message]
+    assert sorted(Path(i.file).name for i in cyc) == ["a.yaml", "b.yaml"]
+    assert main(["profiles", "validate", str(pack)]) == 1
+    assert main(["profiles", "validate", str(prof / "a.yaml")]) == 1  # single-file sees it too
+
+
+def test_single_file_relative_paths_no_false_duplicates(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(FIX)
+    assert (
+        main(["profiles", "validate", "profiles/synthetic-tonal.yaml", "--sources", "sources.yaml"])
+        == 0
+    )
+    assert main(["profiles", "validate", "sources.yaml"]) == 0
+    assert "already defined" not in capsys.readouterr().err
+
+
+def test_synthetic_sources_do_not_leak_across_packs(tmp_path: Path) -> None:
+    src_pack = tmp_path / "src_pack"
+    shutil.copytree(FIX, src_pack)
+    shutil.rmtree(src_pack / "profiles")
+    other = tmp_path / "other"
+    (other / "profiles").mkdir(parents=True)
+    (other / "profiles" / "p.yaml").write_text(profile_yaml())
+    cat = load_catalog(plugins=False, paths=[src_pack, other])
+    assert any("from another pack" in m for m in errors(cat))
+
+
+def test_builtin_profiles_cite_only_builtin_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_builtin = tmp_path / "builtin"
+    (fake_builtin / "profiles").mkdir(parents=True)
+    (fake_builtin / "sources.yaml").write_text('format_version: "0.1.0"\nsources: []\n')
+    (fake_builtin / "profiles" / "p.yaml").write_text(
+        profile_yaml(rule="generic.ranges.out_of_range", styles="[]")
+    )
+    monkeypatch.setattr(loader, "builtin_pack_dir", lambda: fake_builtin)
+    cat = load_catalog(plugins=False, paths=[FIX])
+    msgs = errors(cat)
+    assert any("built-in profiles may cite only built-in sources" in m for m in msgs)
+    # and the built-in registry itself rejects synthetic sources
+    shutil.copy(FIX / "sources.yaml", fake_builtin / "sources.yaml")
+    cat = load_catalog(plugins=False)
+    assert any("synthetic-test sources are not allowed" in m for m in errors(cat))
+
+
+def test_plugin_profile_citing_own_synthetic_source_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pkg = tmp_path / "site" / "synth_msc_pack"
+    shutil.copytree(FIX, pkg)
+    (pkg / "__init__.py").write_text("")
+    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+    eps = importlib.metadata.EntryPoints(
+        [importlib.metadata.EntryPoint("synth", "synth_msc_pack", loader.ENTRY_POINT_GROUP)]
+    )
+    monkeypatch.setattr(loader.importlib.metadata, "entry_points", lambda group: eps)
+    cat = load_catalog()
+    assert cat.ok
+    assert any("synthetic sources are for tests only" in i.message for i in cat.issues)
+    sys.modules.pop("synth_msc_pack", None)
+
+
+def test_main_cli_does_not_import_knowledge_eagerly() -> None:
+    import subprocess
+
+    code = (
+        "import sys, musicascript.cli; "
+        "print(any(m.startswith('musicascript.knowledge') or m == 'yaml' for m in sys.modules))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"

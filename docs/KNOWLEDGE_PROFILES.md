@@ -32,15 +32,27 @@ my_pack = "my_package.knowledge"
 
 All source registries are merged first, then every profile is checked against the merged
 registry. Duplicate source ids or profile ids across packs are errors, not silent overrides.
+Provenance boundaries:
+
+- built-in profiles may cite only sources from the built-in registry, and the built-in
+  registry rejects `synthetic-test` sources;
+- a `synthetic-test` source may only be cited by profiles of the same pack; a plugin profile
+  citing its own synthetic source gets a warning (synthetic sources are for tests).
 
 ### Safety
 
 Profile and source files are **data only**. They are parsed with a restricted
-`yaml.SafeLoader` subclass: no Python tags, no anchors/aliases (expansion bombs), no
-duplicate keys, 1 MB per file. They are then validated with Pydantic models
-(`extra="forbid"`). Nothing in a profile file is executed. Locating a plugin pack imports the
-plugin package named by the entry point (to find its directory), as for any installed
-dependency.
+`yaml.SafeLoader` subclass that constructs only null, bool, int, float, str, date/timestamp,
+sequences and mappings. Every other tag (`!!python/...`, `!!binary`, `!!set`, `!!omap`,
+merge keys `<<`, custom tags) is rejected, as are anchors/aliases (expansion bombs),
+duplicate or unhashable keys, nesting deeper than 64 levels and files over 1 MB (read with a
+bounded read). Any parser failure becomes a validation issue, never a crash. Documents are
+then validated with Pydantic models (`extra="forbid"`). Nothing in a profile file is executed.
+
+Locating a plugin pack **imports the plugin package** named by the entry point (to find its
+directory). That import runs the package's code, so a profile plugin has the same trust level
+as any other installed dependency. A plugin whose import fails is reported as an issue; the
+other packs still load.
 
 ## Source registry (`sources.yaml`)
 
@@ -110,7 +122,7 @@ Dimensions: `melody`, `harmony`, `counterpoint`, `voice_leading`, `rhythm`, `met
 - an algorithm marked `implemented` is not registered (`register_algorithm`); `planned` ones
   are reported as warnings. No generator registers algorithms yet, so only `planned` validates
   today;
-- an unknown `parent`, duplicate claim ids, duplicate profile/source ids, bad YAML, structural
+- an unknown `parent` or a parent cycle, duplicate claim ids, duplicate profile/source ids, bad YAML, structural
   errors (missing fields, unknown keys, bad patterns).
 
 ## CLI
@@ -120,7 +132,9 @@ uv run musica profiles list [--json]             # built-in + plugin profiles
 uv run musica profiles show <id>                 # profile + resolved sources (JSON)
 uv run musica profiles validate                  # all built-in + plugin packs
 uv run musica profiles validate path/to/pack     # a pack directory
-uv run musica profiles validate p.yaml [--sources s.yaml]   # one profile
+uv run musica profiles validate p.yaml [--sources s.yaml]   # one profile (its pack's
+                                                 # sources.yaml and sibling profiles are used
+                                                 # for reference; only p.yaml is reported)
 uv run musica profiles validate path/to/sources.yaml        # one registry
 ```
 

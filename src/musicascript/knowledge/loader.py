@@ -8,7 +8,8 @@ A *pack* is a directory::
 Packs come from three places: the built-in pack shipped in this package (`data/`), installed
 third-party packages that declare an entry point in the group `musicascript.profiles`, and
 explicit paths. Profile files are data only: they are parsed with a restricted `yaml.SafeLoader`
-(no tags, no aliases, no duplicate keys, size limit) and validated with Pydantic models. No
+(basic scalar/sequence/mapping tags only, no aliases, no duplicate keys, depth
+and size limits) and validated with Pydantic models. No
 code from a profile file is ever executed. Loading a third-party pack imports the plugin
 package named by its entry point (only to locate its data directory), exactly like any other
 installed dependency.
@@ -60,8 +61,21 @@ class Issue:
 
 
 # ------------------------------------------------------------------------ YAML I/O
+MAX_DEPTH = 64
+# Only plain data: null, bool, int, float, str, date/timestamp, sequences and mappings.
+# Every other tag (!!binary, !!set, !!omap, !!python/..., custom tags) is rejected.
+_BASIC_TAGS = ("null", "bool", "int", "float", "str", "timestamp", "seq", "map")
+
+
 class _DataOnlyLoader(yaml.SafeLoader):
-    """SafeLoader that also rejects aliases (expansion bombs) and duplicate mapping keys."""
+    """SafeLoader restricted to basic data.
+
+    Also rejects aliases (expansion bombs), duplicate or unhashable mapping keys and nesting
+    deeper than `MAX_DEPTH` (which would otherwise exhaust the recursion limit).
+    """
+
+    yaml_constructors: dict[Any, Any] = {}
+    _depth = 0
 
     def compose_node(self, parent: Any, index: Any) -> Any:
         if self.check_event(yaml.AliasEvent):  # type: ignore[no-untyped-call]
@@ -69,12 +83,27 @@ class _DataOnlyLoader(yaml.SafeLoader):
             raise yaml.constructor.ConstructorError(
                 None, None, "YAML aliases are not allowed in knowledge files", ev.start_mark
             )
-        return super().compose_node(parent, index)
+        self._depth += 1
+        try:
+            if self._depth > MAX_DEPTH:
+                ev = self.peek_event()  # type: ignore[no-untyped-call]
+                raise yaml.composer.ComposerError(
+                    None, None, f"nesting deeper than {MAX_DEPTH} levels", ev.start_mark
+                )
+            return super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
 
     def construct_mapping(self, node: Any, deep: bool = False) -> dict[Any, Any]:
         seen: set[Any] = set()
         for key_node, _ in node.value:
-            key = self.construct_object(key_node, deep=deep)  # type: ignore[no-untyped-call]
+            key = self.construct_object(key_node, deep=True)  # type: ignore[no-untyped-call]
+            try:
+                hash(key)
+            except TypeError:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"unhashable mapping key {key!r}", key_node.start_mark
+                ) from None
             if key in seen:
                 raise yaml.constructor.ConstructorError(
                     None, None, f"duplicate key {key!r}", key_node.start_mark
@@ -83,13 +112,21 @@ class _DataOnlyLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
+for _tag in _BASIC_TAGS:
+    _DataOnlyLoader.add_constructor(
+        f"tag:yaml.org,2002:{_tag}", yaml.SafeLoader.yaml_constructors[f"tag:yaml.org,2002:{_tag}"]
+    )
+_DataOnlyLoader.add_constructor(None, yaml.SafeLoader.yaml_constructors[None])  # type: ignore[arg-type]
+
+
 def read_yaml(path: Path) -> Any:
     """Parse one YAML document as plain data. Raises `KnowledgeError`."""
     try:
-        size = path.stat().st_size
-        if size > MAX_FILE_BYTES:
-            raise KnowledgeError(f"file is {size} bytes; limit is {MAX_FILE_BYTES}")
-        text = path.read_text(encoding="utf-8")
+        with path.open("rb") as fh:
+            raw = fh.read(MAX_FILE_BYTES + 1)
+        if len(raw) > MAX_FILE_BYTES:
+            raise KnowledgeError(f"file is larger than the limit of {MAX_FILE_BYTES} bytes")
+        text = raw.decode("utf-8")
         return yaml.load(text, Loader=_DataOnlyLoader)  # SafeLoader subclass: data only
     except OSError as e:
         raise KnowledgeError(f"cannot read: {e}") from e
@@ -97,6 +134,8 @@ def read_yaml(path: Path) -> Any:
         raise KnowledgeError(f"not UTF-8: {e}") from e
     except yaml.YAMLError as e:
         raise KnowledgeError(f"invalid YAML: {e}") from e
+    except (RecursionError, TypeError, ValueError) as e:
+        raise KnowledgeError(f"invalid YAML: {type(e).__name__}: {e}") from e
 
 
 def _validation_issues(file: str, err: ValidationError) -> list[Issue]:
@@ -216,6 +255,7 @@ class Catalog:
     profiles: dict[str, LoadedProfile] = field(default_factory=dict)
     sources: dict[str, Source] = field(default_factory=dict)
     source_files: dict[str, Path] = field(default_factory=dict)
+    source_packs: dict[str, Origin] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     packs: list[Origin] = field(default_factory=list)
 
@@ -246,8 +286,10 @@ def plugin_packs() -> tuple[list[Origin], list[Issue]]:
             continue
         try:
             root = Path(str(importlib.resources.files(ep.module)))
-        except (ImportError, TypeError, ValueError) as e:
-            issues.append(Issue("error", label, "", f"cannot locate package: {e}"))
+        except Exception as e:  # a broken plugin must not take down the whole catalog
+            issues.append(
+                Issue("error", label, "", f"cannot locate package: {type(e).__name__}: {e}")
+            )
             continue
         if not root.is_dir():
             issues.append(Issue("error", label, "", "package is not a directory on disk"))
@@ -283,35 +325,111 @@ def load_catalog(
     for pack in cat.packs:
         src = pack.path / SOURCES_FILE
         if src.is_file():
-            _add_sources(cat, src)
+            _add_sources(cat, src, pack)
 
-    pending: list[tuple[Profile, Origin, Path]] = []
+    pending: list[LoadedProfile] = []
     for pack in cat.packs:
         for f in pack_profile_files(pack.path):
-            prof = load_profile_file(f, cat.issues)
-            if prof is None:
-                continue
-            if prof.id in cat.profiles:
-                other = cat.profiles[prof.id].file
-                cat.issues.append(
-                    Issue(
-                        "error", str(f), "id", f"profile id {prof.id!r} already defined in {other}"
-                    )
-                )
-                continue
-            cat.profiles[prof.id] = LoadedProfile(prof, pack, f)
-            pending.append((prof, pack, f))
+            lp = _add_profile(cat, f, pack, cat.issues)
+            if lp is not None:
+                pending.append(lp)
 
-    for prof, _, f in pending:
-        cat.issues += check_profile(prof, cat.sources, str(f))
-        if prof.parent is not None and prof.parent not in cat.profiles:
-            cat.issues.append(
-                Issue("error", str(f), "parent", f"unknown parent profile {prof.parent!r}")
-            )
+    for lp in pending:
+        _check_loaded(cat, lp)
     return cat
 
 
-def _add_sources(cat: Catalog, path: Path) -> None:
+def _add_profile(cat: Catalog, f: Path, pack: Origin, issues: list[Issue]) -> LoadedProfile | None:
+    prof = load_profile_file(f, issues)
+    if prof is None:
+        return None
+    if prof.id in cat.profiles:
+        other = cat.profiles[prof.id].file
+        issues.append(
+            Issue("error", str(f), "id", f"profile id {prof.id!r} already defined in {other}")
+        )
+        return None
+    lp = LoadedProfile(prof, pack, f)
+    cat.profiles[prof.id] = lp
+    return lp
+
+
+def _check_loaded(cat: Catalog, lp: LoadedProfile) -> None:
+    f = str(lp.file)
+    cat.issues += check_profile(lp.profile, cat.sources, f)
+    cat.issues += _provenance_issues(cat, lp)
+    cat.issues += _parent_issues(cat, lp)
+
+
+def _same_dir(a: Path, b: Path) -> bool:
+    return a.resolve() == b.resolve()
+
+
+def _provenance_issues(cat: Catalog, lp: LoadedProfile) -> list[Issue]:
+    """Built-in profiles cite only built-in sources; synthetic-test sources stay in their pack."""
+    out: list[Issue] = []
+    f = str(lp.file)
+    for dim, claim in lp.profile.claims():
+        for c in claim.sources:
+            src, pack = cat.sources.get(c.id), cat.source_packs.get(c.id)
+            if src is None or pack is None:
+                continue  # unknown ids are reported by check_profile
+            where = f"dimensions.{dim}.{claim.id}.sources"
+            if lp.origin.kind == "builtin" and pack.kind != "builtin":
+                out.append(
+                    Issue(
+                        "error",
+                        f,
+                        where,
+                        f"built-in profiles may cite only built-in "
+                        f"sources; {c.id!r} comes from {pack.kind}:{pack.name}",
+                    )
+                )
+            if src.type != "synthetic-test":
+                continue
+            if not _same_dir(pack.path, lp.origin.path):
+                out.append(
+                    Issue(
+                        "error",
+                        f,
+                        where,
+                        f"cites synthetic-test source {c.id!r} "
+                        f"from another pack ({pack.kind}:{pack.name})",
+                    )
+                )
+            elif lp.origin.kind != "path":
+                out.append(
+                    Issue(
+                        "warning",
+                        f,
+                        where,
+                        f"cites synthetic-test source {c.id!r}; "
+                        "synthetic sources are for tests only",
+                    )
+                )
+    return out
+
+
+def _parent_issues(cat: Catalog, lp: LoadedProfile) -> list[Issue]:
+    prof, f = lp.profile, str(lp.file)
+    if prof.parent is None:
+        return []
+    if prof.parent not in cat.profiles:
+        return [Issue("error", f, "parent", f"unknown parent profile {prof.parent!r}")]
+    chain = [prof.id]
+    cur: str | None = prof.parent
+    while cur is not None and cur in cat.profiles:
+        if cur == prof.id:
+            cycle = " -> ".join([*chain, cur])
+            return [Issue("error", f, "parent", f"parent cycle: {cycle}")]
+        if cur in chain:
+            return []  # a cycle further up; reported on the profiles that form it
+        chain.append(cur)
+        cur = cat.profiles[cur].profile.parent
+    return []
+
+
+def _add_sources(cat: Catalog, path: Path, pack: Origin) -> None:
     reg = load_sources_file(path, cat.issues)
     if reg is None:
         return
@@ -326,15 +444,28 @@ def _add_sources(cat: Catalog, path: Path) -> None:
                 )
             )
             continue
+        if pack.kind == "builtin" and s.type == "synthetic-test":
+            cat.issues.append(
+                Issue("error", str(path), s.id, "synthetic-test sources are not allowed here")
+            )
+            continue
         cat.sources[s.id] = s
         cat.source_files[s.id] = path
+        cat.source_packs[s.id] = pack
+
+
+def _pack_root(profile_file: Path) -> Path:
+    parent = profile_file.parent
+    return parent.parent if parent.name == PROFILES_DIR else parent
 
 
 def validate_path(path: Path, *, sources: Path | None = None) -> Catalog:
     """Validate a pack directory, a single profile file or a source registry file.
 
     A single profile is checked against the built-in and plugin registries plus `sources`
-    (default: a `sources.yaml` next to the file or in its parent directory).
+    (default: `sources.yaml` of its pack, i.e. next to the file or in its parent directory).
+    The other profiles of the same pack are loaded for reference (parents, cycles) only;
+    their own problems are not reported.
     """
     if path.is_dir():
         return load_catalog(paths=[path])
@@ -342,32 +473,46 @@ def validate_path(path: Path, *, sources: Path | None = None) -> Catalog:
     if not path.is_file():
         cat.issues.append(Issue("error", str(path), "", "no such file or directory"))
         return cat
+    loaded = {p.resolve() for p in cat.source_files.values()}
     if path.name == SOURCES_FILE:
-        _add_sources(cat, path)
+        if path.resolve() not in loaded:
+            _add_sources(cat, path, Origin("path", str(path.parent), path.parent))
         return cat
+    root = _pack_root(path)
     if sources is None:
-        for cand in (path.parent / SOURCES_FILE, path.parent.parent / SOURCES_FILE):
+        for cand in (path.parent / SOURCES_FILE, root / SOURCES_FILE):
             if cand.is_file():
                 sources = cand
                 break
-    if sources is not None and sources not in cat.source_files.values():
-        _add_sources(cat, sources)
-    prof = load_profile_file(path, cat.issues)
-    if prof is None:
-        return cat
-    if prof.id in cat.profiles and cat.profiles[prof.id].file.resolve() != path.resolve():
-        cat.issues.append(
-            Issue(
-                "error",
-                str(path),
-                "id",
-                f"profile id {prof.id!r} already defined in {cat.profiles[prof.id].file}",
-            )
-        )
-    cat.issues += check_profile(prof, cat.sources, str(path))
-    if prof.parent is not None and prof.parent not in cat.profiles:
-        cat.issues.append(
-            Issue("error", str(path), "parent", f"unknown parent profile {prof.parent!r}")
-        )
-    cat.profiles.setdefault(prof.id, LoadedProfile(prof, Origin("path", str(path), path), path))
+    pack = Origin("path", str(root), root)
+    if sources is not None and sources.resolve() not in loaded:
+        _add_sources(cat, sources, pack)
+    siblings = {p.resolve(): p for p in [*pack_profile_files(root), *_yaml_files(path.parent)]}
+    siblings.pop(path.resolve(), None)
+    for sib in siblings.values():
+        _add_profile(cat, sib, pack, [])  # reference only; not the file being validated
+    existing = cat.profiles.get(_peek_id(path) or "")
+    if existing is not None and existing.file.resolve() == path.resolve():
+        cat.profiles.pop(existing.profile.id)  # this very file was loaded as built-in/plugin
+        cat.issues = [i for i in cat.issues if i.file != str(existing.file)]
+    lp = _add_profile(cat, path, pack, cat.issues)
+    if lp is not None:
+        _check_loaded(cat, lp)
     return cat
+
+
+def _yaml_files(d: Path) -> list[Path]:
+    return sorted(
+        p
+        for p in d.iterdir()
+        if p.is_file() and p.suffix in _PROFILE_SUFFIXES and p.name != SOURCES_FILE
+    )
+
+
+def _peek_id(path: Path) -> str | None:
+    try:
+        data = read_yaml(path)
+    except KnowledgeError:
+        return None
+    pid = data.get("id") if isinstance(data, dict) else None
+    return pid if isinstance(pid, str) else None

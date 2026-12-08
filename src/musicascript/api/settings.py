@@ -40,15 +40,24 @@ class Settings:
     compose_timeout_s: float = 1800.0
     # Server-side opt-in for LLM providers (see AI_PROVIDERS). Default: none.
     enabled_providers: tuple[str, ...] = ()
-    # Retention, applied on every submit: finished job dirs beyond these are deleted, oldest
-    # first. Submissions are refused (507) when the disk has less than min_free_bytes free.
+    # Retention, applied on startup, on every submit and after every job: finished job dirs
+    # beyond these limits are deleted, oldest first, and their history rows become `expired`.
+    # None disables the byte or age limit. Submissions are refused (507) when the disk has
+    # less than min_free_bytes free.
     max_retained_jobs: int = 50
-    max_jobs_bytes: int = 4 * 1024**3
-    job_ttl_s: float = 7 * 24 * 3600.0
+    max_jobs_bytes: int | None = 4 * 1024**3
+    job_ttl_s: float | None = 7 * 24 * 3600.0
     min_free_bytes: int = 1024**3
     # /analyze runs in the server process: one at a time, and the full `analyze` (float64,
     # whole file in memory) only for files up to this many samples (frames x channels).
     # The mix analysis computed by the job itself is reused instead.
     max_sync_analyze_samples: int = 2**21  # ~22 s stereo 48 kHz, ~0.3 GB peak
+    # History listing: largest page a client may ask for.
+    max_history_page: int = 100
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
     cors_origin_regex: str = LOCAL_ORIGIN_REGEX
+
+    @property
+    def history_path(self) -> Path:
+        """Job history database, next to the jobs root (`<MUSICASCRIPT_HOME>/api/`)."""
+        return self.jobs_dir.parent / "history.sqlite"

@@ -41,6 +41,9 @@ def _forbidden_strings(tmp_path: Path) -> list[str]:
 
 
 def _make_client(tmp_path: Path, **overrides: Any) -> TestClient:
+    # Tests must not depend on the host's free disk space (#74): the 507 guard is off unless
+    # a test sets min_free_bytes itself (see test_low_disk_space_refuses_new_jobs).
+    overrides.setdefault("min_free_bytes", 0)
     settings = Settings(
         jobs_dir=tmp_path / "home" / "api" / "jobs",
         allowed_hosts=("127.0.0.1", "localhost", "testserver"),
@@ -569,6 +572,36 @@ def test_retention_prunes_old_jobs(tmp_path: Path, home: Path, hello_src: str) -
         assert c.post("/render", json={"source": hello_src}).status_code == 507
 
 
+def test_low_disk_space_refuses_new_jobs(
+    tmp_path: Path, home: Path, hello_src: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 507 guard, with a faked free-space probe instead of the host's real disk (#74)."""
+    from musicascript.api import jobs as jobs_mod
+
+    assert Settings().min_free_bytes == 1024**3  # production default unchanged
+    limit = 1024**3
+    free = {"bytes": limit - 1}
+    probed: list[Path] = []
+
+    def fake_free_bytes(path: Path) -> int:
+        probed.append(path)
+        return free["bytes"]
+
+    monkeypatch.setattr(jobs_mod, "_free_bytes", fake_free_bytes)
+    jobs_dir = tmp_path / "home" / "api" / "jobs"
+    with _make_client(tmp_path, min_free_bytes=limit) as c:
+        r = c.post("/render", json={"source": hello_src, "sample_rate": 22050})
+        assert r.status_code == 507 and "disk space" in r.json()["detail"]
+        assert probed and all(p == jobs_dir for p in probed)
+        assert c.get("/jobs").json()["total"] == 0  # refused: no row, no job dir
+        assert [d for d in jobs_dir.iterdir() if d.name != ".trash"] == []
+        free["bytes"] = limit  # exactly at the limit is enough
+        job = _wait(
+            c, c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"]
+        )
+        assert job["status"] == "completed", job["error"]
+
+
 # ---------------------------------------------------------------- orphan worker (review #42)
 ORPHAN_SCRIPT = """
 import os, sys, time
@@ -577,9 +610,10 @@ from musicascript.api.jobs import JobManager
 from musicascript.api.settings import Settings
 
 if __name__ == "__main__":
-    m = JobManager(Settings(jobs_dir=Path(sys.argv[1])))
+    m = JobManager(Settings(jobs_dir=Path(sys.argv[1]), min_free_bytes=0))
     job = m.submit("render", {"source": sys.argv[2], "sample_rate": 22050})
-    while job.pid is None:
+    deadline = time.monotonic() + 60
+    while job.pid is None and time.monotonic() < deadline:
         time.sleep(0.02)
     print(job.pid, flush=True)
     time.sleep(1.0)

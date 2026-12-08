@@ -133,9 +133,10 @@ from musicascript.api.jobs import JobManager
 from musicascript.api.settings import Settings
 
 if __name__ == "__main__":
-    m = JobManager(Settings(jobs_dir=Path(sys.argv[1])))
+    m = JobManager(Settings(jobs_dir=Path(sys.argv[1]), min_free_bytes=0))
     job = m.submit("render", {"source": sys.argv[2], "sample_rate": 22050})
-    while job.pid is None:
+    deadline = time.monotonic() + 60
+    while job.pid is None and time.monotonic() < deadline:
         time.sleep(0.02)
     print(job.id, flush=True)
     time.sleep(0.5)
@@ -295,8 +296,13 @@ def test_retention_after_job_never_touches_running_job(
         assert (_jobs_dir(tmp_path) / quick["id"] / "mix.wav").is_file()
         assert c.get(f"/jobs/{old}").json()["status"] == "expired"
         assert not (_jobs_dir(tmp_path) / old).exists()
-        trash = _jobs_dir(tmp_path) / ".trash"  # deleted, not just moved
-        assert not trash.exists() or not any(trash.iterdir())
+        # deleted, not just moved. The supervisor empties the trash after it releases the
+        # manager lock, so a GET can see the finished job before that delete is done (#74)
+        trash = _jobs_dir(tmp_path) / ".trash"
+        t0 = time.monotonic()
+        while trash.exists() and any(trash.iterdir()):
+            assert time.monotonic() - t0 < 30, sorted(p.name for p in trash.iterdir())
+            time.sleep(0.05)
         assert (running_dir / "partial.bin").is_file()
         assert c.get(f"/jobs/{long_id}").json()["status"] == "running"
         assert c.post(f"/jobs/{long_id}/cancel").json()["status"] == "cancelled"
@@ -408,6 +414,7 @@ def test_store_wal_and_forward_migration(tmp_path: Path, monkeypatch: pytest.Mon
 
 # ---------------------------------------------------------------- review fixes (PR #56)
 def _manager(tmp_path: Path, **kw: Any) -> JobManager:
+    kw.setdefault("min_free_bytes", 0)  # independent of the host's free disk space (#74)
     return JobManager(Settings(jobs_dir=_jobs_dir(tmp_path), **kw))
 
 

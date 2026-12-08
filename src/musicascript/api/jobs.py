@@ -264,7 +264,7 @@ class JobManager:
         self._empty_trash(trash)  # before the free-space check
         with self._lock:
             self._check_job_limit()  # again: other submits may have run meanwhile
-            if shutil.disk_usage(self.settings.jobs_dir).free < self.settings.min_free_bytes:
+            if _free_bytes(self.settings.jobs_dir) < self.settings.min_free_bytes:
                 raise JobStorageError("not enough free disk space for a new job")
             job_id = uuid.uuid4().hex
             job_dir = self.settings.jobs_dir / job_id
@@ -638,6 +638,11 @@ class JobManager:
             return "failed"
         job.error = {"type": "WorkerExit", "message": f"worker exited with code {exitcode}"}
         return "failed"
+
+
+def _free_bytes(path: Path) -> int:
+    """Free bytes on the file system holding `path`: the probe behind the 507 guard."""
+    return shutil.disk_usage(path).free
 
 
 def _lock_home(path: Path) -> Any:

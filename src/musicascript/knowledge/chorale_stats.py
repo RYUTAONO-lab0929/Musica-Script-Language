@@ -134,7 +134,7 @@ def classify_cadence(prev: str | None, last: str | None) -> str:
     end = roman_base(last)
     before = None if prev is None or "/" in prev else roman_base(prev)
     if end in ("I", "i"):
-        if before in ("V", "vii°"):
+        if before in ("V", "vii°", "viiø"):  # dominant function: V, vii°(7), viiø7
             return "authentic"
         if before in ("IV", "iv"):
             return "plagal"
@@ -197,6 +197,7 @@ def _per_1000(n: int, total: int) -> float | None:
 def compute_stats(pieces: Sequence[CorpusPiece]) -> dict[str, Any]:
     """Deterministic aggregate statistics (JSON-serialisable) over `pieces`."""
     pitches: dict[str, list[int]] = {v: [] for v in VOICES}
+    piece_extremes: dict[str, list[tuple[str, int, int]]] = {v: [] for v in VOICES}
     intervals: dict[str, Counter[str]] = {v: Counter() for v in VOICES}
     qualities: Counter[str] = Counter()
     romans: Counter[str] = Counter()
@@ -210,6 +211,8 @@ def compute_stats(pieces: Sequence[CorpusPiece]) -> dict[str, Any]:
         for name, voice in zip(VOICES, p.voices, strict=True):
             ordered = sorted(voice, key=lambda n: (n.onset, -n.midi))
             pitches[name] += [n.midi for n in ordered]
+            midis = [n.midi for n in voice]
+            piece_extremes[name].append((p.id, min(midis), max(midis)))
             for a, b in zip(ordered, ordered[1:], strict=False):
                 intervals[name][_interval_bin(abs(b.midi - a.midi))] += 1
         ir = piece_to_ir(p)
@@ -249,6 +252,12 @@ def compute_stats(pieces: Sequence[CorpusPiece]) -> dict[str, Any]:
                     "lowest_midi": min(ps),
                     "highest_midi": max(ps),
                     "median_midi": statistics.median_low(ps),
+                    "pieces_at_lowest": sorted(
+                        pid for pid, lo, _ in piece_extremes[v] if lo == min(ps)
+                    ),
+                    "pieces_at_highest": sorted(
+                        pid for pid, _, hi in piece_extremes[v] if hi == max(ps)
+                    ),
                 }
                 if ps
                 else None

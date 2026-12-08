@@ -380,28 +380,122 @@
         "highest_midi": 74,
         "lowest": "F3",
         "lowest_midi": 53,
-        "median_midi": 65
+        "median_midi": 65,
+        "pieces_at_highest": [
+          "bwv117.4",
+          "bwv153.9",
+          "bwv162.6-lpz",
+          "bwv174.5",
+          "bwv177.4",
+          "bwv183.5",
+          "bwv197.5",
+          "bwv226.2",
+          "bwv244.3",
+          "bwv248.28",
+          "bwv261",
+          "bwv316",
+          "bwv327",
+          "bwv330",
+          "bwv36.8-2",
+          "bwv362",
+          "bwv385",
+          "bwv404",
+          "bwv415"
+        ],
+        "pieces_at_lowest": [
+          "bwv248.5",
+          "bwv254"
+        ]
       },
       "bass": {
         "highest": "E4",
         "highest_midi": 64,
         "lowest": "C2",
         "lowest_midi": 36,
-        "median_midi": 51
+        "median_midi": 51,
+        "pieces_at_highest": [
+          "bwv197.7-a",
+          "bwv244.29-a",
+          "bwv248.28",
+          "bwv257",
+          "bwv398"
+        ],
+        "pieces_at_lowest": [
+          "bwv179.6",
+          "bwv24.6",
+          "bwv248.5",
+          "bwv26.6",
+          "bwv272",
+          "bwv276",
+          "bwv291",
+          "bwv292",
+          "bwv305",
+          "bwv322",
+          "bwv325",
+          "bwv328",
+          "bwv344",
+          "bwv346",
+          "bwv365",
+          "bwv368",
+          "bwv370",
+          "bwv373",
+          "bwv383",
+          "bwv401",
+          "bwv406",
+          "bwv425",
+          "bwv56.5",
+          "bwv6.6"
+        ]
       },
       "soprano": {
         "highest": "A5",
         "highest_midi": 81,
         "lowest": "A3",
         "lowest_midi": 57,
-        "median_midi": 71
+        "median_midi": 71,
+        "pieces_at_highest": [
+          "bwv184.5",
+          "bwv229.2",
+          "bwv25.6",
+          "bwv327"
+        ],
+        "pieces_at_lowest": [
+          "bwv254"
+        ]
       },
       "tenor": {
         "highest": "A4",
         "highest_midi": 69,
         "lowest": "C3",
         "lowest_midi": 48,
-        "median_midi": 59
+        "median_midi": 59,
+        "pieces_at_highest": [
+          "bwv117.4",
+          "bwv119.9",
+          "bwv153.1",
+          "bwv177.4",
+          "bwv227.1",
+          "bwv227.11",
+          "bwv229.2",
+          "bwv244.29-a",
+          "bwv244.54",
+          "bwv245.14",
+          "bwv278",
+          "bwv290",
+          "bwv3.6",
+          "bwv361",
+          "bwv375",
+          "bwv379",
+          "bwv415",
+          "bwv429",
+          "bwv80.8",
+          "bwv89.6"
+        ],
+        "pieces_at_lowest": [
+          "bwv322",
+          "bwv328",
+          "bwv350"
+        ]
       }
     }
   }

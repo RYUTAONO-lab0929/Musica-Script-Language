@@ -25,6 +25,10 @@ Checked on 2026-12-09 with `music21==10.5.2` installed from PyPI:
 
 - Add `music21==10.5.2` as an **optional extra** `corpus` (pinned, in `uv.lock`). It is not a
   core dependency, is never imported by `src/`, and is not installed by `uv sync` or in CI.
+  Installing the extra pulls about 19 packages in total (music21 and its transitive
+  dependencies, e.g. chardet, joblib, jsonpickle, matplotlib with its own dependencies,
+  more-itertools, requests, webcolors; `uv sync --extra corpus` reported "Installed 19
+  packages"), all pinned in `uv.lock`.
 - `scripts/knowledge/derive_bach_chorale_stats.py` reads the corpus **locally** from the
   installed package (no network) and writes only aggregate numbers (counts, shares, ranges)
   to `src/musicascript/knowledge/data/derived/bach-chorales-music21.json`. No note-level data,

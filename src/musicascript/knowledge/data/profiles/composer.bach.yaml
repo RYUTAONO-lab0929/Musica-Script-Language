@@ -44,8 +44,8 @@ dimensions:
   historical_context:
     - id: career
       statement: >-
-        Organist and court musician in several Thuringian and Saxon posts (including Weimar
-        and Cöthen), then from 1723 Thomaskantor and civic music director in Leipzig, where
+        Organist and court musician in posts at Arnstadt, Mühlhausen, Weimar (Saxe-Weimar)
+        and Cöthen (Anhalt-Köthen), then from 1723 Thomaskantor and civic music director in Leipzig, where
         much of his church music, including the cantatas containing the chorale
         harmonisations, was written.
       sources: [{id: SRC-WOLFF-2000}]
@@ -68,6 +68,10 @@ dimensions:
       sources: [{id: SRC-WOLFF-2000}, {id: SRC-LEDBETTER-2002}]
       status: supported
       confidence: low
+      notes: >-
+        General textbook characterisation of the late Baroque; not verified against specific
+        pages of the cited books (only their bibliographic records were checked). The term
+        Fortspinnung is a modern analytical label.
 limitations:
   - >-
     Composer-level claims are literature-based; the publications were identified by their

@@ -14,8 +14,8 @@ dimensions:
     - id: polytextual-layers
       statement: >-
         The usual layout is a slow-moving tenor with one or two faster upper voices
-        (motetus, triplum) that sing different texts at the same time, often in different
-        languages or registers of meaning.
+        (motetus, triplum) that sing different texts at the same time, usually in the same
+        language (mostly French, some Latin); mixing French and Latin occurs only occasionally.
       sources: [{id: SRC-HOPPIN-1978}, {id: SRC-ROBERTSON-2002}]
       status: established
       confidence: medium

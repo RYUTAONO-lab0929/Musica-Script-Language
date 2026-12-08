@@ -122,6 +122,9 @@ dimensions:
       sources: [{id: SRC-HOPPIN-1978}]
       status: supported
       confidence: low
+      notes: >-
+        General textbook knowledge about medieval interval theory; not verified against
+        specific pages of the cited book (only its bibliographic record was checked).
       algorithms:
         - {id: theory.modes.scale_from_ratios, status: implemented}
   orchestration:

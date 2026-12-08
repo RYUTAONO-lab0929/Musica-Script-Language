@@ -46,13 +46,14 @@ dimensions:
       notes: Rates from a deterministic script; see the derived file for counts per rule.
     - id: soft-conventions-measured
       statement: >-
-        Classroom conventions are tendencies, not laws, in this repertory. Measured per 1000
-        slice transitions: overlap 36.2, voice crossing 22.0, upper-voice spacing over an
-        octave 13.7, outer-voice leading tone not resolving to the tonic 3.7, contrary
-        parallels 2.7; notes outside conventional SATB ranges occur in 193 of 364 pieces.
+        Measured per 1000 slice transitions by our common_practice.chorale checker: overlap
+        36.2, voice crossing 22.0, upper-voice spacing over an octave 13.7, outer-voice
+        leading tone not resolving to the tonic 3.7, contrary parallels 2.7; notes outside
+        conventional SATB ranges occur in 193 of 364 pieces. Overlap and crossing rates
+        include noise from per-onset slicing (passing and neighbour notes are compared like
+        chord tones).
       sources:
         - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.chorale_ruleset"}
-        - {id: SRC-HURON-2001}
       status: supported
       confidence: high
       rules:
@@ -62,6 +63,16 @@ dimensions:
         - {rule: common_practice.chorale.leading_tone, kind: soft}
         - {rule: common_practice.chorale.contrary_parallels, kind: soft}
         - {rule: common_practice.chorale.voice_range, kind: soft}
+    - id: soft-conventions-are-tendencies
+      statement: >-
+        Interpretation of the measured rates: the classroom conventions on overlap, crossing,
+        spacing, leading-tone resolution and ranges behave as tendencies rather than laws in
+        this repertory, unlike parallel fifths and octaves, which are much rarer.
+      sources:
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.chorale_ruleset"}
+        - {id: SRC-HURON-2001}
+      status: supported
+      confidence: medium
   melody:
     - id: interval-profile
       statement: >-
@@ -75,8 +86,9 @@ dimensions:
     - id: voice-ranges
       statement: >-
         Measured extreme pitches (C4 = MIDI 60): soprano A3-A5, alto F3-D5, tenor C3-A4, bass
-        C2-E4; medians B4, F4, B3, Eb3. Extremes are rare; encodings are in the pitch of the
-        music21 files.
+        C2-E4; medians B4, F4, B3, Eb3. The soprano low A3 occurs in one piece only (bwv254),
+        the alto low F3 in two (bwv248.5, bwv254). Encodings are in the pitch of the music21
+        files.
       sources:
         - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.voice_ranges"}
       status: supported

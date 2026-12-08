@@ -48,6 +48,7 @@ from musicascript.theory import (
     rhythm,
     validate,
 )
+from musicascript.theory.view import midi_name
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = builtin_pack_dir() / "profiles"
@@ -292,23 +293,51 @@ def test_profile_numbers_match_derived_statistics(catalog) -> None:  # type: ign
     assert f"{p[cp + 'voice_range']} of 364 pieces" in soft
     mel = s["melodic_intervals"]
     m = claims["interval-profile"]
-    assert f"soprano {mel['soprano']['share_steps_1_2'] * 100:.1f}% steps" in m
-    assert f"bass {mel['bass']['share_steps_1_2'] * 100:.1f}% steps" in m
-    assert f"all voices {mel['all_voices']['share_steps_1_2'] * 100:.1f}% steps" in m
+
+    def pct(n: int, total: int) -> str:  # from exact counts (no double rounding)
+        return f"{n / total * 100:.1f}%"
+
+    def shares(voice: str) -> tuple[str, str, str]:
+        hist, total = mel[voice]["histogram_abs_semitones"], mel[voice]["total"]
+        steps, rep = hist["1"] + hist["2"], hist["0"]
+        return pct(steps, total), pct(total - steps - rep, total), pct(rep, total)
+
+    st, lp, rp = shares("soprano")
+    assert f"soprano {st} steps (1-2), {lp} leaps of 3 or more, {rp} repeated pitches" in m
+    st, lp, rp = shares("bass")
+    assert f"bass {st} steps, {lp} leaps, {rp} repeats" in m
+    st, lp, _ = shares("all_voices")
+    assert f"all voices {st} steps, {lp} leaps" in m
     r = s["voice_ranges"]
     rng = claims["voice-ranges"]
     for voice in VOICES:
         assert f"{voice} {r[voice]['lowest']}-{r[voice]['highest']}" in rng
+    medians = ", ".join(midi_name(r[voice]["median_midi"]) for voice in VOICES)
+    assert f"medians {medians}." in rng
+    assert r["soprano"]["pieces_at_lowest"] == ["bwv254"]
+    assert "soprano low A3 occurs in one piece only (bwv254)" in rng
+    assert r["alto"]["pieces_at_lowest"] == ["bwv248.5", "bwv254"]
+    assert "alto low F3 in two (bwv248.5, bwv254)" in rng
     h = s["harmony"]
     harm = claims["chord-vocabulary"]
     assert f"{h['labelled_slices']:,} labelled" in harm
     assert f"{h['unlabelled_slices']:,} further slices" in harm
-    assert f"major triads {h['quality_shares']['major'] * 100:.1f}%" in harm
+    q, lab = h["quality_counts"], h["labelled_slices"]
+    assert f"major triads {pct(q['major'], lab)}" in harm
+    assert f"minor triads {pct(q['minor'], lab)}" in harm
+    assert f"dominant sevenths {pct(q['dominant7'], lab)}" in harm
+    assert f"minor sevenths {pct(q['minor7'], lab)}" in harm
+    assert f"diminished triads {pct(q['diminished'], lab)}" in harm
+    top = {e["roman"]: e["count"] for e in h["top_30_roman_numerals"]}
+    assert f"V {pct(top['V'], lab)}, I {pct(top['I'], lab)}, i {pct(top['i'], lab)}" in harm
     c = s["cadences_at_soprano_fermatas"]
     cad = claims["cadences-at-fermatas"]
     assert f"{c['total']:,}" in cad
     for kind in ("authentic", "half", "plagal", "deceptive", "other"):
         assert f"{kind} {c['counts'][kind]}" in cad, kind
+    for kind in ("authentic", "half", "other"):
+        n = c["counts"][kind]
+        assert f"{kind} {n} ({n / c['total'] * 100:.1f}%" in cad, kind
 
 
 # ------------------------------------------------------------------ script on a fixture
@@ -316,6 +345,8 @@ def test_cadence_classification() -> None:
     assert roman_base("V65") == "V" and roman_base("vii°7") == "vii°"
     assert classify_cadence("V7", "I") == "authentic"
     assert classify_cadence("vii°6", "i") == "authentic"
+    assert classify_cadence("viiø65", "I") == "authentic"
+    assert classify_cadence("vii°7", "i") == "authentic"
     assert classify_cadence("IV", "I") == "plagal"
     assert classify_cadence("I6", "V") == "half"
     assert classify_cadence("V", "vi") == "deceptive"
@@ -369,6 +400,8 @@ def test_script_on_synthetic_fixture(tmp_path: Path) -> None:
     assert sop["histogram_abs_semitones"]["0"] == 1 and sop["histogram_abs_semitones"]["1"] == 2
     assert sop["histogram_abs_semitones"]["2"] == 1 and sop["share_steps_1_2"] == 0.75
     assert s["voice_ranges"]["bass"] == {
+        "pieces_at_highest": ["synthetic-clean"],
+        "pieces_at_lowest": ["synthetic-clean"],
         "lowest": "G2",
         "highest": "F3",
         "lowest_midi": 43,

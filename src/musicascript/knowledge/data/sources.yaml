@@ -290,3 +290,293 @@ sources:
     notes: >-
       Read in full (OCR text with typing errors). Gives thāṭ, jāti, vādī/saṃvādī, āroh/avroh,
       pakaḍ and singing time for nine rāgs in a textbook format.
+  # ------------------------------------------------- 20th/21st-century composers (#18)
+  # Access note (issue #18): "read" means the text itself was accessed on the retrieved date
+  # (open web page / open-access PDF); "bibliographic record" means only catalogue, contents
+  # list or abstract was seen. Claims citing record-only sources are general and low/medium
+  # confidence; no page numbers or quotations are taken from sources not read.
+  - id: SRC-STOCKHAUSEN-TEXTE1-1963
+    type: composer-writing
+    title: >-
+      Texte zur elektronischen und instrumentalen Musik, Band 1: Aufsätze 1952-1962 zur
+      Theorie des Komponierens
+    author: [Karlheinz Stockhausen]
+    year: 1963
+    publisher: >-
+      Verlag M. DuMont Schauberg, Köln (DuMont Dokumente), ed. with afterword by Dieter
+      Schnebel
+    url: https://www.stockhausen-verlag.com/Books_Content_PDF/Contents_TEXTE_zur_MUSIK_Vol_1.pdf
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Library catalogue record and the publisher's contents list (url) checked: the volume
+      contains the essays "... wie die Zeit vergeht ...", "Musik im Raum", "Momentform" and
+      "Die Einheit der musikalischen Zeit". The essays themselves were not read; claims cite
+      them only by title for the existence and topic of Stockhausen's own formulations.
+  - id: SRC-STOCKHAUSEN-WORKS-BROCHURE
+    type: web
+    title: "Stockhausen: short biography and list of works (English brochure)"
+    author: [Stockhausen-Stiftung für Musik]
+    publisher: Stockhausen-Stiftung für Musik / Stockhausen-Verlag, Kürten
+    url: https://www.karlheinzstockhausen.org/pdf/Karlheinz_Stockhausen_Works_English.pdf
+    license: publisher's information brochure; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read (undated; mentions events up to 2009). Composer-side source: chronology (serial
+      music 1951, point music 1952, WDR electronic studio from 1953, Messiaen's courses 1952)
+      and the work list with scorings (Gruppen, Gesang der Jünglinge, Kontakte, Momente).
+  - id: SRC-STOCKHAUSEN-GRUPPEN-NOTES
+    type: composer-writing
+    title: "GRUPPEN (Groups) for 3 orchestras: instrumentation and performance notes"
+    author: [Karlheinz Stockhausen]
+    publisher: Stockhausen-Verlag, Kürten (web page, copyright line 2013)
+    url: https://www.karlheinzstockhausen.org/gruppen_english.htm
+    license: publisher's web page; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Instrumentation of orchestras I-III and the score's tempo scale (metronome 60 to
+      120, steps meant to be heard as equal). No seating plan is given on this page.
+  - id: SRC-MIVAL-2012
+    type: article
+    title: "Case study: Karlheinz Stockhausen, Gruppen für drei Orchester"
+    author: [William Mival]
+    year: 2012
+    publisher: >-
+      in The Cambridge History of Musical Performance, ed. Colin Lawson and Robin Stowell,
+      Cambridge University Press, pp. 798-814; doi 10.1017/CHOL9780521896115.032
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Chapter summary (abstract) on Cambridge Core read; full chapter not consulted. The
+      summary gives the placement of the three orchestras front, left and right of the
+      audience and the resulting venue requirements.
+  - id: SRC-DACK-1999
+    type: article
+    title: Karlheinz Stockhausen's Kontakte and Narrativity
+    author: [John Dack]
+    year: 1999
+    publisher: eContact! 2.2 (Canadian Electroacoustic Community)
+    url: https://electroacoustique.ca/en/econtact/2_2/dack/
+    license: copyrighted article, freely readable online; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read (open web page). Moment form as self-contained sections, serial plans in the
+      sketches, the "contact" between instrumental and electronic sound, the descent of a
+      sound through the pitch/rhythm threshold (about 16 Hz) in Kontakte, and Stockhausen's
+      criteria for electronic music (continuum of musical time, layers in space).
+  - id: SRC-ZHDK-KONTAKTE
+    type: web
+    title: Kontakte (Karlheinz Stockhausen)
+    author: [Institute for Computer Music and Sound Technology (no individual author stated)]
+    publisher: >-
+      Performance Practice of Electroacoustic Music, Zurich University of the Arts (ZHdK),
+      ICST
+    url: https://ppeam.zhdk.ch/song/kontakte/
+    license: research project web page; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read (undated; documents performances in 2015). Four-track tape and loudspeaker
+      placement in the 1966 UE and 1995 Stockhausen-Verlag editions, the rotation table,
+      catalogue of spatial movements, the version with piano and percussion.
+  - id: SRC-MACONIE-2005
+    type: book
+    title: "Other Planets: The Music of Karlheinz Stockhausen"
+    author: [Robin Maconie]
+    year: 2005
+    publisher: Scarecrow Press, Lanham, MD
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Library record (ISBN 0810853566) and a Tempo review listing checked; a chronological
+      survey of the complete output. Full text not consulted. Updated edition: Rowman &
+      Littlefield, 2016.
+  - id: SRC-KRAMER-1978
+    type: article
+    title: Moment Form in Twentieth Century Music
+    author: [Jonathan D. Kramer]
+    year: 1978
+    publisher: The Musical Quarterly 64/2, pp. 177-194
+    license: copyrighted journal article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record (via secondary citations) checked; full text not consulted. Cited
+      only for the existence of the scholarly account of moment form.
+  - id: SRC-TAKEMITSU-1995
+    type: composer-writing
+    title: "Confronting Silence: Selected Writings"
+    author: [Tōru Takemitsu]
+    year: 1995
+    publisher: >-
+      Fallen Leaf Press, Berkeley, CA (Fallen Leaf Monographs on Contemporary Composers 1);
+      trans. and ed. Yoshiko Kakudo and Glenn Glasow, foreword by Seiji Ozawa (later
+      distributed by Scarecrow Press, Lanham, MD)
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Library record checked; the page count could not be confirmed (records and retailers
+      differ, and Hasegawa's page citations of "Takemitsu 1995" suggest another printing), so
+      none is recorded. The book itself was not read; its content is
+      cited only as reported by SRC-HASEGAWA-2024 (the essay "Dream and Number" naming pitch
+      sets; Debussy and Messiaen as influences) and SRC-WOLNIAK-2016 (ma, sawari).
+  - id: SRC-BURT-2001
+    type: book
+    title: The Music of Tōru Takemitsu
+    author: [Peter Burt]
+    year: 2001
+    publisher: >-
+      Cambridge University Press, Cambridge (Music in the Twentieth Century); doi
+      10.1017/CBO9780511518331
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Publisher record and full table of contents checked (chapters include "Experimental
+      workshop: the years of Jikken Kōbō", "'Cage shock' and after", "Towards the sea of
+      tonality: the works of the 1980s"). Full text not consulted; based on the author's
+      1998 Durham PhD thesis.
+  - id: SRC-HASEGAWA-2024
+    type: article
+    title: "Motivic Development and Transformation in Tōru Takemitsu's Itinerant (1989)"
+    author: [Robert Hasegawa]
+    year: 2024
+    publisher: >-
+      in Modeling Musical Analysis, ed. Kimberly Goddard Loeffert and John Peterson, Oxford
+      University Press, New York (ISBN 9780197678473)
+    url: >-
+      https://hasegawa.research.mcgill.ca/pdf/Hasegawa-Motivic_development_and_transformation_in_Toru_Takemitsu's_Itinerant_(1989)_2024.pdf
+    license: copyrighted chapter; author's PDF read; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read in full (author's PDF, pages numbered 1-10). Octatonic and whole-tone collections
+      and their subsets, (026)/(046) as the trichords common to both, the "SEA" motive
+      Eb-E-A as set class (016) (citing Burt), pitch-class set analysis, unmetred notation.
+  - id: SRC-KOOZIN-1991
+    type: article
+    title: Octatonicism in Recent Solo Piano Works of Tōru Takemitsu
+    author: [Timothy Koozin]
+    year: 1991
+    publisher: Perspectives of New Music 29/1, pp. 124-140
+    license: copyrighted journal article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record only (as cited by SRC-HASEGAWA-2024, which reports that Koozin
+      documents the composer confirming his use of the octatonic scale in a 1989 interview).
+      Full text not consulted.
+  - id: SRC-WOLNIAK-2016
+    type: article
+    title: Takemitsu Tōru i jego muzyka – czy aby na pewno japońska?
+    author: [Małgorzata Wolniak]
+    year: 2016
+    publisher: Porównania 18, pp. 283-304; doi 10.14746/p.2016.18.10719
+    url: https://pressto.amu.edu.pl/index.php/p/article/view/10719
+    license: CC BY-ND 4.0 (as stated by the journal); cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read in full (Polish; English abstract "Takemitsu Tōru and his music – is it really
+      Japanese (after all)?"). Sections on sawari, ma, nature; November Steps and Eclipse;
+      cites Takemitsu's own writings and Burt.
+  - id: SRC-SAKAMOTO-ASYNC-QA
+    type: composer-writing
+    title: "Somewhere Between Sound, Noise, and Music (Q&A with Ryuichi Sakamoto on async)"
+    author: [Ryuichi Sakamoto, Yumiko Sakuma (compiler), Emmy Reis (translator)]
+    publisher: sitesakamoto.com (the artist's official site)
+    url: https://www.sitesakamoto.com/images/whatsnew/Somewhere%20Between%20Sound.pdf
+    license: artist's press text; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read in full (2 pp., undated; concerns the album async, 2017). Sound vs noise, the
+      title ("not in sync"), field recordings, sound sculptures, the tsunami-damaged piano,
+      the imaginary Tarkovsky soundtrack.
+  - id: SRC-STOSUY-2017
+    type: web
+    title: Ryuichi Sakamoto on how your work changes as you get older
+    author: [Brandon Stosuy (interviewer)]
+    year: 2017
+    publisher: The Creative Independent (13 October 2017)
+    url: https://thecreativeindependent.com/people/ryuichi-sakamoto-on-how-your-work-changes-as-you-get-older/
+    license: copyrighted interview; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Sakamoto on fewer notes and more resonant space, slower playing, field recording,
+      starting async from scratch, the imagined Tarkovsky film.
+  - id: SRC-SAXELBY-2017
+    type: web
+    title: Ryuichi Sakamoto Is Listening Closer Than Ever
+    author: [Ruth Saxelby]
+    year: 2017
+    publisher: The FADER (5 May 2017)
+    url: https://www.thefader.com/2017/05/05/ryuichi-sakamoto-async-interview
+    license: copyrighted interview; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Sakamoto on listening to everyday sound and noise, doubting a border between
+      musical sound and noise, John Cage, silence as material.
+  - id: SRC-MIKI-2017
+    type: web
+    title: "Interview: Ryuichi Sakamoto"
+    author: [Kunihiro Miki]
+    year: 2017
+    publisher: Time Out Tokyo (29 December 2017)
+    url: https://www.timeout.com/tokyo/music/interview-ryuichi-sakamoto
+    license: copyrighted interview; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Sakamoto on the tsunami-damaged piano returned to a natural state, and his long
+      questioning of the piano's tuning as a symbol of modern European music.
+  - id: SRC-LOBENFELD-2017
+    type: web
+    title: "Merry Christmas, Mr. Sakamoto: How the async composer conquered 2017"
+    author: [Claire Lobenfeld]
+    year: 2017
+    publisher: Fact (21 December 2017)
+    url: https://factmag.com/2017/12/21/ryuichi-sakamoto-interview-async-2017
+    license: copyrighted article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Sakamoto (e-mail answers) on the 2011 disaster and his 2014 diagnosis as
+      background to async, recording "the sounds of things", habitual field recording.
+  - id: SRC-GASSER-2010
+    type: web
+    title: Ryuichi Sakamoto Interview
+    author: [Nolan Gasser (interviewer)]
+    year: 2010
+    publisher: Classical Archives (published 12 October 2010)
+    url: https://classicalarchives.com/feature/sakamoto_interview.html
+    license: copyrighted interview; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Predates the late period; Sakamoto on listening to a piano tone fading into noise
+      and seeing no boundary between music and noise.
+  - id: SRC-LAWSON-2022
+    type: web
+    title: Ryuichi Sakamoto announces first album in six years
+    author: [Michael Lawson]
+    year: 2022
+    publisher: Resident Advisor (21 November 2022)
+    url: https://ra.co/news/78133
+    license: copyrighted article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Album 12 (Milan Records, 17 January 2023): twelve pieces recorded in Tokyo during
+      cancer treatment, titled by date (March 2021 to April 2022), described as a diary.
+  - id: SRC-RYCE-2023
+    type: web
+    title: Ryuichi Sakamoto - 12 (album review)
+    author: [Andrew Ryce]
+    year: 2023
+    publisher: Resident Advisor (17 January 2023)
+    url: https://ra.co/reviews/35257
+    license: copyrighted review; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read. Critic's description of the sound of 12 (synth drone opening, piano notes decaying
+      into the synth, texture and sustain); a description, not the composer's statement.
+  - id: SRC-TSIOULCAS-2023
+    type: web
+    title: Ryuichi Sakamoto, a godfather of electronic pop, has died
+    author: [Anastasia Tsioulcas]
+    year: 2023
+    publisher: NPR (2 April 2023), republished by WFAE
+    url: https://www.wfae.org/obituaries/2023-04-02/ryuichi-sakamoto-a-godfather-of-electronic-pop-has-died
+    license: copyrighted article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: Read. Date of death (28 March 2023) as announced on his website; aged 71.

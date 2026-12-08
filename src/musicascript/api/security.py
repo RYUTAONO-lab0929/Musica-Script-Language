@@ -126,8 +126,13 @@ class LocalRequestGuard:
         await self.app(scope, receive, send)
 
 
-# Absolute POSIX paths with at least two components, and home-relative paths.
-_ABS_PATH_RE = re.compile(r"(?<![\w.~:/<>])/(?:[^\s\"'<>/]+/)+[^\s\"'<>]*|~/[^\s\"'<>]*")
+# file:// URLs, absolute POSIX paths with at least two components, and home-relative paths
+# (`~/x`, `~user/x`; a username starts with a letter or `_`, so `~5/8` stays).
+_ABS_PATH_RE = re.compile(
+    r"file://[^\s\"'<>]*"
+    r"|(?<![\w.~:/<>])/(?:[^\s\"'<>/]+/)+[^\s\"'<>]*"
+    r"|(?<![\w~/])~(?:[A-Za-z_][\w.-]*)?/[^\s\"'<>]*"
+)
 
 
 class Redactor:
@@ -159,8 +164,11 @@ class Redactor:
         (e.g. Music IR titles or metadata) where a "/a/b" string is not a path."""
         if isinstance(v, str):
             return self.text(v, generic)
-        if isinstance(v, dict):
-            return {k: self(x, generic) for k, x in v.items()}
+        if isinstance(v, dict):  # keys too: e.g. a mapping keyed by file path
+            return {
+                (self.text(k, generic) if isinstance(k, str) else k): self(x, generic)
+                for k, x in v.items()
+            }
         if isinstance(v, list | tuple):
             return [self(x, generic) for x in v]
         return v

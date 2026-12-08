@@ -7,6 +7,7 @@ against runaway programs (e.g. ones written by an LLM).
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import math
 import re
@@ -33,6 +34,10 @@ MAX_EVAL_STEPS = 2_000_000  # evaluation steps per compilation (AST nodes + note
 MAX_DEF_PARAMS = 16
 MAX_CHOICES = 256  # candidates of one choose(...)
 MAX_NOTE_PARAMS = 32  # entries of one per-note parameter map
+MAX_PARAM_LIST = 256  # numbers in one per-note list value
+MAX_PARAM_TEXT = 256  # UTF-8 bytes of one per-note string or word value
+MAX_PARAM_UNITS = 200_000  # per-note parameter size summed over all IR events
+MAX_CHORD_NOTES = 64  # pitches in one chord
 MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
 MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
 BUILTIN_FUNCTIONS = (
@@ -108,6 +113,33 @@ class _Note:
     line: int = 0
     params: tuple[tuple[str, IR.ParamValue], ...] = ()  # v0.2 per-note parameters
 
+    @functools.cached_property
+    def param_units(self) -> int:
+        return _param_units(self.params)
+
+    @functools.cached_property
+    def weight(self) -> int:
+        """Work to create or copy this note: itself, its chord members, its parameters."""
+        return 1 + len(self.chord) + self.param_units
+
+
+def _param_units(params: tuple[tuple[str, IR.ParamValue], ...]) -> int:
+    """Size of a per-note parameter map: 1 per number, 1 per list element, 1 per 16 bytes
+    of text."""
+    units = 0
+    for _, v in params:
+        if isinstance(v, list):
+            units += 1 + len(v)
+        elif isinstance(v, str):
+            units += 1 + len(v.encode("utf-8")) // 16
+        else:
+            units += 1
+    return units
+
+
+def _work(notes: list[_Note] | tuple[_Note, ...]) -> int:
+    return sum(n.weight for n in notes)
+
 
 @dataclass(frozen=True)
 class _Notes:
@@ -158,6 +190,7 @@ class _Ctx:
     call_depth: int = 0
     steps: int = 0
     over_duration_reported: bool = False
+    param_units: int = 0  # per-note parameter size written to the IR so far
 
     def tick(self, depth: int, span: A.Span) -> None:
         """Count one evaluation step; stop compilation when a limit is exceeded."""
@@ -738,7 +771,7 @@ def _expand(
         return [_chord(expr, ctx, env, depth + 1)]
     v = _value(expr, ctx, env, depth + 1)
     if isinstance(v, _Notes):
-        ctx.charge(len(v.notes), getattr(expr, "span", (0, 0)))
+        ctx.charge(_work(v.notes), getattr(expr, "span", (0, 0)))
         return list(v.notes)
     if isinstance(v, A.NameRef):
         ctx.err("MS250", f"undefined name '{v.name}'", v.span)
@@ -790,7 +823,7 @@ def _value(v: A.Value | A.Expr | RValue, ctx: _Ctx, env: dict[str, RValue], dept
             return env[v.name]
         if v.name in ctx.lets:
             let_notes = _let_notes(v, ctx, depth + 1)
-            ctx.charge(len(let_notes), v.span)
+            ctx.charge(_work(let_notes), v.span)
             return _Notes(tuple(let_notes))
         return v
     if isinstance(v, A.ListValue):
@@ -806,7 +839,7 @@ def _value(v: A.Value | A.Expr | RValue, ctx: _Ctx, env: dict[str, RValue], dept
         return _value(v.then if cond.value != 0 else v.other, ctx, env, depth + 1)
     if isinstance(v, A.Seq | A.ChordItem):
         seq_notes = _expand(v, ctx, depth + 1, env)
-        ctx.charge(len(seq_notes), v.span)
+        ctx.charge(_work(seq_notes), v.span)
         return _Notes(tuple(seq_notes))
     if isinstance(v, A.Call):
         if v.func == "choose":
@@ -814,7 +847,7 @@ def _value(v: A.Value | A.Expr | RValue, ctx: _Ctx, env: dict[str, RValue], dept
         if v.func in ctx.defs:
             return _call_user(v, ctx, env, depth + 1)
         call_notes = _call(v, ctx, depth + 1, env)
-        ctx.charge(len(call_notes), v.span)
+        ctx.charge(_work(call_notes), v.span)
         return _Notes(tuple(call_notes))
     ctx.err("MS251", f"unexpected {type(v).__name__}", getattr(v, "span", (0, 0)))
     return _Notes(())
@@ -1015,6 +1048,20 @@ def _note_params(
             isinstance(x, A.Number) and math.isfinite(x.value) for x in v.items
         ):
             pv = [x.value for x in v.items if isinstance(x, A.Number)]
+        if isinstance(pv, list) and len(pv) > MAX_PARAM_LIST:
+            ctx.err(
+                "MS272",
+                f"per-note parameter '{name}': a list has at most {MAX_PARAM_LIST} numbers",
+                _span_of(raw),
+            )
+            continue
+        if isinstance(pv, str) and len(pv.encode("utf-8")) > MAX_PARAM_TEXT:
+            ctx.err(
+                "MS272",
+                f"per-note parameter '{name}': text is at most {MAX_PARAM_TEXT} bytes",
+                _span_of(raw),
+            )
+            continue
         if pv is None:
             ctx.err(
                 "MS272",
@@ -1036,6 +1083,9 @@ def _span_of(v: object) -> A.Span:
 def _chord(
     c: A.ChordItem, ctx: _Ctx, env: dict[str, RValue] | None = None, depth: int = 0
 ) -> _Note:
+    if len(c.pitches) > MAX_CHORD_NOTES:
+        ctx.err("MS908", f"a chord has at most {MAX_CHORD_NOTES} pitches", c.span)
+        return _Note(None, c.dur, line=c.span[0])
     fs = [f for p in c.pitches if (f := _pitch_freq(p, ctx, env or {}, depth + 1)[0]) is not None]
     params = _note_params(c.params, ctx, env or {}, depth + 1)
     return _Note(fs[0] if fs else None, c.dur, None, tuple(fs[1:]), c.span[0], params)
@@ -1605,6 +1655,20 @@ def _place(
             for f in (n.freq, *n.chord):
                 if not _in_ir_range(f, ctx, span):
                     continue
+                if n.params:
+                    ctx.charge(n.param_units, span)
+                    ctx.param_units += n.param_units
+                    if ctx.param_units > MAX_PARAM_UNITS:
+                        raise _LimitExceeded(
+                            Diagnostic(
+                                "MS272",
+                                "error",
+                                f"per-note parameters exceed {MAX_PARAM_UNITS} values in all",
+                                span[0],
+                                span[1],
+                                "large per-note lists or texts on many notes; keep them small",
+                            )
+                        )
                 src = IR.SourceRef(line=n.line, beat=round(beat, 6))
                 if pitched:
                     events.append(

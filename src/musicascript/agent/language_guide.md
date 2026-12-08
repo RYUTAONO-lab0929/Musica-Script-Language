@@ -32,10 +32,10 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 
 ## Events
 - `seq [C4:1b, E4:0.5b, rest:1b, chord [C4, E4, G4]:2b, 440hz:500ms, theme]` — notes advance in time.
-- `chord [C4, E4, G4]:2b`
+- `chord [C4, E4, G4]:2b` (at most 64 pitches)
 - `tone 10s` or `tone 10s at 110hz` — a continuous sound gesture (no notes), good for noise/granular/drones.
 - functions: `transpose(seq, 7st)`, `transpose(seq, -50c)`, `retrograde(seq)`, `invert(seq, E4)`, `augment(seq, 2)`, `concat(a, b, ...)`, `loop(seq, 4)`
-- per-note parameters (data carried into the IR, not MIDI): `seq [C4:1b {articulation: staccato, dynamic: "mf"}]`; numbers, strings, words or number lists, no units.
+- per-note parameters (data carried into the IR, not MIDI): `seq [C4:1b {articulation: staccato, dynamic: "mf"}]`; numbers, strings, words or number lists, no units (at most 32 per note; lists ≤ 256 numbers, text ≤ 256 bytes).
 
 ## v0.2: chance, functions, form
 - `choose([a, b, c])` or `choose([a, b, c], [3, 1, 1])` picks one candidate (sequence, chord, pitch, interval...), reproducibly from `meta { seed: n }`: `seq [choose([C4, E4]):1b]`, `transpose(m, choose([5st, 7st]))`. A `let` is evaluated once; a `def` call each time.

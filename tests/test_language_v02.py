@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import time
+import tracemalloc
 from pathlib import Path
 from typing import Any
 
@@ -353,6 +354,66 @@ def test_note_copies_count_against_the_step_budget() -> None:
     got = codes("at 0b: loop(seq [C4:1b], k(4))", decl=decl)
     assert got == ["MS907"]
     assert time.perf_counter() - t0 < 10  # ~0.6 s here; minutes before notes were counted
+
+
+_HEAVY_RECURSION = (
+    "def z(x) = 0 "
+    "def w(n) = if n == 0 then 0 else w(n - 1) + z(transpose(big, 1st)) "
+    "def k(n) = if n <= 0 then w(40) else k(n - 1) + k(n - 1)"
+)
+
+
+def _peak_tracemalloc(fn: Any) -> tuple[Any, float, int]:
+    tracemalloc.start()
+    t0 = time.perf_counter()
+    try:
+        out = fn()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return out, time.perf_counter() - t0, peak
+
+
+def test_chord_members_count_against_the_step_budget() -> None:
+    """transpose/invert/augment rebuild every chord member, so a chord costs 1 + its
+    members: wide chords copied in recursion stop quickly with MS907."""
+    chord = "chord[" + ", ".join(["C4"] * 64) + "]"
+    decl = f"let big = loop(seq [{chord}:0.001b], 2000) " + _HEAVY_RECURSION
+    got, secs, peak = _peak_tracemalloc(lambda: codes("at 0b: loop(seq [C4:1b], k(4))", decl))
+    assert got == ["MS907"]
+    assert secs < 10 and peak < 200_000_000
+
+
+def test_chord_width_is_capped() -> None:
+    wide = "chord[" + ", ".join(["C4"] * 65) + "]"
+    assert codes(f"at 0b: seq [{wide}:1b]") == ["MS908", "MS302"]
+    ok = "chord[" + ", ".join(["C4"] * 64) + "]"
+    assert codes(f"at 0b: seq [{ok}:1b]") == []
+
+
+@pytest.mark.parametrize(
+    ("value", "why"),
+    [
+        ("[" + ", ".join(["1"] * 257) + "]", "at most 256 numbers"),
+        ('"' + "a" * 257 + '"', "at most 256 bytes"),
+    ],
+)
+def test_per_note_value_size_is_capped(value: str, why: str) -> None:
+    d = check_source(BASE.format(decl="", body=f"at 0b: seq [C4:1b {{v: {value}}}]"))
+    assert [x.code for x in d] == ["MS272"] and why in d[0].message
+
+
+def test_per_note_params_have_a_total_budget() -> None:
+    """Allowed per-value sizes on many notes cannot blow up the IR: the total per-note
+    parameter size is capped (MS272) before the IR is built."""
+    v = "[" + ", ".join(["1"] * 256) + "]"
+    body = f"at 0b: loop(seq [C4:0.001b {{v: {v}}}], 2000)"
+    d, secs, peak = _peak_tracemalloc(lambda: check_source(BASE.format(decl="", body=body)))
+    assert [x.code for x in d] == ["MS272"] and "in all" in d[0].message
+    assert secs < 10 and peak < 200_000_000
+    # a modest amount still compiles
+    ir = comp("at 0b: loop(seq [C4:0.001b {v: [1, 2, 3]}], 2000)")
+    assert len(notes(ir)) == 2000 and notes(ir)[0].params == {"v": [1.0, 2.0, 3.0]}
 
 
 HUGE = "9" * 400  # overflows a float

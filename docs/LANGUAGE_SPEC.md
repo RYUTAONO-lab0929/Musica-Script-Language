@@ -249,8 +249,10 @@ part a on bell { at 0b: ladder(seq [C4:1b], 4, 2st)  at 8b: hit(choose([C4, E4])
   user functions only compute values. `def` names may not shadow built-ins (MS266) or other `def`/`let` names (MS201).
 - Termination is guaranteed by counted limits (§5), never by wall-clock time, so a program compiles identically on every
   machine: recursion depth (MS906), evaluation steps per compilation (MS907) and expression nesting (MS903). Hitting
-  one stops the compilation with that diagnostic. A step is one evaluated expression node **or one note created or
-  copied** by a sequence operation (a `let` reference, `seq`, `transpose`, `loop`, `concat`, …), so the budget bounds
+  one stops the compilation with that diagnostic. A step is one evaluated expression node **or one unit of note data
+  created or copied** by a sequence operation (a `let` reference, `seq`, `transpose`, `loop`, `concat`, …): a note
+  costs 1, plus 1 per extra chord member, plus the size of its per-note parameters (1 per number or list element,
+  1 per 16 bytes of text). Writing per-note parameters to IR events is charged the same way. So the budget bounds
   the real work even when a few calls move very large sequences.
 
 ### Per-note parameters (v0.2)
@@ -315,7 +317,10 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | Evaluation steps per compilation (nodes + notes copied) | 2 000 000 (MS907) |
 | `def` parameters | 16 |
 | `choose` candidates | 256 |
-| Per-note parameters per note | 32 |
+| Per-note parameters per note | 32 (MS272) |
+| Per-note parameter value size | lists ≤ 256 numbers, strings/words ≤ 256 UTF-8 bytes (MS272) |
+| Per-note parameter size in the whole IR | 200 000 units (numbers + list elements + text/16 bytes) (MS272) |
+| Pitches per chord | 64 (MS908) |
 | Section instances played by the form | 2 000 (each `* n` ≤ 2 000) |
 | Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |
@@ -352,7 +357,7 @@ measurements, not guarantees for other machines. The budget leaves room for v0.1
 | MS265 | `choose` errors (empty list, weights count/sign/sum) |
 | MS266 | invalid `def` (shadows a built-in, repeated or too many parameters) |
 | MS270–271 | velocity / duration errors |
-| MS272 | invalid per-note parameter (unit, duplicate, kind, more than 32) |
+| MS272 | invalid per-note parameter (unit, duplicate, kind, more than 32, value too large, total size exceeded) |
 | MS280–284 | control errors (unknown/non-numeric target, interpolation, value/unit, order, range) |
 | MS285 | (warning) instrument parameter is sampled at note onset only |
 | MS286 | bus control names no effect of that bus, or an ambiguous one (use `<kind>_<n>`) |
@@ -375,6 +380,7 @@ measurements, not guarantees for other machines. The budget leaves room for v0.1
 | MS905 | bus has more than 16 effects or 64 controls |
 | MS906 | `def` recursion deeper than 64 |
 | MS907 | evaluation step budget exceeded |
+| MS908 | chord with more than 64 pitches |
 
 ## 7. Tooling
 

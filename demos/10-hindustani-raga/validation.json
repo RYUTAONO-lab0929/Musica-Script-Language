@@ -98,6 +98,13 @@
  },
  "tala": {
   "bayan": {
+   "expectation_failures": [],
+   "expectations": {
+    "all_on_matra": true,
+    "no_onsets_in": [
+     "0"
+    ]
+   },
    "onsets": 10,
    "onsets_on_matra": 10,
    "onsets_on_sam": 4,
@@ -554,6 +561,10 @@
    "track": "gat"
   },
   "theka": {
+   "expectation_failures": [],
+   "expectations": {
+    "all_on_matra": true
+   },
    "onsets": 31,
    "onsets_on_matra": 31,
    "onsets_on_sam": 4,

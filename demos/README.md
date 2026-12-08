@@ -8,7 +8,7 @@ Each directory `NN-slug/` holds:
 
 | file | content |
 |---|---|
-| `demo.toml` | number, slug, title, source, theory rulesets and isorhythm tracks to check |
+| `demo.toml` | number, slug, title, source, theory rulesets, isorhythm tracks, rag and tal checks (the keys of a check are validated; a tal check may declare expectations such as `all_on_matra = true` and `no_onsets_in = ["0"]`) |
 | `*.msc` or `generate.py` | the source (a `.py` source defines `build_ir()` and is used only where the language cannot express the method, e.g. a counterpoint search) |
 | `sketch.py` (optional) | a drafting aid that prints the `.msc` source exactly (checked by a test) |
 | `ir.json` | compiled Music IR |
@@ -40,6 +40,10 @@ have further tests of what their READMEs state (pitch collections of 07, no note
 rag/tal reports of 10, unpitched electronics in 12, the absence of vocal synthesis for 13). A full
 48 kHz re-render compared with `analysis.json` is marked `local_only`.
 
+In the index, "passed" for a tal check without expectations means only that its onsets could
+be located on the cycle (none before sam); the expectations a check declares are listed after
+its track, e.g. `tal jhaptal(bayan; all on matra; none in 0)`.
+
 ## Index (measured at 48 kHz)
 
 <!-- measured:begin (written by demos/build.py --render) -->
@@ -54,7 +58,7 @@ rag/tal reports of 10, unpitched electronics in 12, the absence of vocal synthes
 | 07 | [Shallows (chamber piece after Takemitsu's documented principles)](07-takemitsu-chamber/README.md) | `chamber.msc` | 60.0 s | 2 | -5.65 dBFS | -17.9 | 7 | generic.ranges - passed |
 | 08 | [Diary page (piece after Sakamoto's documented late-period principles)](08-sakamoto-late/README.md) | `diary.msc` | 64.0 s | 2 | -6.19 dBFS | -21.1 | 472 | generic.ranges - passed |
 | 09 | [Talea of grains (granular isorhythm, no MIDI)](09-granular-isorhythm/README.md) | `grains.msc` | 54.0 s | 2 | -3.40 dBFS | -16.7 | 419 | generic.ranges, isorhythm(tenor), isorhythm(motetus) - passed |
-| 10 | [Bhimpalasi in jhaptal (Hindustani rag, 5-limit svara tuning)](10-hindustani-raga/README.md) | `raga.msc` | 47.0 s | 2 | -7.90 dBFS | -18.1 | 80 | generic.ranges, rag bhimpalasi(alap), rag bhimpalasi(gat), tal jhaptal(gat), tal jhaptal(theka), tal jhaptal(bayan) - passed |
+| 10 | [Bhimpalasi in jhaptal (Hindustani rag, 5-limit svara tuning)](10-hindustani-raga/README.md) | `raga.msc` | 47.0 s | 2 | -7.90 dBFS | -18.1 | 80 | generic.ranges, rag bhimpalasi(alap), rag bhimpalasi(gat), tal jhaptal(gat), tal jhaptal(theka; all on matra), tal jhaptal(bayan; all on matra; none in 0) - passed |
 | 11 | [Drift ring (8-channel spatial piece)](11-spatial-eight/README.md) | `ring.msc` | 34.0 s | 8 | -1.97 dBFS | -12.0 | 80 | generic.ranges - passed |
 | 12 | [Chorale and circuits (four-part chorale with live-electronic treatment)](12-chorale-electronic/README.md) | `hybrid.msc` | 56.0 s | 2 | -1.91 dBFS | -12.1 | 267 | common_practice.chorale - passed |
 | 13 | [Two voices at dusk (wordless recitative and duet)](13-vocal-scene/README.md) | `scene.msc` | 58.0 s | 2 | -2.33 dBFS | -14.5 | 386 | common_practice.basic, generic.ranges - passed |

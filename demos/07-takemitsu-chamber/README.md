@@ -13,12 +13,18 @@ Files: `chamber.msc` (source), `ir.json`, `validation.json`, `analysis.json`.
 | panel | time (s) | pitch collection (pitch classes, C = 0) | material |
 |---|---|---|---|
 | A | 0–13 | OCT(0,1) = {0 1 3 4 6 7 9 10} | an ordered (016) cell of our own, C5–F#4–G4 (flute); a five-note harp sonority; a string (016) sonority |
-| B | 13–31 | WT(0) = {0 2 4 6 8 10} | a whole-tone clarinet line; string (046) C–E–F#, then (026) D–E–G#; harp (026) G#–F#–D |
+| B | 13–31 | WT(0) = {0 2 4 6 8 10} | a whole-tone clarinet line; string (046) C–E–F#, then (026) D–E–G#; harp (046) G#–F#–D |
 | C | 31–46 | OCT(1,2) = {1 2 4 5 7 8 10 11} | the cell transposed (T7) and reordered D–C#–G (flute); (016) E–F–B (clarinet) |
 | D | 46–60 | OCT(1,2) | a last string sonority C#3–G#3–F4–B4–E5, which contains the major triad C#–F–G#; one held flute note |
 
-Each panel ends in a written-out silence of 4–6 s with no new attack: only the release of the
-last sounds and the reverberation are heard.
+Each panel ends in a written-out silence of 4–6 s with no new pitched attack: only the release
+of the last sounds and the reverberation are heard. The one exception to "no attack at all" is
+the faint noise colour that enters at 30.8 s, 0.2 s before the end of panel B's silence, as an
+upbeat to the flute and harp entries of panel C.
+
+Set-class labels: (026) and (046) are the two inversionally related forms named in
+`composer.takemitsu#shared-trichords`; a trichord is labelled by the form it is a
+transposition of (C–E–F# and G#–F#–D are transpositions of (046), D–E–G# of (026)).
 
 ## Profile claims applied
 
@@ -26,7 +32,7 @@ last sounds and the reverberation are heard.
 |---|---|
 | `composer.takemitsu#octatonic-and-whole-tone` | every attack of a panel belongs to that panel's octatonic or whole-tone collection (checked by `tests/test_demos.py`) |
 | `composer.takemitsu#shared-trichords` | the (026) trichord D–E–G# lies in WT(0) and in OCT(1,2); it closes panel B and leads into panel C |
-| `composer.takemitsu#sea-motive` | only the principle: one (016) cell restated transposed and reordered. The published SEA pitches (E-flat, E, A) are not used as a cell (a test checks that no three consecutive notes of any line form that set) |
+| `composer.takemitsu#sea-motive` | only the principle: one (016) cell restated transposed and reordered. The published SEA pitches (E-flat, E, A) are not used as a cell (a test checks that no three consecutive notes of any line form that set and that no set of notes sounding together contains it) |
 | `composer.takemitsu#unmetred-fluid-time` | no metre: every entry is placed in seconds, phrases have irregular lengths |
 | `composer.takemitsu#ma` | the written-out silences at the end of each panel |
 | `composer.takemitsu#sawari` | a faint pink-noise colour at the flute and harp entries, as an inspiration for mixing noise into tone; it is not a model of the biwa or of any instrument |

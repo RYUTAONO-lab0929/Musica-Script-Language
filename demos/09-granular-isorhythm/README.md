@@ -12,7 +12,7 @@ Files: `grains.msc` (source), `ir.json`, `validation.json`, `analysis.json`.
 
 | layer | color (Hz) | talea (beats; tempo 50) | statements |
 |---|---|---|---|
-| tenor cloud (sine grains, 90–120 ms) | 146.667, 123.75, 165, 110, 139.219, 185.625 — ratios 4/3, 9/8, 3/2, 1, 81/64, 27/16 over 110 Hz | 3, 2, rest 1, 1, 2 (four clouds, one rest) | 6 taleas = 4 colors; statements 4–6 in halved values |
+| tenor cloud (sine grains, 45–120 ms) | 146.667, 123.75, 165, 110, 139.219, 185.625 — ratios 4/3, 9/8, 3/2, 1, 81/64, 27/16 over 110 Hz | 3, 2, rest 1, 1, 2 (four clouds, one rest) | 6 taleas = 4 colors; statements 4–6 in halved values |
 | motetus cloud (sine grains, 18–40 ms) | 586.667, 495, 660, 440 — ratios 4/3, 9/8, 3/2, 1 over 440 Hz | 1, 1, 2, 1, rest 1, 1, 2 (six clouds, one rest) | the same 9-beat talea length as the tenor, also halved in statements 4–6 |
 | bed (noise grains) | unpitched | one 50 s cloud | its density thins from 60 to 4 grains/s |
 

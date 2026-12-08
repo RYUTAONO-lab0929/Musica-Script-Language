@@ -53,9 +53,11 @@ of any Indian instrument or of a voice); the reverb.
 - rag Bhimpalasi (`raga_grammar_from_track`) on `alap` and `gat`: conforms (no foreign svara,
   no ascent/descent issue), no off-grid notes; vadi Ma rank 1, samvadi Sa rank 2 in both;
   pakad occurrences: 1 in `gat`;
-- tal jhaptal (`tala_check_track`, sam at beat 36) on `gat`, `theka` and `bayan`: no problems;
-  `theka` has all its onsets on a matra, four of them on sam; `bayan` has no onset in the
-  khali vibhag;
+- tal jhaptal (`tala_check_track`, sam at beat 36) on `gat`, `theka` and `bayan`: no problems
+  (no onset before sam, every note has a source beat); `gat` is only located on the cycle.
+  Expectations declared in `demo.toml` and evaluated by `demos/build.py`: `theka` has all its
+  onsets on a matra (`all_on_matra`), four of them on sam; `bayan` has all its onsets on a
+  matra and none in the khali vibhag (`all_on_matra`, `no_onsets_in = ["0"]`);
 - `generic.ranges` (default audible band): passed, hard 0, soft 0.
 
 ## Measured (48 kHz render, `python demos/build.py --render`)

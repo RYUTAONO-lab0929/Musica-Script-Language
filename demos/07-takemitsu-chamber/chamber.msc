@@ -6,7 +6,7 @@
 //   B   13-31 s  WT(0)     = {0 2 4 6 8 10}
 //   C   31-46 s  OCT(1,2)  = {1 2 4 5 7 8 10 11}
 //   D   46-60 s  OCT(1,2), ending on a sonority that contains the triad C#-F-G#
-// Each panel ends in a written-out silence (no new attack) of 4-6 s: only release and room.
+// Each panel ends in a written-out silence (no new pitched attack) of 4-6 s: only release and room.
 // The (026) trichord D-E-G# closes panel B; it lies in WT(0) and in OCT(1,2) and leads into C.
 piece "Shallows (demo 07)" {
   meta {
@@ -48,7 +48,7 @@ piece "Shallows (demo 07)" {
   }
   part harp on harp -> air {
     at 0s: chord [A2, E3, A#3, C#4, G4]:4s vel 0.35
-    // B: (026) G#-F#-D
+    // B: (046) G#-F#-D
     at 16s: seq [G#4:1s, F#4:1s, D5:3s] vel 0.3
     at 31.5s: chord [B2, F3, A#3, D4]:4s vel 0.3
     at 46.5s: seq [G#4:1s, C#5:4s] vel 0.28

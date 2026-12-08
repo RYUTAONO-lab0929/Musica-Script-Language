@@ -7,8 +7,10 @@ raga_checks = [
   { track = "alap", raga = "bhimpalasi" },
   { track = "gat", raga = "bhimpalasi" },
 ]
+# the gat is only located on the tal (some of its onsets fall between matras); every theka
+# stroke falls on a matra; the low (bayan) stroke also never sounds in the khali vibhag ("0")
 tala_checks = [
   { track = "gat", tala = "jhaptal", sam_beat = 36 },
-  { track = "theka", tala = "jhaptal", sam_beat = 36 },
-  { track = "bayan", tala = "jhaptal", sam_beat = 36 },
+  { track = "theka", tala = "jhaptal", sam_beat = 36, all_on_matra = true },
+  { track = "bayan", tala = "jhaptal", sam_beat = 36, all_on_matra = true, no_onsets_in = ["0"] },
 ]

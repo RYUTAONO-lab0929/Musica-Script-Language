@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 05:54 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 06:13 JST by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -31,13 +31,14 @@ _Last updated: 2026-12-09 05:54 JST by the orchestrator (Claude Code session, /l
 - PR #77: multi-role AI composition agent (#26): role-separated team, capped calls/time/tokens/cost, default scripted-fake provider, registry asset loader restricted to searched ids.
 - PR #83: Stockhausen (+ serial, space-and-moment work groups), Takemitsu, Sakamoto (late) profiles (#18); 22 sources verified; pcset/serial tool bindings. All six v1.0.0 profiles now exist.
 - PR #84: canon/fugue construction (#15): real/tonal answer, countersubject beam search with shared SearchBudget, episodes, canons; 4-voice exposition passes common_practice.chorale hard rules. Follow-up #85.
+- PR #88: fugue episode/sequence and diatonic_shift MIDI-range validation (#85).
+- PR #87: audio evaluation v2 (#27): BS.1770-5 loudness/LRA (EBU 3341/3342 test signals within 0.1 LU), spectrogram PNG, self-similarity boundaries, revise-loop stop criteria (min improvement, patience, caps; team exports lowest-deficit version).
 
 ## In flight
-- #27 audio evaluation v2 (BS.1770 loudness, spectrogram, self-similarity, revise-loop stop criteria): agent working, no new heavy deps.
-- #85 fugue episode/diatonic_shift range validation: agent working.
+- #60 + #63 grammar fixes (PR #89): independent review in progress. Note: units must now be attached to numbers (`1b`, not `1 b`); MS100 hint explains it.
 
 ## Host disk
-- Only ~2 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
+- Only ~1.3-1.6 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.
@@ -50,7 +51,7 @@ _Last updated: 2026-12-09 05:54 JST by the orchestrator (Claude Code session, /l
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#81 UI follow-ups, #30 UI, #32 demo works, #5, #60, #63, #68, #74, #75, #78, #59, #57, #52, #48, #41.
+#81 UI follow-ups, #30 UI, #32 demo works, #5,  #68, #74, #75, #78, #59, #57, #52, #48, #41.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

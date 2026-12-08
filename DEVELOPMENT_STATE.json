@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T05:54:00+09:00",
+  "updated_at": "2026-12-09T06:13:00+09:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,20 +10,13 @@
   },
   "locks": [
     {
-      "issue": "#27 MS-061",
-      "worker": "audio analysis agent",
-      "branch": "feat/27-eval-v2",
-      "started_at": "2026-12-09T05:54:00+09:00",
-      "heartbeat": "2026-12-09T05:54:00+09:00",
-      "state": "in progress"
-    },
-    {
-      "issue": "#85",
-      "worker": "theory agent",
-      "branch": "fix/85-fugue-range",
-      "started_at": "2026-12-09T05:54:00+09:00",
-      "heartbeat": "2026-12-09T05:54:00+09:00",
-      "state": "in progress"
+      "issue": "#60 + #63",
+      "worker": "language agent",
+      "branch": "fix/60-63-grammar",
+      "started_at": "2026-12-09T06:13:00+09:00",
+      "heartbeat": "2026-12-09T06:13:00+09:00",
+      "pr": 89,
+      "state": "independent review in progress"
     }
   ],
   "issues": {
@@ -48,7 +41,9 @@
       "#19 (PR #79)",
       "#26 (PR #77)",
       "#18 (PR #83)",
-      "#15 (PR #84)"
+      "#15 (PR #84)",
+      "#85 (PR #88)",
+      "#27 (PR #87)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -66,8 +61,6 @@
       "#30 UI",
       "#32 demo works",
       "#5",
-      "#60",
-      "#63",
       "#68",
       "#74",
       "#75",

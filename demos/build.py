@@ -20,9 +20,11 @@ Every demo is a directory `demos/NN-slug/` with a `demo.toml`:
     tala_checks = [{track = "theka", tala = "jhaptal", sam_beat = 24,   # onsets located on the tal
                     all_on_matra = true, no_onsets_in = ["0"]}]         # optional expectations
 
-The keys of `raga_checks` / `tala_checks` entries are validated when the demos are loaded
-(`RAGA_CHECK_KEYS`, `TALA_CHECK_KEYS`): an unknown key (a typo such as `sambeat`) or a missing
-required key is an error. Without expectations a tal check fails only for onsets before sam or
+demo.toml is validated when the demos are loaded: an unknown top-level key is an error, and so
+is, in a `raga_checks` / `tala_checks` entry (`RAGA_CHECK_KEYS`, `TALA_CHECK_KEYS`), an unknown
+key (a typo such as `sambeat`), a missing required key, a value of the wrong type (`track`,
+`tala`, `raga` are strings, `sam_beat`, `matra_beats` numbers) or a second check of the same
+track. Without expectations a tal check fails only for onsets before sam or
 notes without a source beat; `all_on_matra = true` also requires every onset to fall on a
 matra, and `no_onsets_in = [labels]` requires no onset in the vibhags with those labels (e.g.
 `"0"`, the khali vibhag). Expectation failures are written to `validation.json` and fail it.
@@ -49,7 +51,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +86,6 @@ class Demo:
     isorhythm_tracks: tuple[str, ...] = ()
     raga_checks: tuple[dict[str, Any], ...] = ()
     tala_checks: tuple[dict[str, Any], ...] = ()
-    extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -111,11 +112,23 @@ def check_entries(where: str, entries: Any, keys: dict[str, bool]) -> tuple[dict
         missing = sorted(k for k, required in keys.items() if required and k not in e)
         if missing:
             raise ValueError(f"{where}[{i}]: missing required key(s) {missing}")
+        for k in ("track", "tala", "raga"):
+            if k in e and not isinstance(e[k], str):
+                raise ValueError(f"{where}[{i}]: {k} must be a string")
+        for k in ("sam_beat", "matra_beats"):
+            # bool is an int subclass: `sam_beat = true` must not become 1.0
+            if k in e and (isinstance(e[k], bool) or not isinstance(e[k], int | float)):
+                raise ValueError(f"{where}[{i}]: {k} must be a number")
         if not isinstance(e.get("all_on_matra", False), bool):
             raise ValueError(f"{where}[{i}]: all_on_matra must be true or false")
         labels = e.get("no_onsets_in", [])
         if not (isinstance(labels, list) and all(isinstance(x, str) for x in labels)):
             raise ValueError(f"{where}[{i}]: no_onsets_in must be an array of vibhag labels")
+    tracks = [e["track"] for e in entries]
+    dupes = sorted({t for t in tracks if tracks.count(t) > 1})
+    if dupes:
+        # reports are keyed by track: a second check of a track would overwrite the first
+        raise ValueError(f"{where}: more than one check of track(s) {dupes}")
     return tuple(entries)
 
 
@@ -137,8 +150,9 @@ def load_demo(toml: Path) -> Demo:
         tala_checks=check_entries(
             f"{toml}: tala_checks", d.pop("tala_checks", []), TALA_CHECK_KEYS
         ),
-        extra=d,
     )
+    if d:
+        raise ValueError(f"{toml}: unknown key(s) {sorted(d)}")
     if toml.parent.name != f"{demo.number:02d}-{demo.slug}":
         raise ValueError(f"{toml}: directory name must be {demo.number:02d}-{demo.slug}")
     return demo

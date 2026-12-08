@@ -173,20 +173,38 @@ SEA_PCS = {3, 4, 9}  # the published "SEA" pitches (E-flat, E, A): not to be quo
 
 
 def test_takemitsu_panels_use_their_collections() -> None:
+    import math
+
+    from musicascript.ir.models import SynthEvent
     from musicascript.theory.view import ScoreView
 
-    view = ScoreView(build.build_ir(_demo(7)))
+    ir = build.build_ir(_demo(7))
+    view = ScoreView(ir)
+    ref = ir.tuning.reference_hz
+    # every pitched attack: notes, and `tone` events with a frequency (e.g. the flute at 48 s)
+    attacks: list[tuple[str, float, float, int]] = [
+        (t.id, n.start, n.end, n.midi % 12) for t in view.tracks for n in t.notes
+    ]
+    tones = [
+        (t.id, e.start, e.start + e.dur, round(69 + 12 * math.log2(e.freq / ref)) % 12)
+        for t in ir.tracks
+        for e in t.events
+        if isinstance(e, SynthEvent) and e.freq is not None
+    ]
+    assert tones, "demo 07 has pitched tone events; they must be checked too"
+    attacks += tones
+    for track, start, _, pc in attacks:
+        _, _, coll = next(p for p in TAKEMITSU_PANELS if p[0] <= start < p[1])
+        assert pc in coll, (track, start, pc)
     for t in view.tracks:
-        for n in t.notes:
-            lo, hi, coll = next(p for p in TAKEMITSU_PANELS if p[0] <= n.start < p[1])
-            assert n.midi % 12 in coll, (t.id, n.start, n.midi)
-        pcs = [n.midi % 12 for n in t.melodic_line()]
+        line = [(n.start, n.midi % 12) for n in t.melodic_line()]
+        line += [(start, pc) for track, start, _, pc in tones if track == t.id]
+        pcs = [pc for _, pc in sorted(line)]
         for i in range(len(pcs) - 2):
             assert set(pcs[i : i + 3]) != SEA_PCS, (t.id, i)
-    # simultaneities too: at no attack do the notes sounding together (all parts) contain it
-    notes = [n for t in view.tracks for n in t.notes]
-    for at in sorted({n.start for n in notes}):
-        sounding = {n.midi % 12 for n in notes if n.start <= at < n.end}
+    # simultaneities too: at no attack do the pitches sounding together (all parts) contain it
+    for at in sorted({start for _, start, _, _ in attacks}):
+        sounding = {pc for _, start, end, pc in attacks if start <= at < end}
         assert not SEA_PCS <= sounding, (at, sorted(sounding))
 
 
@@ -287,6 +305,21 @@ def _write_demo(tmp_path: Path, checks: str) -> Path:
             'tala_checks = [{track = "t", tala = "jhaptal", sam_beat = 0, no_onsets_in = "0"}]',
             "no_onsets_in",
         ),
+        ('tala_checks = [{track = "t", tala = "jhaptal", sam_beat = true}]', "sam_beat"),
+        ('tala_checks = [{track = "t", tala = "jhaptal", sam_beat = "36"}]', "sam_beat"),
+        (
+            'tala_checks = [{track = "t", tala = "jhaptal", sam_beat = 0, matra_beats = false}]',
+            "matra_beats",
+        ),
+        ('tala_checks = [{track = 1, tala = "jhaptal", sam_beat = 0}]', "track"),
+        ('tala_checks = [{track = "t", tala = 10, sam_beat = 0}]', "tala"),
+        ('raga_checks = [{track = "t", raga = ["bhimpalasi"]}]', "raga"),
+        (
+            'tala_checks = [{track = "t", tala = "jhaptal", sam_beat = 0},'
+            ' {track = "t", tala = "jhaptal", sam_beat = 10}]',
+            "more than one check",
+        ),
+        ('tala_check = [{track = "t", tala = "jhaptal", sam_beat = 0}]', "unknown key.*tala_check"),
     ],
 )
 def test_check_keys_are_validated(tmp_path: Path, checks: str, message: str) -> None:

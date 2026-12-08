@@ -325,3 +325,42 @@ def test_cli_analyze_v2_and_png(tmp_path: object, capsys: pytest.CaptureFixture[
     assert rep["eval_version"] == "2"
     assert rep["integrated_lufs"] == pytest.approx(-23.0, abs=0.1)  # PCM_16 quantisation
     assert (d / "t.png").read_bytes()[:4] == b"\x89PNG"
+
+
+def test_integer_pcm_is_scaled_and_unsigned_rejected() -> None:
+    f = tone(-23, 5)
+    i16 = np.round(f * 32767).astype(np.int16)
+    i32 = np.round(f * (2**31 - 1)).astype(np.int32)
+    ref = loudness(f, SR).integrated_lufs
+    assert loudness(i16, SR).integrated_lufs == pytest.approx(ref, abs=0.01)
+    assert loudness(i32, SR).integrated_lufs == pytest.approx(ref, abs=0.01)
+    with pytest.raises(AudioInputError):
+        as_frames(np.zeros(10, dtype=np.uint8), SR)
+
+
+def test_evaluate_length_cap_and_cli_check(
+    tmp_path: object, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    import soundfile as sf
+
+    from musicascript.analysis import evaluate as ev
+    from musicascript.cli import main
+
+    with pytest.raises(AudioInputError):
+        evaluate(np.zeros(int(ev.MAX_EVAL_SECONDS * 8000) + 8, dtype=np.float32), 8000)
+    p = Path(str(tmp_path)) / "t.wav"
+    sf.write(p, tone(-23, 2, sr=8000), 8000)
+    monkeypatch.setattr(ev, "MAX_EVAL_SECONDS", 1.0)
+    assert main(["analyze", str(p), "--v2"]) == 1
+    assert "limit" in capsys.readouterr().err
+
+
+def test_spectrogram_png_clamps_nonfinite() -> None:
+    spec = {"db": [[float("nan"), float("inf"), float("-inf"), -50.0]] * 3}
+    w, h, raw = _read_png(spectrogram_png(spec))
+    assert (w, h) == (3, 4)
+    rows = [raw[i * (w + 1) + 1 : (i + 1) * (w + 1)] for i in range(h)]
+    # top row = highest band (-50 dB), bottom row = band 0 (NaN -> floor)
+    assert [r[0] for r in rows] == [128, 0, 255, 0]

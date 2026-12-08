@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -460,7 +461,7 @@ class TeamRun:
     def _finish(self, stop_reason: str, detail: str) -> dict[str, Any]:
         rendered = [v for v in self.versions if v.rendered]
         clean = [v for v in rendered if not v.audio_problems]
-        final = (clean or rendered)[-1] if rendered else None
+        final = clean[-1] if clean else _best_by_deficit(rendered)
         final_rec: dict[str, Any] | None = None
         if final is not None and final.result is not None and final.ir is not None:
             (self.out / "piece.msc").write_text(final.source, encoding="utf-8")
@@ -505,6 +506,19 @@ class TeamRun:
             json.dumps(report, indent=2, ensure_ascii=False, default=float), encoding="utf-8"
         )
         return report
+
+
+def _best_by_deficit(rendered: list[Version]) -> Version | None:
+    """The rendered version with the lowest finite objective-check deficit (earliest on
+    ties); the last rendered one if none has a finite deficit."""
+    scored = [
+        (v.deficit["deficit"], i, v)
+        for i, v in enumerate(rendered)
+        if v.deficit is not None and math.isfinite(v.deficit["deficit"])
+    ]
+    if scored:
+        return min(scored, key=lambda t: (t[0], t[1]))[2]
+    return rendered[-1] if rendered else None
 
 
 _CODE_FENCE = re.compile(r"```(?:musicascript|msc)[ \t]*\n(.*?)```", re.S)

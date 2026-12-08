@@ -72,7 +72,8 @@ def compose(
     sr: int = 48000,
     stop: StopPolicy | None = None,
 ) -> dict[str, Any]:
-    """Run the loop. `max_iters` caps provider calls (compile failures included). After each
+    """Run the loop. `max_iters` caps provider calls (compile failures included); when `stop`
+    is passed, `max_iters` is ignored and `stop.max_iterations` is the cap instead. After each
     rendered version the objective-check deficit is fed to a `StopTracker`; the loop stops
     when all checks pass, when `stop.patience` versions in a row improve the best deficit by
     less than `stop.min_improvement`, or at the iteration / wall-time cap. The version with

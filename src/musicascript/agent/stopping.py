@@ -8,8 +8,11 @@ elapsed time / estimated cost, whether to stop:
 * ``target_reached``   deficit <= target (default 0: all checks pass; None disables it)
 * ``max_iterations``   number of observed versions reached the cap
 * ``no_improvement``   ``patience`` consecutive versions improved the best deficit by less
-                       than ``min_improvement`` (only counted while the best deficit is
-                       above 0: once every check passes there is nothing objective to improve)
+                       than ``min_improvement``; an equal deficit counts as no progress
+                       even with ``min_improvement == 0``. Finite deficits are only
+                       counted while the best deficit is above 0 (once every check passes
+                       there is nothing objective to improve); a NaN/Inf deficit always
+                       counts and never becomes the best version.
 * ``max_wall_time`` / ``max_est_cost``  caps (only when given)
 
 Time and cost are passed in, never read from a clock here, so the decision is a pure
@@ -103,13 +106,19 @@ class StopTracker:
     ) -> StopDecision:
         p = self.policy
         prev = self.best
-        improvement = None if prev is None else prev - deficit
-        if prev is not None and prev > 0.0 and improvement is not None:
-            self.stale = self.stale + 1 if improvement < p.min_improvement else 0
-        if prev is None or deficit < prev:
+        finite = math.isfinite(deficit)
+        improvement = None if prev is None or not finite else prev - deficit
+        if not finite:
+            # a NaN/Inf deficit is never progress and never becomes the best version
+            self.stale += 1
+        elif prev is not None and prev > 0.0 and improvement is not None:
+            # equal deficits are never progress, even with min_improvement == 0
+            stalled = improvement <= 0.0 or improvement < p.min_improvement
+            self.stale = self.stale + 1 if stalled else 0
+        if finite and (prev is None or deficit < prev):
             self.best, self.best_index = deficit, len(self.decisions)
         n = len(self.decisions) + 1
-        if p.target_deficit is not None and deficit <= p.target_deficit:
+        if finite and p.target_deficit is not None and deficit <= p.target_deficit:
             reason = "target_reached"
         elif self.stale >= p.patience:
             reason = "no_improvement"

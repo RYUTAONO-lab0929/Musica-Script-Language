@@ -169,3 +169,29 @@ def test_team_default_run_still_reaches_critic(tmp_path: Path) -> None:
     assert rep["stop_reason"] == "critic_accepted"
     assert rep["report_version"] == "0.2.0"
     assert rep["final"]["analysis"]["integrated_lufs"] is not None
+
+
+def test_tracker_nan_and_equal_deficits_are_not_progress() -> None:
+    t = StopTracker(StopPolicy(max_iterations=8, min_improvement=0.0, patience=2))
+    assert t.observe(2.0).reason == "continue"
+    assert t.observe(2.0).reason == "continue"  # equal: stale 1 even with threshold 0
+    assert t.observe(2.0).reason == "no_improvement"
+    t = StopTracker(StopPolicy(max_iterations=8, patience=1))
+    t.observe(2.0)
+    d = t.observe(float("nan"))
+    assert d.reason == "no_improvement" and d.best_deficit == 2.0 and t.best_index == 0
+    t = StopTracker(StopPolicy(max_iterations=8, patience=1))
+    assert t.observe(float("nan")).reason == "no_improvement" and t.best is None
+
+
+def test_team_no_improvement_exports_lowest_deficit_version(tmp_path: Path) -> None:
+    revise = _j({"verdict": "revise", "revision_requests": ["louder"]})
+    prov = ScriptedRoleProvider(
+        {"composer": [_code(0.003)], "arranger": [_code(0.001)] * 3, "critic": [revise] * 3}
+    )
+    rep = _team(tmp_path, prov, budget=Budget(review_rounds=3, patience=1))
+    assert rep["stop_reason"] == "no_improvement" and rep["ok"] is False
+    deficits = [v["objective_deficit"]["deficit"] for v in rep["versions"]]
+    assert deficits[0] < deficits[-1]
+    assert rep["final"]["version"] == 1
+    assert "vel 0.003" in (tmp_path / "piece.msc").read_text()

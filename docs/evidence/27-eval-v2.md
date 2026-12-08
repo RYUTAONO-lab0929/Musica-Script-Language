@@ -35,13 +35,18 @@ min(0.45 fs, 20 kHz), 400 log-spaced points:
 
 | fs (Hz) | max deviation <= 10 kHz | max deviation, whole range | top frequency checked |
 |---|---|---|---|
+| 8 000 | 0.501 dB (at 2.37 kHz) | 0.501 dB | 3 600 Hz |
+| 11 025 | 0.292 dB (at 2.52 kHz) | 0.292 dB | 4 961 Hz |
+| 16 000 | 0.152 dB (at 2.60 kHz) | 0.152 dB | 7 200 Hz |
 | 22 050 | 0.082 dB | 0.082 dB | 9 922 Hz |
 | 32 000 | 0.032 dB | 0.032 dB | 14 400 Hz |
 | 44 100 | 0.005 dB | 0.005 dB | 19 845 Hz |
 | 88 200 | 0.026 dB | 0.026 dB | 20 000 Hz |
 | 96 000 | 0.028 dB | 0.028 dB | 20 000 Hz |
 
-(The deviation comes from bilinear frequency warping; it is not zero.)
+(The deviation comes from bilinear frequency warping; it is not zero. Rates down to 8 kHz
+are accepted, but below 22.05 kHz the error exceeds 0.1 dB, so loudness there is less
+accurate.)
 
 ## Loudness test signals (measured)
 
@@ -105,7 +110,9 @@ observations.
 * `agent.team` (`Budget.min_improvement`, `Budget.patience`; CLI `--min-improvement`,
   `--patience`): critic -> arranger rounds end with `no_improvement` when revisions stop
   lowering a non-zero deficit. Passing checks never skip the critic (the deficit says
-  nothing about musical quality). Existing caps (calls, wall time, tokens, cost) unchanged.
+  nothing about musical quality). If no version is clean, the rendered version with the
+  lowest deficit (earliest on ties) is exported, not the last one. Equal or non-finite
+  deficits always count as no improvement. Existing caps (calls, wall time, tokens, cost) unchanged.
 
 Tests (`tests/test_revise_stopping.py`) use only scripted, non-AI providers. Measured
 example: replies with `vel 0.003, 0.001, 0.001` gave deficits 1.25, 4.04, 4.04, stop
@@ -130,9 +137,12 @@ example: replies with `vel 0.003, 0.001, 0.001` gave deficits 1.25, 4.04, 4.04, 
 * True peak is still the v1 4x-oversampled approximation (BS.1770 Annex 2 style), not a
   conformance-tested true-peak meter.
 * The v1 `analyze` measurements inside `evaluate` are not memory-bounded for long files
-  (about 3.7 GB extra for 10 min stereo at 48 kHz, see above); rendered agent pieces are
-  short, and the new loudness/structure code is chunked/capped. Bounding `analyze` itself is
-  left as a follow-up.
+  (about 3.7 GB extra for 10 min stereo at 48 kHz, see above), so `evaluate` (and
+  `musica analyze --v2`, checked with `sf.info` before reading) refuses input longer than
+  600 s. `loudness` / `structure` alone accept up to 3 h (a runtime cap; the caller still
+  holds the whole array). Bounding `analyze` itself is left as a follow-up.
+* Signed integer arrays are scaled to full scale 1.0 (int16 / 32768, ...); unsigned
+  integer arrays are rejected.
 * Structure: timbre-like cepstral features only (no pitch-class/chroma, to avoid assuming
   12-EDO); pitch-only section changes may go undetected, as in `form_and_chance.msc`.
 * Timbral similarity: only a hook. No embedder ships, it is off by default, and its results

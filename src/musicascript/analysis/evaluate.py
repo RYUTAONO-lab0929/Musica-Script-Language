@@ -32,6 +32,9 @@ MAX_SILENCE_RATIO = 0.6
 TRUE_PEAK_CEILING_DBFS = -0.5
 DURATION_TOLERANCE_S = 0.05
 _COMPONENT_CAP = 5.0
+# `evaluate` includes the v1 `analyze`, whose memory grows with length (about 3.7 GB extra for
+# 10 min of stereo at 48 kHz), so it refuses longer input until `analyze` is bounded.
+MAX_EVAL_SECONDS = 600.0
 
 
 def evaluate(
@@ -43,10 +46,11 @@ def evaluate(
 ) -> dict[str, Any]:
     """Measurements of `x` (``(samples,)`` or ``(samples, channels)``).
 
-    Raises `AudioInputError` for unusable shapes / sample rates. NaN/Inf input is reported
+    Raises `AudioInputError` for unusable shapes / sample rates and for input longer than
+    `MAX_EVAL_SECONDS`. NaN/Inf input is reported
     (``finite: False``) instead of measured: the loudness and structure fields are then None.
     """
-    a, sr = as_frames(x, sr, allow_nonfinite=True)
+    a, sr = as_frames(x, sr, allow_nonfinite=True, max_seconds=MAX_EVAL_SECONDS)
     finite = bool(np.all(np.isfinite(a)))
     out: dict[str, Any] = {"eval_version": EVAL_VERSION}
     if finite and a.shape[0] > 0:

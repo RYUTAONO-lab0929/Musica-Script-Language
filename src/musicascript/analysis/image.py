@@ -8,6 +8,7 @@ capped so the image stays <= 2048 x 1024).
 
 from __future__ import annotations
 
+import math
 import struct
 import zlib
 from pathlib import Path
@@ -64,7 +65,9 @@ def spectrogram_png(
     for b in range(n_bands - 1, -1, -1):  # top row = highest band
         row = []
         for f in range(n_frames):
-            v = round(255 * (db[f][b] - db_min) / span)
+            x = float(db[f][b])
+            x = db_min if math.isnan(x) else min(max(x, db_min), db_max)  # +-inf clamp too
+            v = round(255 * (x - db_min) / span)
             row.extend([v] * s)
         rows.extend([row] * s)
     data = png_grey(rows)

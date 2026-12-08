@@ -238,10 +238,19 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "export":
             return _export(a.file, a.format, a.out)
         if a.cmd == "analyze":
+            if a.v2:
+                from musicascript.analysis.evaluate import MAX_EVAL_SECONDS, evaluate
+
+                info = sf.info(a.wav)
+                if info.frames > MAX_EVAL_SECONDS * info.samplerate:
+                    print(
+                        f"error: {info.duration:.0f} s is longer than the {MAX_EVAL_SECONDS:.0f} s "
+                        "limit of analyze --v2",
+                        file=sys.stderr,
+                    )
+                    return 1
             x, sr = sf.read(a.wav, always_2d=True)
             if a.v2:
-                from musicascript.analysis.evaluate import evaluate
-
                 rep = evaluate(x, sr)
             else:
                 rep = analyze(x, sr)

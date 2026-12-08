@@ -64,8 +64,8 @@ versions in a row lowered the best deficit by less than `min_improvement` while 
 still above 0. Each version records `objective_deficit` and `stop_decision`; the report
 has `stopping`. The audio metrics shown to roles now include integrated loudness, max
 momentary / short-term loudness, loudness range and structure boundaries (evaluation v2).
-On any stop, the last version that rendered without audio problems (else the last rendered
-one) is exported as `piece.msc` / `piece.ir.json` / `piece.wav` / `stems/`.
+On any stop, the last version that rendered without audio problems (else the rendered
+version with the lowest objective-check deficit, earliest on ties) is exported as `piece.msc` / `piece.ir.json` / `piece.wav` / `stems/`.
 
 ## Report
 

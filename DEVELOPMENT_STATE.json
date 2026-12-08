@@ -1,27 +1,33 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-08T23:20:00+09:00",
-  "current_milestone": "M1/M2",
+  "updated_at": "2026-12-09T00:10:00+09:00",
+  "current_milestone": "M2/M3/M4",
   "loop": { "cadence": "5m (session cron)", "max_parallel_agents": 4, "retry_limit": 3 },
-  "locks": [],
+  "locks": [
+    { "issue": "#12 MS-030", "worker": "theory agent", "branch": "feat/12-theory-core", "pr": 37, "state": "fixing review findings (microtonal rounding, O(N^2) slices, crossing checks) + main conflict", "started_at": "2026-12-08", "heartbeat": "2026-12-09T00:10:00+09:00" },
+    { "issue": "#10 MS-022", "worker": "dsp agent", "branch": "feat/10-param-control", "started_at": "2026-12-09T00:05:00+09:00", "heartbeat": "2026-12-09T00:10:00+09:00" },
+    { "issue": "#23 MS-050", "worker": "plugin agent", "branch": "feat/23-plugin-runtime", "started_at": "2026-12-09T00:05:00+09:00", "heartbeat": "2026-12-09T00:10:00+09:00" },
+    { "issue": "#28 MS-070", "worker": "backend agent", "branch": "feat/28-backend-api", "started_at": "2026-12-09T00:05:00+09:00", "heartbeat": "2026-12-09T00:10:00+09:00" }
+  ],
   "issues": {
-    "done_pending_merge": ["MS-001 #1", "MS-010 #2", "MS-011 #3", "MS-020 #8"],
-    "partial": ["MS-012 #4 (models done; schema file, fixtures, migrate pending)", "MS-061 #27 (basic analysis + objective checks exist)"],
+    "merged": ["#1", "#2", "#3", "#8 (PR #34)", "#20 (PR #35)", "#4 (PR #38)", "#9 (PR #39)"],
+    "research_merged_pending_verification": ["#24 (PR #36 design notes; Live verification pending)"],
     "blocked": [
-      { "issue": "MS-021 #9", "reason": "claude CLI headless call -> 401 OAuth token revoked; no API keys in env", "needs_user_action": "run `claude` then `/login`, or export ANTHROPIC_API_KEY", "since": "2026-12-08" }
+      { "issue": "#24 MS-051", "reason": "needs verification in Ableton Live with a dedicated empty MusicaScript test Set", "needs_user_action": "open Live 12 with a new empty Set reserved for MusicaScript tests", "since": "2026-12-08" }
     ],
-    "next_ready": ["MS-012 #4", "MS-030 #12", "MS-040 #20", "MS-051 #24", "MS-022 #10", "MS-023 #11", "MS-014 #6"]
+    "next_ready": ["#11 MS-023 (after #10, renderer overlap)", "#16 MS-034 (after #12)", "#13 MS-031 (after #12)", "#21 MS-041", "#22 MS-042", "#6 MS-014", "#31 MS-073", "#7 MS-015"]
   },
   "evidence": {
-    "tests": "68 passed (pytest, 2026-12-08)",
+    "tests": "139 passed on main after PR #39 (pytest, 2026-12-08)",
     "lint": "ruff check + format clean; mypy src clean",
-    "first_render": { "source": "examples/hello.msc", "duration_s": 12.0, "rms_dbfs": -19.1, "true_peak_dbfs": -3.1, "silence_ratio": 0.07, "render_seconds": 0.156, "midi_used": false }
+    "first_render": { "source": "examples/hello.msc", "duration_s": 12.0, "rms_dbfs": -19.1, "true_peak_dbfs": -3.1, "render_seconds": 0.156, "midi_used": false },
+    "real_llm_compose": "docs/evidence/9-real-llm-compose.md (ai_generated=true, 1 iteration, 30 s, peak -1.0 dBFS, RMS -16.5 dBFS, silence 0)"
   },
   "environment": {
     "python": "3.12 (uv)", "supercollider": "not installed", "csound": "not installed",
-    "ableton": "Live 12 Suite present", "max": "present",
-    "plugins_seen": ["Kontakt 7/8", "Massive", "Massive X", "Reaktor 6", "Portal", "ValhallaShimmer", "ValhallaSupermassive", "ValhallaVintageVerb"]
+    "ableton": "Live 12 present (not yet driven)", "claude_cli": "2.0.37 (old; default model 404, project pins claude-sonnet-5-5)",
+    "local_plugins": "inventory kept only in the local registry (~/.musicascript), not in the repo"
   },
   "definition_of_done": "see docs/DEFINITION_OF_DONE.md",
   "flags": []

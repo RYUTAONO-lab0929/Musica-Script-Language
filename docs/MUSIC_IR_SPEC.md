@@ -13,6 +13,9 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 - Pitch is **frequency in Hz** (+ optional label). MIDI note numbers are derived only at export time, by an adapter.
 - Notes, sound gestures and audio-file playback are peer event kinds; continuous control is a separate first-class list.
 - Assets are referenced by registry id, never by filesystem path (keeps the IR publishable).
+- Every float is **finite**: NaN/±Inf are rejected at validation (`allow_inf_nan=False`), because JSON cannot carry them
+  and a document containing them could not be loaded back. `MusicIR` → JSON → `MusicIR` is an exact round trip
+  (property-tested in `tests/test_properties.py`).
 
 ## Top level `MusicIR`
 

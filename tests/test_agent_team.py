@@ -299,3 +299,107 @@ def test_descriptive_fields_accept_long_text() -> None:
         "orchestrator", _j({"parts": [{"name": "k", "pitch_register": long, "function": long}]})
     )
     assert err is None and plan is not None
+
+
+@pytest.fixture
+def tiny_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Temp MUSICASCRIPT_HOME with one generated 0.5 s WAV registered (no real libraries)."""
+    import numpy as np
+    import soundfile as sf
+
+    from musicascript import assets
+
+    home, root = tmp_path / "mshome", tmp_path / "lib"
+    home.mkdir()
+    root.mkdir()
+    t = np.arange(SR // 2) / SR
+    sf.write(str(root / "tone.wav"), 0.5 * np.sin(2 * np.pi * 440 * t), SR)
+    (home / "config.toml").write_text(f'[[roots]]\nlabel = "lib"\npath = "{root}"\n')
+    monkeypatch.setenv(assets.config.ENV_HOME, str(home))
+    with assets.connect() as con:
+        assets.scan_all(assets.load_roots(), con)
+        (aid,) = [a["id"] for a in assets.list_assets(con, "audio")]
+    return str(aid)
+
+
+def _sampler_program(aid: str) -> str:
+    return (
+        'piece "s" { length 3s '
+        f'instrument smp = sampler(asset: "{aid}", root: 440hz, release: 50ms) '
+        "part p on smp { at 0s: seq [A4:500ms, E5:500ms, A3:500ms] } }\n"
+    )
+
+
+def test_sampler_asset_renders_on_first_version(tmp_path: Path, tiny_registry: str) -> None:
+    aid = tiny_registry
+
+    def search(query: str) -> dict[str, Any]:
+        return {"terms": [], "results": [{"id": aid, "name": "tone.wav", "score": 1.0}]}
+
+    prov = ScriptedRoleProvider(
+        {
+            "orchestrator": [_j({"parts": [{"name": "p"}], "asset_ids": [aid]})],
+            "sound_designer": [
+                _j({"instruments": [{"name": "smp", "kind": "sampler", "params": {"asset": aid}}]})
+            ],
+            "composer": [_code(_sampler_program(aid))],
+        }
+    )
+    out = tmp_path / "out"
+    rep = _run(out, prov, asset_search=search)
+    v1 = rep["versions"][0]
+    assert v1["role"] == "composer" and v1["render_error"] is None and v1["compiled"]
+    assert v1["analysis"]["rms_dbfs"] > -40
+    assert {"id": "smp", "kind": "sampler"} in v1["ir_summary"]["instruments"]
+    assert rep["ok"] and rep["usage"]["program_versions"] == 2
+    assert "lib/tone.wav" not in (out / "report.json").read_text()  # no paths in the report
+    assert all(p.is_relative_to(out) for p in out.rglob("*"))
+
+
+def test_unsearched_registered_asset_is_refused(tmp_path: Path, tiny_registry: str) -> None:
+    def search(query: str) -> dict[str, Any]:
+        return {"terms": [], "results": []}  # registered, but never shown to the roles
+
+    prov = ScriptedRoleProvider({"composer": [_code(_sampler_program(tiny_registry))]})
+    rep = _run(tmp_path / "out", prov, asset_search=search)
+    v1 = rep["versions"][0]
+    assert v1["compiled"] and "not among the searched assets" in v1["render_error"]
+    assert rep["versions"][1]["render_error"] is None  # the error went back; v2 renders
+
+
+def test_bounded_provider_shrinks_timeout_to_remaining_wall_time(tmp_path: Path) -> None:
+    from musicascript.agent.providers import ClaudeCodeProvider
+    from musicascript.agent.team import TeamRun
+
+    prov = ClaudeCodeProvider(timeout=300)
+    run = TeamRun("x", tmp_path, prov, Budget(max_wall_s=20), [], None, None, SR)
+    bounded = run._bounded_provider()
+    assert isinstance(bounded, ClaudeCodeProvider)
+    assert 1 <= bounded.timeout <= 20 and prov.timeout == 300  # original untouched
+    roomy = TeamRun("x", tmp_path, ClaudeCodeProvider(timeout=5), Budget(), [], None, None, SR)
+    assert roomy._bounded_provider().timeout == 5
+
+
+def test_reply_size_is_bounded(tmp_path: Path) -> None:
+    from musicascript.agent.roles import MAX_REPLY_CHARS
+
+    huge = "{" * (MAX_REPLY_CHARS * 2)
+    t = time.monotonic()
+    assert parse_output("historian", huge)[1] is not None
+    assert time.monotonic() - t < 2.0
+    rep = _run(tmp_path, ScriptedRoleProvider({"historian": [huge]}))
+    h = rep["roles"][0]
+    assert len(h["raw_output"]) == MAX_REPLY_CHARS and h["raw_output_truncated"] is True
+    assert parse_output("critic", _j({"revision_requests": ["x" * 3000]}))[1] is not None
+
+
+def test_assumed_output_counts_in_token_precheck(tmp_path: Path) -> None:
+    # The first prompt alone fits; prompt + assumed reply does not.
+    budget = Budget(max_est_tokens=3000, assumed_output_tokens=5000)
+    rep = _run(tmp_path, ScriptedRoleProvider(), budget=budget)
+    assert rep["stop_reason"] == "max_est_tokens" and rep["usage"]["llm_calls"] == 0
+
+
+def test_compose_team_default_provider_is_not_a_real_llm(tmp_path: Path) -> None:
+    rep = compose_team("x", tmp_path, asset_search=None, sr=SR)
+    assert rep["provider"] == "scripted-fake" and rep["ai_generated"] is False

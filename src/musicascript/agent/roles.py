@@ -12,9 +12,16 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+)
 
 ROLE_NAMES = (
     "historian",
@@ -29,6 +36,12 @@ ROLE_NAMES = (
 CODE_ROLES = frozenset({"composer", "arranger"})
 
 _MAX_TEXT = 2000
+# Replies longer than this are cut before parsing (bounds the JSON scan) and in the report.
+MAX_REPLY_CHARS = 60_000
+_MAX_JSON_STARTS = 64  # at most this many `{` positions are tried when no ```json fence exists
+
+Item = Annotated[str, StringConstraints(max_length=_MAX_TEXT)]
+ShortItem = Annotated[str, StringConstraints(max_length=200)]
 
 
 class _Handoff(BaseModel):
@@ -49,7 +62,7 @@ class ClaimUse(_Handoff):
 class HistorianBrief(_Handoff):
     context: str = _text()
     claims_used: list[ClaimUse] = Field(default_factory=list, max_length=30)
-    cautions: list[str] = Field(default_factory=list, max_length=20)
+    cautions: list[Item] = Field(default_factory=list, max_length=20)
 
 
 # ------------------------------------------------------------------------------ theorist
@@ -59,7 +72,7 @@ class TheoryPlan(_Handoff):
     tuning: str = Field(default="edo(12, a4: 440hz)", max_length=300)
     meter: str | None = Field(default=None, max_length=20)
     tempo_bpm: float | None = Field(default=None, gt=0, le=400)
-    constraints: list[str] = Field(default_factory=list, max_length=20)
+    constraints: list[Item] = Field(default_factory=list, max_length=20)
     notes: str = _text()
 
 
@@ -73,7 +86,7 @@ class PartPlan(_Handoff):
 
 class OrchestrationPlan(_Handoff):
     parts: list[PartPlan] = Field(default_factory=list, max_length=12)
-    asset_ids: list[str] = Field(default_factory=list, max_length=12)
+    asset_ids: list[ShortItem] = Field(default_factory=list, max_length=12)
     notes: str = _text()
 
 
@@ -97,28 +110,28 @@ class SoundDesign(_Handoff):
 
 # ------------------------------------------------------------------ performance designer
 class PerformancePlan(_Handoff):
-    dynamics: list[str] = Field(default_factory=list, max_length=20)
-    articulation: list[str] = Field(default_factory=list, max_length=20)
+    dynamics: list[Item] = Field(default_factory=list, max_length=20)
+    articulation: list[Item] = Field(default_factory=list, max_length=20)
     tempo_shape: str = _text()
-    spatial: list[str] = Field(default_factory=list, max_length=20)
+    spatial: list[Item] = Field(default_factory=list, max_length=20)
 
 
 # ---------------------------------------------------------------------- composer/arranger
 class CodeNotes(_Handoff):
     summary: str = _text()
-    changes: list[str] = Field(default_factory=list, max_length=30)
+    changes: list[Item] = Field(default_factory=list, max_length=30)
 
 
 # --------------------------------------------------------------------------------- critic
 class Observation(_Handoff):
     aspect: str = Field(max_length=100)
-    evidence: list[str] = Field(default_factory=list, max_length=10)
+    evidence: list[ShortItem] = Field(default_factory=list, max_length=10)
     comment: str = Field(default="", max_length=_MAX_TEXT)
 
 
 class Critique(_Handoff):
     observations: list[Observation] = Field(default_factory=list, max_length=20)
-    revision_requests: list[str] = Field(default_factory=list, max_length=10)
+    revision_requests: list[Item] = Field(default_factory=list, max_length=10)
     verdict: Literal["revise", "accept"] = "accept"
     # The critic may never claim artistic certainty: only "low" or "medium".
     confidence: Literal["low", "medium"] = "low"
@@ -247,13 +260,15 @@ def extract_json(text: str) -> Any:
     if m:
         return json.loads(m.group(1))
     dec = json.JSONDecoder()
-    for i, ch in enumerate(text):
-        if ch == "{":
-            try:
-                obj, _ = dec.raw_decode(text[i:])
-                return obj
-            except json.JSONDecodeError:
-                continue
+    start = text.find("{")
+    tries = 0
+    while start >= 0 and tries < _MAX_JSON_STARTS:
+        tries += 1
+        try:
+            obj, _ = dec.raw_decode(text, start)
+            return obj
+        except json.JSONDecodeError:
+            start = text.find("{", start + 1)
     raise ValueError("no JSON object found in reply")
 
 
@@ -261,7 +276,7 @@ def parse_output(role: str, text: str) -> tuple[_Handoff | None, str | None]:
     """Parse a role's reply into its model. Returns (model, error)."""
     model = OUTPUT_MODELS[role]
     try:
-        data = extract_json(text)
+        data = extract_json(text[:MAX_REPLY_CHARS])
     except (ValueError, json.JSONDecodeError) as e:
         if role in CODE_ROLES:
             return model(), None  # notes are optional for code roles

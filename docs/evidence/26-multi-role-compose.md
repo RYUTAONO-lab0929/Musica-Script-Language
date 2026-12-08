@@ -80,8 +80,8 @@ The final source is committed as `examples/ai/fugato_multi_role.msc` and passes
 - One recorded run; LLM output is not deterministic across runs.
 - The "subject / tonal answer / episode" labels in the source comments are the LLM's own;
   no implemented tool checks them, and no claim of stylistic fidelity to Bach is made.
-- The local `claude` CLI also loads the user's own global Claude Code instructions, which
-  is why some arranger `summary` text came back in Japanese dialect. The JSON hand-offs and
-  programs were unaffected, but provider output can be influenced by local CLI settings.
+- Local CLI configuration can influence provider output (e.g. reply language: some
+  arranger `summary` text was not in English). The JSON hand-offs and programs were
+  unaffected.
 - The orchestration hand-off was lost in this run (see call 3); later roles worked from the
   theory plan alone for part layout.

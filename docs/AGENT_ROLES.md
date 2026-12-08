@@ -41,9 +41,15 @@ historian ─▶ theorist ─▶ orchestrator ─▶ sound designer ─▶ perfo
 | estimated cost | off unless both per-Mtok prices are set | — |
 | critic → arranger rounds (`--review-rounds`) | 1 | 3 |
 
-Each call is pre-checked against the caps; a provider's own timeout is shortened to the
-remaining wall time. Tokens are an estimate (`ceil(chars / 4)`), not a tokenizer count, and
-with the `claude-code` provider no per-call price exists, so cost stays `null`.
+Each call is pre-checked against the caps, using the prompt estimate plus an assumed reply
+of `assumed_output_tokens` (default 4000) for the token and cost caps; a single reply can
+still overshoot that assumption, and the caps then stop the run before the next call. A
+provider's own timeout is shortened to the remaining wall time. Compile, theory validation,
+render and analysis time count towards the wall-time cap and are checked before the next
+LLM call (the renderer has its own deadline). Tokens are an estimate (`ceil(chars / 4)`),
+not a tokenizer count, and with the `claude-code` provider no per-call price exists, so
+cost stays `null`. Replies are cut to 60 000 characters before parsing and in the report
+(`raw_output_truncated`), and every list item in a hand-off has a length limit.
 
 `stop_reason`: `critic_accepted`, `completed` (review rounds used up), `max_llm_calls`,
 `max_iterations`, `max_wall_time`, `max_est_tokens`, `max_est_cost`, `provider_error`.
@@ -62,6 +68,9 @@ kept under `versions/vN.msc`.
 
 Provider-agnostic (`agent/providers.py`). `scripted-fake` (`agent/fake.py`) is a
 deterministic, non-AI provider for tests and dry runs; its reports say `ai_generated: false`.
+It is the default of both `compose_team()` and `musica compose-team`: a real LLM is used
+only when named explicitly. The `claude-code` provider runs the local `claude` CLI, which
+reads the user's local CLI configuration; that configuration can influence replies.
 
 ```bash
 uv run musica compose-team "..." -o out/team --provider claude-code \
@@ -75,4 +84,7 @@ uv run musica compose-team "..." -o out/team --provider claude-code \
 - Structured roles are not retried on malformed JSON (to keep calls bounded); the failure is
   recorded and later roles receive `null` for that hand-off.
 - Asset search uses only an already existing local registry; without one the agent records
-  `consulted: false`.
+  `consulted: false`. With a search, rendering uses the registry loader
+  (`musicascript.assets.load_asset`: registered ids inside allow-listed roots, read-only),
+  restricted to the ids the search returned; any other id is a render error fed back to
+  the code role.

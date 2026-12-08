@@ -24,16 +24,24 @@ from pathlib import Path
 from typing import Any
 
 from musicascript.analysis import analyze
+from musicascript.assets.loader import AssetError
 from musicascript.ir.models import MusicIR
 from musicascript.lang.compiler import compile_source
 from musicascript.lang.diagnostics import MusicaError
-from musicascript.runtime.standalone.renderer import RenderError, RenderResult, export, render
+from musicascript.runtime.standalone.renderer import (
+    AssetLoader,
+    RenderError,
+    RenderResult,
+    export,
+    render,
+)
 from musicascript.theory import TheoryError, validate
 
 from . import context as ctx
 from .loop import audio_checks, extract_code, language_guide
 from .providers import Provider, ProviderError, get_provider
 from .roles import (
+    MAX_REPLY_CHARS,
     Critique,
     HistorianBrief,
     OrchestrationPlan,
@@ -67,6 +75,9 @@ class Budget:
     usd_per_mtok_in: float | None = None
     usd_per_mtok_out: float | None = None
     review_rounds: int = 1  # critic -> arranger revision rounds
+    # Output tokens assumed for the next reply in the pre-call token/cost check. A single
+    # reply can still overshoot it; the caps then stop the run before the following call.
+    assumed_output_tokens: int = 4000
 
     def clamped(self) -> Budget:
         return dataclasses.replace(
@@ -76,6 +87,7 @@ class Budget:
             max_wall_s=max(1.0, min(self.max_wall_s, HARD_MAX_WALL_S)),
             max_est_tokens=max(1, self.max_est_tokens),
             review_rounds=max(0, min(self.review_rounds, 3)),
+            assumed_output_tokens=max(0, self.assumed_output_tokens),
         )
 
 
@@ -136,6 +148,7 @@ class TeamRun:
         budget: Budget,
         profiles: list[str],
         asset_search: ctx.AssetSearch | None,
+        load_asset: AssetLoader | None,
         sr: int,
     ) -> None:
         self.request = request
@@ -144,6 +157,9 @@ class TeamRun:
         self.budget = budget.clamped()
         self.profiles = profiles
         self.asset_search = asset_search
+        self.load_asset = load_asset
+        # asset ids the roles were shown; only these may be rendered
+        self.shown_assets: set[str] = set()
         self.sr = sr
         self.t0 = time.monotonic()
         self.calls = 0
@@ -172,11 +188,30 @@ class TeamRun:
             raise Stop("max_llm_calls", f"{self.calls} calls made")
         if self.elapsed() >= b.max_wall_s:
             raise Stop("max_wall_time", f"{self.elapsed():.1f}s elapsed")
-        if self.tok_in + self.tok_out + in_tokens > b.max_est_tokens:
-            raise Stop("max_est_tokens", f"next prompt would exceed {b.max_est_tokens}")
-        cost = self.est_cost(in_tokens)
+        out_tokens = b.assumed_output_tokens
+        if self.tok_in + self.tok_out + in_tokens + out_tokens > b.max_est_tokens:
+            raise Stop(
+                "max_est_tokens",
+                f"next prompt + assumed reply would exceed {b.max_est_tokens}",
+            )
+        cost = self.est_cost(in_tokens, out_tokens)
         if b.max_est_cost_usd is not None and cost is not None and cost > b.max_est_cost_usd:
             raise Stop("max_est_cost", f"estimated ${cost:.4f}")
+
+    def _loader(self) -> AssetLoader | None:
+        """Registry loader restricted to the asset ids found by the search (metadata only was
+        shown to the roles; the runtime resolves registered ids, never role-given paths)."""
+        inner = self.load_asset
+        if inner is None:
+            return None
+        shown = frozenset(self.shown_assets)
+
+        def load(asset_id: str, sr: int) -> Any:
+            if asset_id not in shown:
+                raise RenderError(f"asset '{asset_id}' was not among the searched assets")
+            return inner(asset_id, sr)
+
+        return load
 
     def _bounded_provider(self) -> Provider:
         """Never let one call outlive the remaining wall-time budget."""
@@ -216,11 +251,13 @@ class TeamRun:
             seconds=round(time.monotonic() - t, 2),
             est_tokens_in=tin,
             est_tokens_out=tout,
-            raw_output=reply,
+            raw_output=reply[:MAX_REPLY_CHARS],
+            raw_output_truncated=len(reply) > MAX_REPLY_CHARS,
             output=parsed.model_dump(mode="json") if parsed is not None else None,
             parse_error=err,
         )
         entry["_parsed"] = parsed
+        entry["_reply"] = reply[:MAX_REPLY_CHARS]
         if self.elapsed() > self.budget.max_wall_s:
             raise Stop("max_wall_time", f"{self.elapsed():.1f}s elapsed after {role}")
         return entry
@@ -245,8 +282,8 @@ class TeamRun:
         v.warnings = [w.to_dict() for w in warnings]
         v.theory = run_theory(ir, ruleset)
         try:
-            res = render(ir, sr=self.sr)
-        except RenderError as e:
+            res = render(ir, sr=self.sr, load_asset=self._loader())
+        except (RenderError, AssetError) as e:
             v.render_error = str(e)
             return v
         v.result = res
@@ -263,7 +300,7 @@ class TeamRun:
             if len(self.versions) >= self.budget.max_iterations:
                 raise Stop("max_iterations", f"{len(self.versions)} program versions written")
             entry = self.call(role, data, prompt)
-            source = program_text(entry["raw_output"])
+            source = program_text(reply_text(entry))
             v = self.evaluate(role, source, ruleset)
             entry["program_version"] = v.n
             if v.rendered:
@@ -312,6 +349,7 @@ class TeamRun:
         t = plan.model_dump(mode="json")
 
         assets = ctx.asset_input(self.asset_search, req)
+        self.shown_assets = {r["id"] for r in assets["results"]}
         orch, e = self.structured(
             "orchestrator",
             {
@@ -436,7 +474,7 @@ class TeamRun:
                 "token_estimate_method": TOKEN_ESTIMATE,
             },
             "profiles": self.profiles,
-            "roles": [{k: v for k, v in e.items() if k != "_parsed"} for e in self.role_log],
+            "roles": [{k: v for k, v in e.items() if not k.startswith("_")} for e in self.role_log],
             "versions": [v.record() for v in self.versions],
             "final": final_rec,
             "files": files + ["report.json"],
@@ -459,6 +497,10 @@ def program_text(reply: str) -> str:
 _JSON_FENCE = re.compile(r"```json\s*\n.*?```", re.S)
 
 
+def reply_text(entry: dict[str, Any]) -> str:
+    return str(entry.get("_reply", entry.get("raw_output", "")))
+
+
 def run_theory(ir: MusicIR, ruleset: str) -> dict[str, Any]:
     """Validate with the planned ruleset; on a scope mismatch fall back to generic.ranges and
     record why."""
@@ -475,17 +517,32 @@ def run_theory(ir: MusicIR, ruleset: str) -> dict[str, Any]:
 def compose_team(
     request: str,
     out_dir: Path,
-    provider: str | Provider = "auto",
+    provider: str | Provider = "scripted-fake",
     budget: Budget | None = None,
     profiles: list[str] | None = None,
     asset_search: ctx.AssetSearch | None | bool = True,
     sr: int = 48000,
+    load_asset: AssetLoader | None = None,
 ) -> dict[str, Any]:
-    """Run the multi-role agent. `asset_search=True` searches the local registry if it exists;
-    pass a callable to inject one, or None/False to skip it."""
+    """Run the multi-role agent.
+
+    `provider` defaults to the non-AI `scripted-fake`: a real LLM is only used when named
+    explicitly. `asset_search=True` searches the local registry if it exists; pass a callable
+    to inject one, or None/False to skip it. With a search, `load_asset` defaults to the
+    registry loader (`musicascript.assets.load_asset`, registered ids only, read-only); the
+    render may only load ids that the search returned."""
     prov = get_provider(provider) if isinstance(provider, str) else provider
     out_dir.mkdir(parents=True, exist_ok=True)
     search = ctx.default_asset_search() if asset_search is True else (asset_search or None)
+    loader: AssetLoader | None = None
+    if search is not None:
+        loader = load_asset if load_asset is not None else _registry_loader
     return TeamRun(
-        request, out_dir, prov, budget or Budget(), list(profiles or []), search, sr
+        request, out_dir, prov, budget or Budget(), list(profiles or []), search, loader, sr
     ).run()
+
+
+def _registry_loader(asset_id: str, sr: int) -> Any:
+    from musicascript.assets import load_asset
+
+    return load_asset(asset_id, sr)

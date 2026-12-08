@@ -415,9 +415,12 @@ def test_one_server_per_home(tmp_path: Path, home: Path) -> None:
     first = _manager(tmp_path, max_retained_jobs=0)
     try:
         job = first.submit("render", {"source": LONG_SRC, "sample_rate": 22050})
+        # wait for the `running` row itself: the supervisor sets job.status in memory before
+        # it writes the row (both under the manager lock, but this loop does not take it), so
+        # polling job.status alone could read the row while it is still `queued` (#69)
         t0 = time.monotonic()
-        while job.status != "running":
-            assert time.monotonic() - t0 < 60
+        while job.status != "running" or [r["status"] for r in _db_rows(tmp_path)] != ["running"]:
+            assert time.monotonic() - t0 < 60, (job.status, _db_rows(tmp_path))
             time.sleep(0.05)
         with pytest.raises(JobHomeLockedError, match="already using this MUSICASCRIPT_HOME"):
             _manager(tmp_path, max_retained_jobs=0)

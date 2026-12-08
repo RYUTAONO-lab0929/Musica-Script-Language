@@ -25,7 +25,7 @@ from .wikitext import clean, parse_composer, parse_work
 log = logging.getLogger("musicascript.imslp")
 
 WORK_BATCH = 20  # pages per revisions request
-FILE_BATCH = 50  # titles per imageinfo request
+FILE_BATCH = 20  # titles per imageinfo request (long URLs made IMSLP return 502)
 SCORE_FORMATS = {"pdf", "xml", "musicxml", "mxl", "mei", "mid", "midi"}
 AUDIO_FORMATS = {"wav", "flac", "mp3", "ogg", "aif", "aiff"}
 
@@ -297,8 +297,20 @@ def _file_metadata(client: PoliteClient, guard: StorageGuard, con: sqlite3.Conne
     rows = con.execute("SELECT id, file_name FROM files WHERE metadata_at IS NULL").fetchall()
     for i in range(0, len(rows), FILE_BATCH):
         _checkpoint(guard)
-        batch = rows[i : i + FILE_BATCH]
-        titles = {f"File:{r['file_name']}": r["id"] for r in batch}
+        _imageinfo_batch(
+            client,
+            guard,
+            con,
+            {f"File:{r['file_name']}": r["id"] for r in rows[i : i + FILE_BATCH]},
+        )
+        con.commit()
+
+
+def _imageinfo_batch(
+    client: PoliteClient, guard: StorageGuard, con: sqlite3.Connection, titles: dict[str, int]
+) -> None:
+    """Fetch imageinfo; on persistent errors split the batch, finally record per-file errors."""
+    try:
         data = client.api(
             {
                 "action": "query",
@@ -307,33 +319,46 @@ def _file_metadata(client: PoliteClient, guard: StorageGuard, con: sqlite3.Conne
                 "titles": "|".join(titles),
             }
         )
-        q = data["query"]
-        norm = {n["from"]: n["to"] for n in q.get("normalized", [])}
-        by_title = {p["title"]: p for p in q["pages"].values()}
-        for title, fid in titles.items():
-            page = by_title.get(norm.get(title, title))
-            if page is None or "missing" in page or not page.get("imageinfo"):
-                con.execute(
-                    "UPDATE files SET metadata_at=?, error=? WHERE id=?",
-                    (now_iso(), "file page missing on IMSLP", fid),
-                )
-                continue
-            ii = page["imageinfo"][0]
-            url = ii.get("url", "")
+    except RobotsDisallowed:
+        raise
+    except FetchError as exc:
+        if len(titles) > 1:
+            items = list(titles.items())
+            half = len(items) // 2
+            for part in (items[:half], items[half:]):
+                _checkpoint(guard)
+                _imageinfo_batch(client, guard, con, dict(part))
+            return
+        fid = next(iter(titles.values()))
+        con.execute("UPDATE files SET error=? WHERE id=?", (f"metadata fetch failed: {exc}", fid))
+        log.error("file metadata failed for %s: %s", next(iter(titles)), exc)
+        return
+    q = data["query"]
+    norm = {n["from"]: n["to"] for n in q.get("normalized", [])}
+    by_title = {p["title"]: p for p in q["pages"].values()}
+    for title, fid in titles.items():
+        page = by_title.get(norm.get(title, title))
+        if page is None or "missing" in page or not page.get("imageinfo"):
             con.execute(
-                """UPDATE files SET size_bytes=?, sha1_remote=?, mime=?, remote_url=?,
-                   source_url=?, metadata_at=?, error=NULL WHERE id=?""",
-                (
-                    ii.get("size"),
-                    ii.get("sha1"),
-                    ii.get("mime"),
-                    ("https:" + url) if url.startswith("//") else url,
-                    ii.get("descriptionurl", "").replace("http://", "https://"),
-                    now_iso(),
-                    fid,
-                ),
+                "UPDATE files SET metadata_at=?, error=? WHERE id=?",
+                (now_iso(), "file page missing on IMSLP", fid),
             )
-        con.commit()
+            continue
+        ii = page["imageinfo"][0]
+        url = ii.get("url", "")
+        con.execute(
+            """UPDATE files SET size_bytes=?, sha1_remote=?, mime=?, remote_url=?,
+               source_url=?, metadata_at=?, error=NULL WHERE id=?""",
+            (
+                ii.get("size"),
+                ii.get("sha1"),
+                ii.get("mime"),
+                ("https:" + url) if url.startswith("//") else url,
+                ii.get("descriptionurl", "").replace("http://", "https://"),
+                now_iso(),
+                fid,
+            ),
+        )
 
 
 def store_file(
@@ -511,6 +536,9 @@ def status(con: sqlite3.Connection, root: Path) -> dict[str, Any]:
         "stored_files": one("SELECT COUNT(DISTINCT sha256) FROM files WHERE sha256 IS NOT NULL"),
         "metadata_errors": one(
             "SELECT COUNT(*) FROM files WHERE error IS NOT NULL AND status='metadata'"
+        ),
+        "metadata_fetch_failed": one(
+            "SELECT COUNT(*) FROM files WHERE error LIKE 'metadata fetch failed%'"
         ),
         "failed_files": by_status.get("failed", 0),
         "bytes_on_disk": _du(root / "files") if (root / "files").exists() else 0,

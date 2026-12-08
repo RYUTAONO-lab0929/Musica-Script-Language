@@ -390,3 +390,25 @@ def test_person_template_redirect_and_midi_kind(tmp_path: Path) -> None:
     _apply_work(con, 7, "T", 1, "#REDIRECT [[Other Work (Someone, Else)]]\n[[Category:X]]")
     row = con.execute("SELECT status, title FROM works WHERE pageid=7").fetchone()
     assert (row["status"], row["title"]) == ("redirect", "Other Work (Someone, Else)")
+
+
+def test_imageinfo_batch_splits_on_server_errors(tmp_path: Path) -> None:
+    fake = FakeIMSLP()
+
+    def picky(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if q.get("prop") == "imageinfo" and "|" in q["titles"]:
+            return 502, {}, b""  # server rejects multi-title requests
+        return fake(req, timeout)
+
+    client = make_client(tmp_path, fake, [])
+    client.transport = picky
+    s = collect(
+        CollectorConfig(root=tmp_path, composers=["X"], max_works=None),
+        client=client,
+        guard=guard(tmp_path),
+    )
+    con = open_db(tmp_path)
+    row = con.execute("SELECT sha1_remote FROM files WHERE file_name='PMLP1-a.pdf'").fetchone()
+    assert row["sha1_remote"] == hashes_bytes(PDF)[0]
+    assert s["metadata_fetch_failed"] == 0

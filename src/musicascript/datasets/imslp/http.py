@@ -176,7 +176,8 @@ class PoliteClient:
                 last_error = last_error if status == -1 else f"HTTP {status}"
                 self.log(
                     "warning",
-                    f"retry {attempt}/{self.max_retries} in {wait:.1f}s: {url} ({last_error})",
+                    f"retry {attempt}/{self.max_retries} in {wait:.1f}s: {url[:160]}"
+                    f" ({last_error})",
                 )
                 if attempt < self.max_retries:
                     self.sleep(wait)

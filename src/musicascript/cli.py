@@ -321,6 +321,16 @@ def _assets(a: argparse.Namespace) -> int:
             if a.limit is not None and a.limit < 1:
                 print("--limit must be >= 1", file=sys.stderr)
                 return 2
+            if a.ids:
+                audio_ids = {x["id"] for x in assets.list_assets(con, "audio")}
+                missing = [i for i in a.ids if i not in audio_ids]
+                if missing:
+                    print(
+                        f"unknown audio asset id(s): {', '.join(missing)}"
+                        " (run `musica assets scan`)",
+                        file=sys.stderr,
+                    )
+                    return 1
             done = sample_analysis.analyze_registry(
                 con, force=a.force, asset_ids=a.ids, limit=a.limit
             )

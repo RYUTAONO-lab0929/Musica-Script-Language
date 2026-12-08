@@ -6,7 +6,7 @@ Date: 2026-12-09 · Status: accepted
 
 MS-041 (#21) needs per-sample descriptors (duration, sample rate, pitch, BPM, transients,
 spectral statistics, harmonicity, dynamics, envelope) and natural-language search.
-PRODUCT_SPEC §E asks to consider librosa, Essentia and CLAP. The project already pins numpy,
+PRODUCT_SPEC §4 "System Architecture", component E "Audio Asset Registry" (the line "librosa、Essentia、CLAPなどの利用可能性を検討する。") asks to consider librosa, Essentia and CLAP. The project already pins numpy,
 scipy and soundfile; it is MIT-licensed and must not pull in GPL code into core modules.
 
 ## Options considered

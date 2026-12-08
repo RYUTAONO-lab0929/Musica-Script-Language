@@ -226,7 +226,7 @@ def parse_query(query: str) -> ParsedQuery:
     words = _TOKEN_RE.findall(query[:MAX_QUERY_CHARS].casefold())
     terms: list[tuple[Term, bool]] = []
     unknown: list[str] = []
-    negate = False
+    negation: str | None = None  # pending negation word, applies to the next known term only
     i = 0
     while i < len(words):
         w = words[i]
@@ -236,18 +236,25 @@ def parse_query(query: str) -> ParsedQuery:
             w, i = f"{w}-{nxt}", i + 1
         i += 1
         if w in NEGATIONS:
-            negate = True
+            if negation is not None:  # "not not x": the first one is dangling
+                unknown.append(negation)
+            negation = w
             continue
         term = _LOOKUP.get(w)
         if term is None and w.endswith("-like"):
             term = _LOOKUP.get(w[: -len("-like")])
         if term is None:
-            if w not in STOPWORDS:
-                unknown.append(w)
+            if w in STOPWORDS:
+                continue  # "not very bright" still negates "bright"
+            unknown.append(w)
+            if negation is not None:  # "not piano bright": the negation went to "piano"
+                negation = None
             continue
         if all(t.name != term.name for t, _ in terms):
-            terms.append((term, negate))
-        negate = False
+            terms.append((term, negation is not None))
+        negation = None
+    if negation is not None:  # trailing negation with nothing to negate
+        unknown.append(negation)
     return ParsedQuery(terms, unknown)
 
 
@@ -261,13 +268,16 @@ def _score_term(term: Term, negated: bool, feats: dict[str, Any]) -> dict[str, A
             m = rule.missing
         total_w += rule.weight
         acc += rule.weight * m
+        cond = rule.describe()
         evidence.append(
             {
                 "descriptor": rule.descriptor,
                 "value": value if measured else None,
-                "condition": rule.describe(),
-                "membership": round(m, 3),
-                "matched": (m >= MATCH_THRESHOLD) != negated,
+                "condition": f"not ({cond})" if negated else cond,
+                "membership": round(1.0 - m if negated else m, 3),
+                # a value that was not measured never counts as matched evidence (it may
+                # still contribute its `missing` membership to the score)
+                "matched": measured and ((m >= MATCH_THRESHOLD) != negated),
             }
         )
     score = acc / total_w if total_w else 0.0

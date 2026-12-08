@@ -180,7 +180,7 @@ def test_soft_attack_is_measured() -> None:
     assert f["onset_count"] == 1
 
 
-@pytest.mark.parametrize("bpm", [90.0, 120.0, 150.0])
+@pytest.mark.parametrize("bpm", [60.0, 90.0, 120.0, 150.0, 174.0, 200.0, 217.0])
 def test_click_train_tempo(bpm: float) -> None:
     f = analysis.analyze_signal(clicks(bpm), SR)
     assert f["rhythmic"] is True
@@ -385,3 +385,210 @@ def test_cli_analyze_search_show_vocabulary(
     assert main(["assets", "vocabulary"]) == 0
     assert "metallic (also:" in capsys.readouterr().out
     assert main(["assets", "analyze", "--limit", "0"]) == 2
+
+
+# ------------------------------------------------------------------ review regressions (PR #53)
+
+
+def _wav_in(library: Path, name: str, x: np.ndarray, sr: int, subtype: str | None = None) -> str:
+    sf.write(str(library / "fx" / f"{name}.wav"), x, sr, subtype=subtype)
+    with assets.connect() as con:
+        assets.scan_all(assets.load_roots(), con)
+        return next(a["id"] for a in assets.list_assets(con, "audio") if a["name"] == name)
+
+
+@pytest.mark.parametrize("sr", [40, 500, 4000, 2_000_003])
+def test_h1_out_of_range_sample_rates_are_rejected(sr: int) -> None:
+    x = np.sin(np.arange(max(sr, 64)) * 0.1)
+    with pytest.raises(ValueError, match="sample rate"):
+        analysis.analyze_signal(x, sr)
+
+
+def test_h1_tempo_lag_range_never_includes_zero() -> None:
+    strength = np.random.default_rng(0).standard_normal(400)
+    for fps in (0.5, 3.0, 3.6, 10.0):
+        conf, bpm = analysis._tempo(strength, fps)
+        assert 0.0 <= conf <= 1.0
+        assert bpm is None or 0 < bpm < 1000
+
+
+def test_h1_minimum_rate_click_train_and_low_rate_file_error(library: Path) -> None:
+    sr = analysis.MIN_ANALYSIS_SR
+    y = np.zeros(sr * 4)
+    for k in range(8):
+        y[k * sr // 2 : k * sr // 2 + 20] = 0.8
+    f = analysis.analyze_signal(y, sr)
+    assert f["tempo_bpm"] == pytest.approx(120.0, abs=2.0)
+    aid = _wav_in(library, "lowrate", 0.3 * np.sin(np.arange(4000) * 0.3), 4000)
+    with assets.connect() as con:
+        assets.analyze_registry(con, asset_ids=[aid])
+        rec = assets.get_analysis(con, aid)
+    assert rec is not None and rec["features"] is None and "sample rate" in rec["error"]
+
+
+def test_h2_dc_and_constant_signals_are_not_pitched() -> None:
+    const = analysis.analyze_signal(np.full(SR, 0.3), SR)
+    assert const["silent"] is True and const.get("f0_hz") is None
+    assert const["dc_offset"] == pytest.approx(0.3)
+    assert const["peak_dbfs"] == pytest.approx(-10.46, abs=0.01)
+    offset = analysis.analyze_signal(sine() + 0.2, SR)
+    assert offset["f0_hz"] == pytest.approx(440.0, abs=1.0)
+    assert offset["dc_offset"] == pytest.approx(0.2, abs=1e-3)
+    # zero-energy frames are unvoiced in YIN (not "perfectly periodic")
+    p = analysis._pitch(np.zeros(SR), SR, np.zeros(80))
+    assert p["pitch"] == "unpitched" and p["harmonicity"] == 0.0
+    assert p["pitch_confidence"] == 0.0
+
+
+def test_h3_prime_rate_resamples_with_bounded_filter() -> None:
+    sr = 200_003  # prime: an exact rational ratio would need a multi-million-tap FIR
+    x = 0.5 * np.sin(2 * np.pi * 1000.0 * np.arange(sr) / sr)
+    f = analysis.analyze_signal(x, sr)
+    assert f["analysis_sr"] == pytest.approx(48000, rel=0.01)
+    assert f["f0_hz"] == pytest.approx(1000.0, abs=3.0)
+
+
+def test_h3_decoding_is_block_wise_and_bounded(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tracemalloc
+
+    sr, ch, seconds = 48000, 8, 30  # 11.5 M samples: 92 MB if decoded at once as float64
+    path = library / "fx" / "wide.flac"
+    blk = 0.25 * np.sin(2 * np.pi * 220.0 * np.arange(sr) / sr)
+    frame = np.repeat(blk[:, None], ch, axis=1).astype(np.float32)
+    with sf.SoundFile(str(path), "w", sr, ch, format="FLAC") as out:
+        for _ in range(seconds):
+            out.write(frame)
+    monkeypatch.setattr(analysis, "MAX_ANALYSIS_FRAMES", 5 * sr)
+    mono5 = np.tile(blk, 5)
+    tracemalloc.start()
+    try:
+        analysis.analyze_signal(mono5, sr)  # baseline: analysing 5 s of mono already in memory
+        baseline = tracemalloc.get_traced_memory()[1]
+        tracemalloc.reset_peak()
+        f = analysis.analyze_file(library, path)
+        peak_bytes = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert f["truncated"] is True and f["duration_s"] == pytest.approx(seconds, abs=0.01)
+    assert f["analyzed_s"] == pytest.approx(5.0, abs=0.01)
+    assert f["channels"] == ch and f["f0_hz"] == pytest.approx(220.0, abs=1.0)
+    # decoding adds at most a block (1 Mi samples) + the mono/ch0 buffers, not the 92 MB file
+    assert peak_bytes < baseline + 20 * 1024 * 1024, (peak_bytes, baseline)
+
+
+def test_h3_block_reading_matches_whole_signal_stats(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(analysis, "READ_BLOCK_SAMPLES", 4096)
+    x = np.stack([sine(), 0.25 * white()[: 2 * SR], harmonic()], axis=1)
+    path = library / "fx" / "three.wav"
+    sf.write(str(path), x, SR, subtype="FLOAT")
+    from_file = analysis.analyze_file(library, path)
+    direct = analysis.analyze_signal(x, SR)
+    for k in ("peak_dbfs", "rms_dbfs", "spectral_centroid_hz", "onset_count", "harmonicity"):
+        assert from_file[k] == pytest.approx(direct[k], rel=1e-3, abs=1e-3), k
+
+
+def test_m1_non_finite_samples_are_errors(library: Path) -> None:
+    bad = sine()
+    bad[100] = np.inf
+    with pytest.raises(ValueError, match="non-finite"):
+        analysis.analyze_signal(bad, SR)
+    nan = sine()
+    nan[5] = np.nan
+    with pytest.raises(ValueError, match="non-finite"):
+        analysis.analyze_signal(nan, SR)
+    aid = _wav_in(library, "inf", bad, SR, subtype="FLOAT")
+    with assets.connect() as con:
+        assets.analyze_registry(con, asset_ids=[aid])
+        rec = assets.get_analysis(con, aid)
+    assert rec is not None and rec["features"] is None and "non-finite" in rec["error"]
+
+
+def test_m3_per_file_commit_and_unexpected_errors_recorded(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = analysis.analyze_file
+    calls = {"n": 0}
+
+    def flaky(root: Path, path: Path) -> dict:  # type: ignore[type-arg]
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise ZeroDivisionError("boom")
+        if calls["n"] == 5:
+            raise KeyboardInterrupt
+        return real(root, path)
+
+    monkeypatch.setattr(analysis, "analyze_file", flaky)
+    with pytest.raises(KeyboardInterrupt), assets.connect() as con:
+        assets.analyze_registry(con)
+    # a fresh connection sees the four files handled before the interrupt
+    with assets.connect() as con2:
+        rows = con2.execute("SELECT error FROM sample_analysis ORDER BY id").fetchall()
+    errors = [r[0] for r in rows if r[0]]
+    assert len(rows) == 4
+    assert any(e.startswith("ZeroDivisionError: boom") for e in errors)
+
+
+def test_m5_negated_terms_and_missing_values_in_explanations(library: Path) -> None:
+    with assets.connect() as con:
+        assets.analyze_registry(con)
+        res = assets.search_samples(con, "not dark", limit=20)
+        resonant = assets.search_samples(con, "resonant", limit=20)
+    bright = next(r for r in res["results"] if r["name"] == "bright_noise")
+    ev = bright["terms"][0]["evidence"][0]
+    assert ev["condition"] == "not (<= 800 Hz)" and ev["matched"] is True
+    assert ev["membership"] == pytest.approx(1.0)
+    assert "+spectral_centroid_hz=" in bright["explanation"]
+    assert "(not (<= 800 Hz))" in bright["explanation"]
+    for r in res["results"]:
+        if r["name"] == "dark_noise":
+            assert "-spectral_centroid_hz=" in r["explanation"]
+    sine_r = next(r for r in resonant["results"] if r["name"] == "sine")
+    decay = next(e for e in sine_r["terms"][0]["evidence"] if e["descriptor"] == "decay_s")
+    assert decay["value"] is None and decay["matched"] is False  # not measured -> no evidence
+    assert "decay_s" not in sine_r["matched"]
+
+
+def test_m2_low_f0_harmonic_tones_read_as_harmonic() -> None:
+    for f0 in (41.0, 55.0, 82.4):
+        f = analysis.analyze_signal(harmonic(f0), SR)
+        assert f["f0_hz"] == pytest.approx(f0, rel=0.01)
+        assert f["spectral_flatness"] < 0.05, (f0, f["spectral_flatness"])
+        assert f["inharmonicity"] < 0.05, (f0, f["inharmonicity"])
+
+
+def test_l1_crest_at_full_scale_and_l2_phase_inverted_stereo() -> None:
+    sq = np.sign(np.sin(2 * np.pi * 100.0 * _t(1.0)))
+    sq[sq == 0] = 1.0
+    f = analysis.analyze_signal(sq, SR)
+    assert f["peak_dbfs"] == 0.0 and f["crest_db"] == 0.0
+    inv = analysis.analyze_signal(np.stack([sine(), -sine()], axis=1), SR)
+    assert inv["silent"] is False and inv["mono_source"] == "channel0"
+    assert inv["f0_hz"] == pytest.approx(440.0, abs=1.0)
+
+
+def test_l2_phase_inverted_stereo_file(library: Path) -> None:
+    path = library / "fx" / "inverted.wav"
+    sf.write(str(path), np.stack([sine(), -sine()], axis=1), SR)
+    f = analysis.analyze_file(library, path)
+    assert f["silent"] is False and f["mono_source"] == "channel0"
+    assert f["f0_hz"] == pytest.approx(440.0, abs=1.0)
+
+
+def test_l5_cli_unknown_id_is_an_error(library: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["assets", "analyze", "--id", "audio_00000000000000000000"]) == 1
+    assert "unknown audio asset id" in capsys.readouterr().err
+
+
+def test_l6_negation_scope() -> None:
+    p = parse_query("not very bright")
+    assert [(t.name, n) for t, n in p.terms] == [("bright", True)]
+    p = parse_query("not piano bright")
+    assert [(t.name, n) for t, n in p.terms] == [("bright", False)] and p.unknown == ["piano"]
+    p = parse_query("bright not")
+    assert [(t.name, n) for t, n in p.terms] == [("bright", False)] and p.unknown == ["not"]
+    p = parse_query("no no dark")
+    assert [(t.name, n) for t, n in p.terms] == [("dark", True)] and p.unknown == ["no"]

@@ -1,0 +1,27 @@
+// MusicaScript hello: notes, continuous sound, curves, tuning, effects
+piece "Hello, MusicaScript" {
+  meta { seed: 7, profile: "none" }
+  tempo 90
+  meter 3/4
+  tuning edo(12, a4: 440hz)
+  length 12s
+
+  let theme = seq [C4:1b, E4:1b, G4:1b, A4+50c:2b, rest:1b]
+
+  instrument bell = synth.additive(partials: [1, 0.5, 0.25, 0.12], attack: 5ms, release: 600ms)
+  instrument air = synth.noise(color: "pink")
+  bus hall = fx.reverb(size: 0.7, mix: 0.3) | fx.gain(level: -3dB)
+
+  part melody on bell -> hall {
+    at 0b: theme vel 0.7
+    at 6b: transpose(theme, 7st)
+    at 12b: chord [C4, E4, 392hz]:3b vel 0.5
+    pan: curve(0s: -0.5, 8s: 0.5)
+  }
+
+  part wind on air {
+    at 0s: tone 10s
+    gain: curve(0s: -60dB, 4s: -24dB, 10s: -60dB)
+    pan: curve(0s: 1, 10s: -1)
+  }
+}

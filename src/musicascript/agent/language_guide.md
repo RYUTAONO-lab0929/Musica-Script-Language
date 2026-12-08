@@ -1,0 +1,66 @@
+# MusicaScript v0.1 — concise guide for code generation
+
+A program is one `piece "Title" { ... }`. Comments start with `//`.
+
+## Declarations (inside piece)
+- `meta { seed: 7, profile: "bach" }` — metadata; `seed` makes randomness reproducible.
+- `tempo 72` or `tempo 60 -> 96 over 32b` (linear tempo change over 32 beats).
+- `meter 3/4` (optional; music need not be metric).
+- `tuning edo(12, a4: 440hz)` | `tuning edo(19)` | `tuning ratios([1, 1.0667, 1.125, ...], a4: 440hz, tonic: 261.63hz)` | `tuning cents([0, 90, 204, ...], tonic: C4)`
+  First step must be 1 (ratios) or 0 (cents). Note names need 12-step scales; use degree pitches `^n` for others.
+- `length 30s` (optional; otherwise last event + 2s). `channels 8` for multichannel (default 2).
+- `let name = seq [...]` — reusable material.
+- `instrument name = <kind>(param: value, ...)` — arguments are always named.
+- `bus name = fx.reverb(size: 0.8, mix: 0.3) | fx.delay(time: 0.5b, feedback: 0.4, mix: 0.2)`
+- `part name on <instrument> [-> <bus>] { ... }`
+
+## Units
+`s ms b` (b = beats), `hz kHz`, `dB`, `st` (semitone = 100 cents), `c` (cents), `%`. Bare numbers in time positions are beats.
+
+## Pitches
+`C4`, `F#3`, `Bb2`, `A4+31c` (cents offset), `440hz`, `^7` (scale degree 7 of the tuning, from its tonic).
+
+## Part statements
+- `at <time>: <event> [vel 0..1]`
+- `repeat <n> every <time> from <time>: <event> [vel x]`
+- `<control>: <number>` or `<control>: curve(0s: -60dB, 4s: -12dB, 10s: -60dB) [interp linear|exp|step|smooth]`
+  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, for channels > 2), or any numeric instrument parameter (sampled at each note onset).
+
+## Events
+- `seq [C4:1b, E4:0.5b, rest:1b, chord [C4, E4, G4]:2b, 440hz:500ms, theme]` — notes advance in time.
+- `chord [C4, E4, G4]:2b`
+- `tone 10s` or `tone 10s at 110hz` — a continuous sound gesture (no notes), good for noise/granular/drones.
+- functions: `transpose(seq, 7st)`, `transpose(seq, -50c)`, `retrograde(seq)`, `invert(seq, E4)`, `augment(seq, 2)`, `concat(a, b, ...)`, `loop(seq, 4)`
+
+## Instruments (standalone runtime, no MIDI involved)
+- `synth.sine(attack, release)`
+- `synth.additive(partials: [1, 0.5, ...], inharmonicity: 0..0.1, decay: 2s, attack, release)`
+- `synth.subtractive(wave: "saw"|"square"|"triangle", cutoff: 1200hz, resonance: 0..0.95, attack, release)`
+- `synth.fm(ratio: 1.4, index: 3, index_decay: 1s, attack, release)`
+- `synth.noise(color: "white"|"pink"|"brown", cutoff: 3000hz, attack, release)`
+- `synth.granular(source: "sine"|"noise"|"<asset id>", grain: 60ms, density: 40, jitter: 0..1, spread: 0..1, attack, release)`
+- `synth.pluck(decay: 2s, brightness: 0..1, attack, release)` (Karplus–Strong)
+- `sampler(asset: "<asset id>", root: 261.63hz)`
+Effects: `fx.reverb(size, damp, mix)`, `fx.delay(time, feedback, mix)`, `fx.gain(level)`, `fx.lowpass(cutoff)`, `fx.highpass(cutoff)`, `fx.saturate(drive, mix)`.
+
+## Example
+```
+piece "Example" {
+  meta { seed: 1 }
+  tempo 80
+  tuning edo(12, a4: 440hz)
+  let motif = seq [D4:1b, F4:1b, A4:2b]
+  instrument bell = synth.additive(partials: [1, 0.4, 0.2], decay: 3s, release: 1s)
+  instrument air = synth.noise(color: "pink", cutoff: 2500hz)
+  bus room = fx.reverb(size: 0.8, mix: 0.35)
+  part a on bell -> room {
+    at 0b: motif vel 0.6
+    at 4b: invert(motif, A4)
+    pan: curve(0s: -0.6, 8s: 0.6)
+  }
+  part b on air -> room {
+    at 0s: tone 8s
+    gain: curve(0s: -60dB, 3s: -26dB, 8s: -60dB)
+  }
+}
+```

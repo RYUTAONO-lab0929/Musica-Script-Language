@@ -1,0 +1,58 @@
+[project]
+name = "musicascript"
+version = "0.1.0"
+description = "MusicaScript: an AI-native music programming language and composition system"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+dependencies = [
+  "lark==1.2.2",
+  "pydantic==2.10.6",
+  "numpy==2.2.3",
+  "scipy==1.15.2",
+  "soundfile==0.13.1",
+]
+
+[project.optional-dependencies]
+plugins = ["pedalboard==0.9.16"]
+
+[project.scripts]
+musica = "musicascript.cli:main"
+
+[dependency-groups]
+dev = ["pytest==8.3.5", "hypothesis==6.127.4", "ruff==0.9.9", "mypy==1.15.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/musicascript"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]
+"src/musicascript/lang/ast.py" = ["UP007"]  # recursive aliases need Union with forward refs
+"src/musicascript/agent/providers.py" = ["E501"]  # embedded MusicaScript template
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+
+# Numeric DSP/analysis code: keep strict checks except numpy generic/Any noise.
+[[tool.mypy.overrides]]
+module = ["musicascript.runtime.*", "musicascript.analysis", "musicascript.analysis.*", "musicascript.cli", "musicascript.agent.*"]
+disallow_any_generics = false
+warn_return_any = false
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["local_only: needs local commercial plugins or Ableton (skipped in CI)"]

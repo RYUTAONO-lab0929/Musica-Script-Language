@@ -1,0 +1,39 @@
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local outputs and private assets
+out/
+renders/
+local/
+*.wav
+*.aif
+*.aiff
+*.flac
+!demos/public/**/*.wav
+.musicascript/
+registry.sqlite
+
+# Node / UI
+node_modules/
+ui/.nuxt/
+ui/.output/
+
+# OS / Ableton backups
+.DS_Store
+Backup/
+*.als.bak

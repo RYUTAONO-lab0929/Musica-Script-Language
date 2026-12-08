@@ -1,0 +1,141 @@
+"""Real audio tests: these render actual sound with the standalone runtime (no mocks)."""
+
+import numpy as np
+import pytest
+
+from musicascript.analysis import analyze, has_frequency, onsets
+from musicascript.lang.compiler import compile_source
+from musicascript.lang.stdlib import DEVICES
+from musicascript.runtime.standalone.renderer import CEILING_DBFS, render
+
+SR = 22050
+
+
+def r(src: str, sr: int = SR):  # type: ignore[no-untyped-def]
+    ir, _ = compile_source(src)
+    return ir, render(ir, sr=sr)
+
+
+def test_hello_not_silent_finite_no_clip(hello_src: str) -> None:
+    ir, res = r(hello_src)
+    a = analyze(res.mix, res.sr)
+    assert a["finite"]
+    assert a["rms_dbfs"] > -40
+    assert a["peak_dbfs"] <= CEILING_DBFS + 1e-6
+    assert a["duration_s"] == pytest.approx(ir.duration, abs=1 / SR)
+    assert res.report["midi_used"] is False
+
+
+@pytest.mark.parametrize("freq", [220.0, 440.0, 1000.0, 3000.0])
+def test_specified_frequency_present(freq: float) -> None:
+    _, res = r(
+        f'piece "f" {{ instrument s = synth.sine() part p on s {{ at 0s: seq [{freq}hz:2s] }} }}'
+    )
+    assert has_frequency(res.mix, SR, freq, tol_cents=5)
+    assert not has_frequency(res.mix, SR, freq * 1.5, tol_cents=5)
+
+
+def test_microtone_rendered_at_right_pitch() -> None:
+    _, res = r('piece "m" { instrument s = synth.sine() part p on s { at 0s: seq [A4+50c:2s] } }')
+    target = 440 * 2 ** (50 / 1200)
+    assert has_frequency(res.mix, SR, target, tol_cents=4)
+    assert not has_frequency(res.mix, SR, 440, tol_cents=4, rel_db=-20)
+
+
+def test_beat_time_matches_absolute_time() -> None:
+    src = (
+        'piece "b" { tempo 120 instrument s = synth.pluck(decay: 0.3s, release: 10ms) '
+        "part p on s { repeat 4 every 1b from 0b: seq [A4:0.25b] } }"
+    )
+    _, res = r(src)
+    on = onsets(res.mix, SR)
+    assert len(on) >= 4
+    expected = [0.0, 0.5, 1.0, 1.5]
+    for e in expected:
+        assert min(abs(o - e) for o in on) < 0.05
+
+
+def test_gain_curve_works() -> None:
+    src = (
+        'piece "g" { instrument n = synth.noise() part p on n { at 0s: tone 4s '
+        "gain: curve(0s: -60dB, 4s: 0dB) } }"
+    )
+    _, res = r(src)
+    m = res.mix.mean(axis=1)
+    first, last = m[: SR // 2], m[int(3 * SR) : int(3.5 * SR)]
+    assert np.sqrt((last**2).mean()) > 20 * np.sqrt((first**2).mean())
+
+
+def test_pan_works() -> None:
+    _, left = r(
+        'piece "l" { instrument s = synth.sine() part p on s { at 0s: tone 1s at 300hz pan: -1 } }'
+    )
+    rms = np.sqrt((left.mix**2).mean(axis=0))
+    assert rms[0] > 100 * rms[1]
+
+
+def test_eight_channel_azimuth() -> None:
+    src = (
+        'piece "a" { channels 8 instrument s = synth.sine() part p on s { at 0s: tone 2s at 300hz '
+        "azimuth: 90 } }"
+    )
+    _, res = r(src)
+    assert res.mix.shape[1] == 8
+    rms = np.sqrt((res.mix**2).mean(axis=0))
+    assert int(np.argmax(rms)) == 2  # 90 degrees on an 8-speaker ring = speaker index 2
+
+
+def test_no_midi_sound_art_granular() -> None:
+    src = (
+        'piece "g" { meta { seed: 3 } instrument g = synth.granular(source: "noise", density: 120) '
+        "bus v = fx.reverb(size: 0.9, mix: 0.4) part p on g -> v { at 0s: tone 5s } }"
+    )
+    ir, res = r(src)
+    assert all(e.kind == "synth" for t in ir.tracks for e in t.events)
+    assert analyze(res.mix, SR)["rms_dbfs"] > -45
+
+
+def test_same_seed_is_bit_identical_and_seed_matters() -> None:
+    src = (
+        'piece "s" {{ meta {{ seed: {s} }} instrument g = synth.granular(density: 80) '
+        "part p on g {{ at 0s: tone 2s at 500hz }} }}"
+    )
+    _, a = r(src.format(s=1))
+    _, b = r(src.format(s=1))
+    _, c = r(src.format(s=2))
+    assert np.array_equal(a.mix, b.mix)
+    assert not np.array_equal(a.mix, c.mix)
+
+
+@pytest.mark.parametrize("kind", sorted(k for k in DEVICES if k.startswith("synth.")))
+def test_every_standalone_synth_renders(kind: str) -> None:
+    _, res = r(f'piece "k" {{ instrument s = {kind}() part p on s {{ at 0s: seq [A3:1s] }} }}')
+    a = analyze(res.mix, SR)
+    assert a["finite"] and a["rms_dbfs"] > -50, a
+
+
+@pytest.mark.parametrize("kind", sorted(k for k in DEVICES if k.startswith("fx.")))
+def test_every_standalone_effect_renders(kind: str) -> None:
+    _, res = r(
+        f'piece "e" {{ instrument s = synth.pluck() bus b = {kind}() '
+        "part p on s -> b { at 0s: seq [A3:1s] } }"
+    )
+    assert np.all(np.isfinite(res.mix)) and np.abs(res.mix).max() > 1e-4
+
+
+def test_stems_match_tracks(hello_src: str) -> None:
+    ir, res = r(hello_src)
+    assert set(res.stems) == {t.id for t in ir.tracks}
+    for s in res.stems.values():
+        assert s.shape == res.mix.shape
+
+
+def test_loud_input_is_limited() -> None:
+    body = ", ".join("chord [C4, E4, G4, C5, E5]:4s" for _ in range(1))
+    src = (
+        'piece "loud" { instrument s = synth.subtractive(resonance: 0.9) '
+        "part p on s { repeat 8 every 0s from 0s: seq [" + body + "] vel 1 } }"
+    )
+    _, res = r(src)
+    assert np.abs(res.mix).max() <= 10 ** (CEILING_DBFS / 20) + 1e-9
+    assert res.report["safety_gain_db"] < 0

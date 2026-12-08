@@ -1,0 +1,28 @@
+{
+  "project": "MusicaScript",
+  "status": "IN_PROGRESS",
+  "updated_at": "2026-12-08T23:20:00+09:00",
+  "current_milestone": "M1/M2",
+  "loop": { "cadence": "5m (session cron)", "max_parallel_agents": 4, "retry_limit": 3 },
+  "locks": [],
+  "issues": {
+    "done_pending_merge": ["MS-001 #1", "MS-010 #2", "MS-011 #3", "MS-020 #8"],
+    "partial": ["MS-012 #4 (models done; schema file, fixtures, migrate pending)", "MS-061 #27 (basic analysis + objective checks exist)"],
+    "blocked": [
+      { "issue": "MS-021 #9", "reason": "claude CLI headless call -> 401 OAuth token revoked; no API keys in env", "needs_user_action": "run `claude` then `/login`, or export ANTHROPIC_API_KEY", "since": "2026-12-08" }
+    ],
+    "next_ready": ["MS-012 #4", "MS-030 #12", "MS-040 #20", "MS-051 #24", "MS-022 #10", "MS-023 #11", "MS-014 #6"]
+  },
+  "evidence": {
+    "tests": "68 passed (pytest, 2026-12-08)",
+    "lint": "ruff check + format clean; mypy src clean",
+    "first_render": { "source": "examples/hello.msc", "duration_s": 12.0, "rms_dbfs": -19.1, "true_peak_dbfs": -3.1, "silence_ratio": 0.07, "render_seconds": 0.156, "midi_used": false }
+  },
+  "environment": {
+    "python": "3.12 (uv)", "supercollider": "not installed", "csound": "not installed",
+    "ableton": "Live 12 Suite present", "max": "present",
+    "plugins_seen": ["Kontakt 7/8", "Massive", "Massive X", "Reaktor 6", "Portal", "ValhallaShimmer", "ValhallaSupermassive", "ValhallaVintageVerb"]
+  },
+  "definition_of_done": "see docs/DEFINITION_OF_DONE.md",
+  "flags": []
+}

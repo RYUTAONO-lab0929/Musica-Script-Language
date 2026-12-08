@@ -1,0 +1,207 @@
+"""LLM provider abstraction. The composition loop never depends on a specific vendor.
+
+Providers only turn text into text. They get no tools, no file access and no network access
+beyond their own API. Credentials are read from the environment and never logged.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import urllib.request
+from dataclasses import dataclass
+from typing import Protocol
+
+DEFAULT_TIMEOUT_S = 300
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+class Provider(Protocol):
+    name: str
+    is_ai: bool
+
+    def complete(self, system: str, prompt: str) -> str: ...
+
+
+@dataclass
+class ClaudeCodeProvider:
+    """Uses the locally installed, user-authenticated Claude Code CLI in print mode, with all
+    tools disabled. Usage counts against the user's own Claude plan/limits."""
+
+    model: str | None = None
+    timeout: int = DEFAULT_TIMEOUT_S
+    name: str = "claude-code"
+    is_ai: bool = True
+
+    @staticmethod
+    def available() -> bool:
+        return shutil.which("claude") is not None
+
+    def complete(self, system: str, prompt: str) -> str:
+        exe = shutil.which("claude")
+        if not exe:
+            raise ProviderError("claude CLI not found")
+        cmd = [
+            exe,
+            "-p",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--output-format",
+            "text",
+            "--system-prompt",
+            system,
+        ]
+        if self.model:
+            cmd += ["--model", self.model]
+        try:
+            r = subprocess.run(
+                cmd, input=prompt, capture_output=True, text=True, timeout=self.timeout, check=False
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ProviderError(f"claude CLI timed out after {self.timeout}s") from e
+        if r.returncode != 0:
+            msg = (r.stderr.strip() or r.stdout.strip())[:300]
+            raise ProviderError(f"claude CLI failed ({r.returncode}): {msg}")
+        if r.stdout.lstrip().startswith("API Error:"):
+            raise ProviderError(f"claude CLI: {r.stdout.strip()[:300]}")
+        return r.stdout
+
+
+def _post_json(url: str, headers: dict[str, str], body: dict[str, object], timeout: int) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"content-type": "application/json", **headers},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https URLs)
+            return json.loads(resp.read())
+    except Exception as e:  # noqa: BLE001
+        raise ProviderError(f"HTTP provider error: {type(e).__name__}") from None
+
+
+@dataclass
+class AnthropicProvider:
+    model: str = "claude-sonnet-5-5"
+    max_tokens: int = 4000
+    timeout: int = DEFAULT_TIMEOUT_S
+    name: str = "anthropic"
+    is_ai: bool = True
+
+    @staticmethod
+    def available() -> bool:
+        return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+    def complete(self, system: str, prompt: str) -> str:
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            raise ProviderError("ANTHROPIC_API_KEY not set")
+        d = _post_json(
+            "https://api.anthropic.com/v1/messages",
+            {"x-api-key": key, "anthropic-version": "2023-06-01"},
+            {
+                "model": self.model,
+                "max_tokens": self.max_tokens,
+                "system": system,
+                "messages": [{"role": "user", "content": prompt}],
+            },
+            self.timeout,
+        )
+        return "".join(b.get("text", "") for b in d.get("content", []))
+
+
+@dataclass
+class OpenAIProvider:
+    model: str = "gpt-4.1"
+    timeout: int = DEFAULT_TIMEOUT_S
+    name: str = "openai"
+    is_ai: bool = True
+
+    @staticmethod
+    def available() -> bool:
+        return bool(os.environ.get("OPENAI_API_KEY"))
+
+    def complete(self, system: str, prompt: str) -> str:
+        key = os.environ.get("OPENAI_API_KEY")
+        if not key:
+            raise ProviderError("OPENAI_API_KEY not set")
+        d = _post_json(
+            "https://api.openai.com/v1/chat/completions",
+            {"authorization": f"Bearer {key}"},
+            {
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+            self.timeout,
+        )
+        return str(d["choices"][0]["message"]["content"])
+
+
+@dataclass
+class RuleBasedProvider:
+    """Deterministic, non-AI fallback used for offline runs and tests.
+
+    It does NOT understand the prompt beyond a few keywords; results are labelled
+    `is_ai = False` everywhere so they are never reported as AI composition.
+    """
+
+    name: str = "rule-based"
+    is_ai: bool = False
+
+    def complete(self, system: str, prompt: str) -> str:
+        p = prompt.lower()
+        if "fix" in p and "diagnostic" in p:
+            # cannot repair arbitrary code; return the safe template
+            pass
+        waltz = "waltz" in p or "ワルツ" in p or "3/4" in p
+        noise = any(k in p for k in ("granular", "グラニュラー", "noise", "texture"))
+        tempo = 132 if waltz else 72
+        meter = "meter 3/4\n  " if waltz else ""
+        body = (
+            "part tex on grain -> space {\n    at 0s: tone 12s at 330hz\n"
+            "    gain: curve(0s: -60dB, 4s: -18dB, 12s: -60dB)\n"
+            "    pan: curve(0s: -0.8, 12s: 0.8)\n  }"
+            if noise
+            else "part a on bell -> space {\n    at 0b: motif vel 0.7\n"
+            "    at 6b: transpose(motif, 5st) vel 0.6\n    at 12b: retrograde(motif) vel 0.5\n  }"
+        )
+        return (
+            "```musicascript\n"
+            f'piece "Rule-based sketch" {{\n  meta {{ seed: 1, generator: "rule-based" }}\n'
+            f"  tempo {tempo}\n  {meter}tuning edo(12, a4: 440hz)\n"
+            "  let motif = seq [D4:1b, F4:1b, A4:1b, G4:2b, rest:1b]\n"
+            "  instrument bell = synth.additive(partials: [1, 0.4, 0.2], decay: 2s, release: 800ms)\n"
+            '  instrument grain = synth.granular(source: "sine", grain: 80ms, density: 60, jitter: 0.5)\n'
+            "  bus space = fx.reverb(size: 0.75, mix: 0.3)\n"
+            f"  {body}\n}}\n```"
+        )
+
+
+def get_provider(name: str = "auto") -> Provider:
+    if name == "auto":
+        if AnthropicProvider.available():
+            return AnthropicProvider()
+        if ClaudeCodeProvider.available():
+            return ClaudeCodeProvider()
+        if OpenAIProvider.available():
+            return OpenAIProvider()
+        return RuleBasedProvider()
+    table: dict[str, type] = {
+        "claude-code": ClaudeCodeProvider,
+        "anthropic": AnthropicProvider,
+        "openai": OpenAIProvider,
+        "rule-based": RuleBasedProvider,
+    }
+    if name not in table:
+        raise ProviderError(f"unknown provider {name!r}; choose from {', '.join(table)}")
+    return table[name]()

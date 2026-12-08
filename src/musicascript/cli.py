@@ -1,0 +1,135 @@
+"""`musica` command line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import soundfile as sf
+
+from musicascript.analysis import analyze
+from musicascript.ir.models import MusicIR
+from musicascript.lang.compiler import check_source, compile_source
+from musicascript.lang.diagnostics import MusicaError
+from musicascript.lang.formatter import format_source
+from musicascript.runtime.standalone.renderer import RenderError, export, render
+
+
+def _read(path: str) -> str:
+    return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+
+
+def _print_diags(diags: list, name: str, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps([d.to_dict() for d in diags], ensure_ascii=False, indent=2))
+    else:
+        for d in diags:
+            print(d.format(name), file=sys.stderr)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="musica", description="MusicaScript toolchain")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("check", help="parse and type-check a .msc file")
+    c.add_argument("file")
+    c.add_argument("--json", action="store_true")
+
+    c = sub.add_parser("compile", help="compile .msc to Music IR JSON")
+    c.add_argument("file")
+    c.add_argument("-o", "--out")
+
+    c = sub.add_parser("render", help="render .msc or .ir.json to WAV (standalone runtime)")
+    c.add_argument("file")
+    c.add_argument("-o", "--out", required=True)
+    c.add_argument("--stems", help="directory for per-track stems")
+    c.add_argument("--sr", type=int, default=48000)
+    c.add_argument("--ir-out", help="also write the Music IR here")
+    c.add_argument("--report", help="write render+analysis report JSON here")
+
+    c = sub.add_parser("analyze", help="analyze a WAV file")
+    c.add_argument("wav")
+
+    c = sub.add_parser("fmt", help="format a .msc file")
+    c.add_argument("file")
+    c.add_argument("-w", "--write", action="store_true")
+
+    c = sub.add_parser("compose", help="natural language -> MusicaScript -> WAV (AI agent)")
+    c.add_argument("prompt")
+    c.add_argument("-o", "--out", required=True, help="output directory")
+    c.add_argument(
+        "--provider", default="auto", help="claude-code | anthropic | openai | rule-based | auto"
+    )
+    c.add_argument("--max-iters", type=int, default=3)
+
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "check":
+            diags = check_source(_read(a.file))
+            _print_diags(diags, a.file, a.json)
+            return 1 if any(d.severity == "error" for d in diags) else 0
+        if a.cmd == "compile":
+            ir, diags = compile_source(_read(a.file))
+            _print_diags(diags, a.file, False)
+            js = ir.to_json()
+            if a.out:
+                Path(a.out).write_text(js, encoding="utf-8")
+            else:
+                print(js)
+            return 0
+        if a.cmd == "render":
+            if a.file.endswith(".json"):
+                ir = MusicIR.from_json(_read(a.file))
+            else:
+                ir, diags = compile_source(_read(a.file))
+                _print_diags(diags, a.file, False)
+            if a.ir_out:
+                Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
+            res = render(ir, sr=a.sr, load_asset=_asset_loader())
+            files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
+            rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
+            if a.report:
+                Path(a.report).write_text(
+                    json.dumps(rep, indent=2, default=float), encoding="utf-8"
+                )
+            print(json.dumps({"written": [str(f) for f in files], **rep}, indent=2, default=float))
+            return 0
+        if a.cmd == "analyze":
+            x, sr = sf.read(a.wav, always_2d=True)
+            print(json.dumps(analyze(x, sr), indent=2))
+            return 0
+        if a.cmd == "fmt":
+            out = format_source(_read(a.file))
+            if a.write:
+                Path(a.file).write_text(out, encoding="utf-8")
+            else:
+                print(out, end="")
+            return 0
+        if a.cmd == "compose":
+            from musicascript.agent.loop import compose
+
+            result = compose(a.prompt, Path(a.out), provider=a.provider, max_iters=a.max_iters)
+            print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
+            return 0 if result.get("ok") else 1
+    except MusicaError as e:
+        _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
+        return 1
+    except RenderError as e:
+        print(f"render error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _asset_loader():  # type: ignore[no-untyped-def]
+    try:
+        from musicascript.assets import load_asset
+
+        return load_asset
+    except ImportError:
+        return None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

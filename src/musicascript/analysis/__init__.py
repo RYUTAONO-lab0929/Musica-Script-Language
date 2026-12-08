@@ -1,0 +1,125 @@
+"""Audio analysis of *rendered audio* (not of the score).
+
+These are measurements, not judgements of artistic quality.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+from scipy import signal
+
+
+def _mono(x: np.ndarray) -> np.ndarray:
+    return x.mean(axis=1) if x.ndim == 2 else x
+
+
+def dbfs(v: float) -> float | None:
+    return float(20 * np.log10(v)) if v > 0 else None
+
+
+def true_peak(x: np.ndarray, oversample: int = 4) -> float:
+    """4x oversampled peak (approximation of ITU-R BS.1770 true peak)."""
+    y = signal.resample_poly(x, oversample, 1, axis=0)
+    return float(np.max(np.abs(y))) if y.size else 0.0
+
+
+def spectrum_peaks(x: np.ndarray, sr: int, n_peaks: int = 8, fmin: float = 20.0) -> list[float]:
+    m = _mono(x)
+    if len(m) == 0:
+        return []
+    n = 1 << int(np.ceil(np.log2(min(len(m), sr * 8))))
+    seg = m[:n] if len(m) >= n else np.pad(m, (0, n - len(m)))
+    spec = np.abs(np.fft.rfft(seg * np.hanning(n)))
+    freqs = np.fft.rfftfreq(n, 1 / sr)
+    spec[freqs < fmin] = 0
+    idx, _ = signal.find_peaks(spec, distance=max(1, int(10 / (sr / n))))
+    top = idx[np.argsort(spec[idx])[::-1][:n_peaks]]
+    return sorted(float(freqs[i]) for i in top)
+
+
+def has_frequency(
+    x: np.ndarray, sr: int, freq: float, tol_cents: float = 15.0, rel_db: float = -30.0
+) -> bool:
+    """True if there is a spectral peak within tol_cents of `freq` above rel_db of the maximum."""
+    m = _mono(x)
+    n = 1 << int(np.ceil(np.log2(max(len(m), 2))))
+    spec = np.abs(np.fft.rfft(np.pad(m, (0, n - len(m))) * np.hanning(n)))
+    freqs = np.fft.rfftfreq(n, 1 / sr)
+    lo, hi = freq * 2 ** (-tol_cents / 1200), freq * 2 ** (tol_cents / 1200)
+    band = spec[(freqs >= lo) & (freqs <= hi)]
+    if band.size == 0:
+        return False
+    return bool(20 * np.log10(band.max() / (spec.max() + 1e-12) + 1e-12) >= rel_db)
+
+
+def onsets(x: np.ndarray, sr: int, hop: int = 512) -> list[float]:
+    """Spectral-flux onset times in seconds."""
+    m = _mono(x)
+    if len(m) < 2048:
+        return []
+    pre = 2048  # leading silence so an attack at t=0 is a detectable rise
+    _, t, Z = signal.stft(
+        np.concatenate([np.zeros(pre), m]), sr, nperseg=2048, noverlap=2048 - hop, boundary=None
+    )
+    t = t - pre / sr
+    mag = np.log1p(np.abs(Z))
+    flux = np.maximum(np.diff(mag, axis=1), 0).sum(axis=0)
+    if flux.max() <= 0:
+        return []
+    flux = flux / flux.max()
+    thr = np.median(flux) + 0.15
+    peaks, _ = signal.find_peaks(flux, height=thr, distance=max(1, int(0.05 * sr / hop)))
+    return [max(0.0, float(t[p + 1])) for p in peaks]
+
+
+def analyze(x: np.ndarray, sr: int) -> dict[str, Any]:
+    if x.ndim == 1:
+        x = x[:, None]
+    m = _mono(x)
+    n = len(m)
+    peak = float(np.max(np.abs(x))) if n else 0.0
+    rms = float(np.sqrt(np.mean(m**2))) if n else 0.0
+    frame = max(1, int(0.05 * sr))
+    frames = m[: n // frame * frame].reshape(-1, frame) if n >= frame else m[None, :]
+    frms = np.sqrt((frames**2).mean(axis=1))
+    silent = frms < 10 ** (-60 / 20)
+    active = frms[~silent]
+    spec = np.abs(np.fft.rfft(m * np.hanning(n))) if n else np.zeros(1)
+    freqs = np.fft.rfftfreq(n, 1 / sr) if n else np.zeros(1)
+    centroid = float((spec * freqs).sum() / (spec.sum() + 1e-12))
+    corr = None
+    if x.shape[1] >= 2 and np.std(x[:, 0]) > 0 and np.std(x[:, 1]) > 0:
+        corr = float(np.corrcoef(x[:, 0], x[:, 1])[0, 1])
+    _, _, Z = signal.stft(m, sr, nperseg=2048) if n >= 2048 else (None, None, np.zeros((1, 1)))
+    mag = np.abs(Z)
+    flux = (
+        float(np.mean(np.sqrt((np.diff(mag, axis=1) ** 2).sum(axis=0))))
+        if mag.shape[1] > 1
+        else 0.0
+    )
+    return {
+        "duration_s": n / sr,
+        "channels": int(x.shape[1]),
+        "sample_rate": sr,
+        "finite": bool(np.all(np.isfinite(x))),
+        "peak_dbfs": dbfs(peak),
+        "true_peak_dbfs": dbfs(true_peak(x)),
+        "rms_dbfs": dbfs(rms),
+        "crest_factor_db": (dbfs(peak) or 0) - (dbfs(rms) or 0) if rms > 0 else None,
+        "dynamic_range_db": float(
+            20 * np.log10(np.percentile(active, 95) / max(np.percentile(active, 10), 1e-9))
+        )
+        if active.size > 4
+        else None,
+        "silence_ratio": float(silent.mean()) if silent.size else 1.0,
+        "spectral_centroid_hz": centroid,
+        "spectral_flux": flux,
+        "stereo_correlation": corr,
+        "onset_count": len(onsets(x, sr)),
+        "dominant_frequencies_hz": [round(f, 2) for f in spectrum_peaks(x, sr)],
+        "channel_rms_dbfs": [
+            dbfs(float(np.sqrt(np.mean(x[:, c] ** 2)))) for c in range(x.shape[1])
+        ],
+    }

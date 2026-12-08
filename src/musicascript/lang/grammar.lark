@@ -1,0 +1,105 @@
+// MusicaScript grammar v0.1 (Lark, LALR)
+// Normative. docs/LANGUAGE_SPEC.md describes the semantics.
+
+start: piece
+
+piece: "piece" STRING "{" piece_item* "}"
+
+?piece_item: meta_decl
+           | tempo_decl
+           | meter_decl
+           | tuning_decl
+           | length_decl
+           | channels_decl
+           | let_decl
+           | instrument_decl
+           | bus_decl
+           | part_decl
+
+meta_decl: "meta" "{" (meta_entry (";" | ",")?)* "}"
+meta_entry: NAME ":" value
+
+tempo_decl: "tempo" NUM ("->" NUM "over" time)?
+meter_decl: "meter" NUM "/" NUM
+tuning_decl: "tuning" call
+length_decl: "length" time
+channels_decl: "channels" NUM
+let_decl: "let" NAME "=" expr
+
+instrument_decl: "instrument" NAME "=" call
+bus_decl: "bus" NAME "=" fx_chain
+fx_chain: call ("|" call)*
+
+part_decl: "part" NAME "on" NAME [route] "{" part_item* "}"
+route: "->" NAME
+
+?part_item: at_stmt
+          | repeat_stmt
+          | control_stmt
+
+at_stmt: "at" time ":" event
+repeat_stmt: "repeat" NUM "every" time "from" time ":" event
+control_stmt: NAME ":" curve_or_value
+
+event: expr ("vel" NUM)?
+
+curve_or_value: curve | value
+curve: "curve" "(" curve_point ("," curve_point)* ")" ("interp" NAME)?
+curve_point: time ":" scalar
+
+// ---------- expressions ----------
+?expr: seq
+     | chord
+     | tone
+     | call
+     | NAME             -> ref
+
+seq: "seq" "[" [seq_item ("," seq_item)*] "]"
+?seq_item: note_item
+         | rest_item
+         | chord_item
+         | call
+         | NAME -> ref
+note_item: pitch ":" time
+rest_item: "rest" ":" time
+chord_item: "chord" "[" pitch ("," pitch)* "]" ":" time
+chord: "chord" "[" pitch ("," pitch)* "]" ":" time
+tone: "tone" time ("at" pitch)?
+
+call: (DOTTED_NAME | NAME) "(" [arg ("," arg)*] ")"
+arg: NAME ":" value  -> kwarg
+   | value           -> posarg
+
+?value: scalar
+      | STRING                 -> string
+      | listval
+      | NOTE_NAME CENTS?       -> note_pitch
+      | "@" NAME               -> expr_ref
+      | call
+      | NAME                   -> name_ref
+      | seq
+listval: "[" [value ("," value)*] "]"
+
+?scalar: quantity
+       | NUM -> number
+
+quantity: NUM UNIT
+time: quantity
+    | NUM -> bare_time
+
+pitch: NOTE_NAME CENTS?        -> note_pitch
+     | "^" NUM CENTS?          -> degree_pitch
+     | quantity                -> q_pitch
+
+NOTE_NAME.4: /[A-G](bb|x|#|b)?-?[0-9]/
+CENTS.4: /[+-][0-9]+(\.[0-9]+)?c\b/
+UNIT.3: /(ms|kHz|hz|Hz|dB|db|st|s|b|c|%)(?![A-Za-z0-9_])/
+DOTTED_NAME.2: /[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)+/
+NAME: /[a-zA-Z_][a-zA-Z0-9_]*/
+NUM: /[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)/
+
+%import common.ESCAPED_STRING -> STRING
+%import common.WS
+COMMENT: /\/\/[^\n]*/
+%ignore WS
+%ignore COMMENT

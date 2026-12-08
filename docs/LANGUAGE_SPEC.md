@@ -35,7 +35,7 @@ piece "<title>" {
   channels <1..16>
   let <name> = <expr>
   instrument <name> = <device>(<named args>)
-  bus <name> = <fx>(...) | <fx>(...) ...
+  bus <name> = <fx>(...) | <fx>(...) ... [{ <effect>.<param>: <value> | curve(...) ... }]
   part <name> on <instrument> [-> <bus>] { <part items> }
 }
 ```
@@ -66,7 +66,55 @@ Transformations operate on frequency (`transpose` multiplies by 2^(cents/1200); 
 Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (`time hz db num str list`), range and choices. Arguments must be named. Unknown devices, unknown parameters, wrong units and out-of-range values are compile errors. `plugin.*` devices are typed by the local Asset Registry from parameters the real plugin reported (never invented).
 
 ### Controls
-`gain` (dB), `pan` (−1..1, stereo) and `azimuth` (degrees, ring of `channels` speakers) exist on every part. Numeric instrument parameters may also be controlled; in v0.1 the standalone runtime samples them at note onset (continuous per-sample instrument modulation is planned).
+A control is a constant or a `curve(<time>: <value>, ...) [interp linear|exp|step|smooth]` over absolute piece time.
+Values use the parameter's unit (`dB`, `hz`/`kHz`, `s`/`ms`/`b`, or a number; `%` = /100 for plain numbers). A value in
+beats is a duration measured from the start of the piece under the tempo map, as for device arguments.
+
+**Part controls** (`<name>: ...` inside `part`): `gain` (dB), `pan` (−1..1, stereo) and `azimuth` (degrees, ring of
+`channels` speakers) exist on every part. Any numeric parameter of the part's instrument may also be controlled by its
+bare name (`cutoff: curve(...)`). Parameters marked `continuous` in `stdlib.DEVICES` act **while the sound plays**,
+including inside one long note or `tone`; the others (`attack`, `release`, `decay`, …) are sampled at each note
+onset and the compiler emits warning MS285.
+
+**Bus controls** (body of a `bus` declaration) target an effect parameter as `<effect>.<param>`:
+
+```
+bus space = fx.reverb(size: 0.85, mix: 0) | fx.lowpass() | fx.lowpass() {
+  reverb.mix: curve(0s: 0, 16s: 0.7) interp smooth
+  lowpass_2.cutoff: curve(0s: 12kHz, 16s: 900hz) interp exp
+}
+```
+
+`<effect>` is the effect kind without `fx.` when that kind occurs once in the chain, or `<kind>_<n>` for its n-th
+occurrence (1-based; always accepted). Only `continuous` effect parameters can be controlled (others: MS287).
+`plugin.*` effects cannot be targeted yet: their parameters are typed by the local Asset Registry, never invented.
+
+Continuous parameters in v0.1 (same set in `stdlib.DEVICES` and `runtime.standalone.renderer.CONTINUOUS_PARAMS`, checked by a test):
+
+| Device | Parameters | Standalone evaluation |
+|---|---|---|
+| `synth.subtractive` | `cutoff`, `resonance` | filter coefficients per 32-sample block |
+| `synth.noise` | `cutoff` | filter coefficients per 32-sample block |
+| `synth.fm` | `index`, `ratio` | per sample (`ratio` is phase-integrated) |
+| `synth.granular` | `density` | per sample (inhomogeneous Poisson grain onsets by thinning) |
+| `synth.granular` | `grain`, `jitter`, `spread` | read at each grain onset |
+| `fx.reverb` | `mix`, `size` | per sample (`size` = comb feedback) |
+| `fx.reverb` | `damp` | coefficients per 32-sample block |
+| `fx.delay` | `feedback`, `mix` | per sample (`time` is fixed) |
+| `fx.gain` | `level` | per sample |
+| `fx.lowpass`, `fx.highpass` | `cutoff` | coefficients per 32-sample block |
+| `fx.saturate` | `drive`, `mix` | per sample |
+
+Why two rates: curves for values that enter sample-wise arithmetic (gains, mixes, FM index, comb feedback) are
+rendered per sample with vectorised numpy and applied per sample. The coefficients of a recursive (IIR) filter cannot
+change every sample without a per-sample Python loop, so they are recomputed once per 32-sample block (1.5 kHz control
+rate at 48 kHz, 0.67 ms) from the curve value at the block centre; those curves are evaluated at block centres only
+(no full-length array). Runs of identical coefficients are filtered in one `lfilter` call. At a coefficient change the
+biquad state is carried through the equivalent TPT state-variable filter (its two integrator states are kept and
+re-expressed in the new coefficients), which stays well-behaved under modulation: a cutoff step overshoots the louder
+static filter by at most 0.9 dB, and 20 Hz ↔ 20 kHz jumps every 10 ms at resonance 0.95 peak at 1.31 vs 1.24 static
+(tested). The reverb's one-pole damping rebuilds its state from past input/output. A curve that is constant over the
+span renders exactly like the static parameter (tested for every continuous instrument parameter).
 
 ## 5. Limits (enforced by the compiler)
 
@@ -77,6 +125,7 @@ Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (
 | Piece length, and end time of every event | 1200 s |
 | `repeat` / `loop` count | 2 000 |
 | `let` reference depth | 32 (catches recursion) |
+| Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |
 
 ## 6. Diagnostics
@@ -93,10 +142,15 @@ Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (
 | MS250–251 | unknown names / wrong expression kind |
 | MS260–264 | function call errors |
 | MS270–271 | velocity / duration errors |
-| MS280–284 | control errors |
+| MS280–284 | control errors (unknown/non-numeric target, interpolation, value/unit, order, range) |
+| MS285 | (warning) instrument parameter is sampled at note onset only |
+| MS286 | bus control names no effect of that bus, or an ambiguous one (use `<kind>_<n>`) |
+| MS287 | effect parameter cannot be controlled continuously |
+| MS288 | the same target is controlled twice |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
 | MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |
+| MS905 | bus has more than 16 effects or 64 controls |
 
 ## 7. Tooling
 

@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 
 ParamValue = float | str | list[float]
 
@@ -65,10 +65,18 @@ Event = Annotated[NoteEvent | SynthEvent | AudioEvent, Field(discriminator="kind
 
 
 class ControlCurve(_Strict):
-    target: str  # "gain" (dB), "pan" (-1..1), "azimuth" (deg), or an instrument/effect param
+    """A continuous control signal over absolute time.
+
+    On a `Track`: `target` is `gain` (dB), `pan` (-1..1), `azimuth` (deg) or a parameter of
+    the track's instrument; `device` is null. On a `Bus` (since 0.2.0): `target` is a
+    parameter of the effect whose `DeviceDef.id` is `device` (required, must be in that bus).
+    """
+
+    target: str
     points: list[tuple[float, float]]
     interp: Literal["linear", "exp", "step", "smooth"] = "linear"
     unit: str | None = None
+    device: str | None = None  # 0.2.0: owning device id (bus effect controls)
 
     @model_validator(mode="after")
     def _sorted(self) -> ControlCurve:
@@ -96,6 +104,21 @@ class Bus(_Strict):
     id: str
     effects: list[DeviceDef] = []
     gain_db: float = 0.0
+    controls: list[ControlCurve] = []  # 0.2.0: effect-parameter curves (device = effect id)
+
+    @model_validator(mode="after")
+    def _control_refs(self) -> Bus:
+        fx_ids = {e.id for e in self.effects}
+        keys = [(c.device, c.target) for c in self.controls]
+        if len(keys) != len(set(keys)):
+            raise ValueError(f"bus {self.id}: duplicate (device, target) controls")
+        for c in self.controls:
+            if c.device is None or c.device not in fx_ids:
+                raise ValueError(
+                    f"bus {self.id}: control '{c.target}' must name one of its effects "
+                    f"in 'device' (got {c.device!r})"
+                )
+        return self
 
 
 class Track(_Strict):
@@ -154,6 +177,14 @@ class MusicIR(_Strict):
                 raise ValueError(f"track {t.id}: unknown instrument {t.instrument}")
             if t.bus is not None and t.bus not in buses:
                 raise ValueError(f"track {t.id}: unknown bus {t.bus}")
+            if len({c.target for c in t.controls}) != len(t.controls):
+                raise ValueError(f"track {t.id}: duplicate control targets")
+            for c in t.controls:
+                if c.device is not None and c.device != t.instrument:
+                    raise ValueError(
+                        f"track {t.id}: control '{c.target}' device must be null or "
+                        f"the track's instrument '{t.instrument}'"
+                    )
         return self
 
     def to_json(self) -> str:

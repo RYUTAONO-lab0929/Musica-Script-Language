@@ -28,7 +28,9 @@ FIXTURE_DIR = ROOT / "tests" / "fixtures" / "ir"
 FIXTURES = sorted(FIXTURE_DIR.glob("*.json"))
 # `musicascript.ir.migrate` the function shadows the submodule attribute; fetch the module.
 migrate_mod = importlib.import_module("musicascript.ir.migrate")
-EXPECTED_FIXTURES = {"hello", "tone_only", "azimuth_8ch", "ratio_tuning"}
+EXPECTED_FIXTURES = {"hello", "tone_only", "azimuth_8ch", "ratio_tuning", "param_control"}
+# frozen documents of an older schema: they must keep loading through the migration chain
+LEGACY_FIXTURES = {"hello", "tone_only", "azimuth_8ch", "ratio_tuning"}  # schema 0.1.0
 
 
 def _strings(obj: Any) -> list[str]:
@@ -83,7 +85,8 @@ def _hello() -> dict[str, Any]:
 
 
 def test_migrate_current_version_is_identity_and_copies() -> None:
-    data = _hello()
+    data = json.loads((FIXTURE_DIR / "param_control.json").read_text(encoding="utf-8"))
+    assert data["schema_version"] == SCHEMA_VERSION
     out = migrate(data)
     assert out == data
     assert out is not data
@@ -91,7 +94,20 @@ def test_migrate_current_version_is_identity_and_copies() -> None:
     assert data["tracks"], "migrate must not alias the input"
 
 
-@pytest.mark.parametrize("version", ["9.0.0", "0.1.1", "0.2.0", "1.0.0"])
+def test_migrate_010_to_020_is_additive() -> None:
+    data = _hello()
+    assert data["schema_version"] == "0.1.0"
+    out = migrate(data)
+    assert out["schema_version"] == "0.2.0"
+    assert {k: v for k, v in out.items() if k != "schema_version"} == {
+        k: v for k, v in data.items() if k != "schema_version"
+    }
+    ir = MusicIR.model_validate(out)
+    assert all(b.controls == [] for b in ir.buses)
+    assert all(c.device is None for t in ir.tracks for c in t.controls)
+
+
+@pytest.mark.parametrize("version", ["9.0.0", "0.2.1", "0.3.0", "1.0.0"])
 def test_migrate_rejects_newer_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version
@@ -99,7 +115,7 @@ def test_migrate_rejects_newer_versions(version: str) -> None:
         migrate(d)
 
 
-@pytest.mark.parametrize("version", ["0.0.1", "0.0.9", "banana", ""])
+@pytest.mark.parametrize("version", ["0.0.1", "0.0.9", "0.1.1", "banana", ""])
 def test_migrate_rejects_unknown_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version
@@ -180,8 +196,15 @@ def test_fixture_loads_and_round_trips(path: Path) -> None:
     ir = load_ir(text)
     assert ir.schema_version == SCHEMA_VERSION
     assert MusicIR.from_json(ir.to_json()) == ir
-    assert json.loads(ir.to_json()) == json.loads(text)
-    assert ir.to_json() == text.rstrip("\n")
+    raw = json.loads(text)
+    if path.stem in LEGACY_FIXTURES:
+        assert raw["schema_version"] != SCHEMA_VERSION
+        # same content as the migrated document, plus the new optional fields' defaults
+        assert ir == MusicIR.model_validate(migrate(raw))
+        assert MusicIR.model_validate({**raw, "schema_version": SCHEMA_VERSION}) == ir
+    else:
+        assert json.loads(ir.to_json()) == raw
+        assert ir.to_json() == text.rstrip("\n")
 
 
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: p.stem)
@@ -205,6 +228,9 @@ def test_fixtures_cover_requested_features() -> None:
     az = irs["azimuth_8ch"]
     assert az.channels == 8
     assert any(c.target == "azimuth" for t in az.tracks for c in t.controls)
+    pc = irs["param_control"]
+    assert any(c.device for b in pc.buses for c in b.controls)
+    assert any(c.target == "cutoff" for t in pc.tracks for c in t.controls)
     rt = irs["ratio_tuning"]
     assert rt.tuning.kind == "ratios"
     assert rt.tuning.steps[0] == 1.0 and len(rt.tuning.steps) == 7

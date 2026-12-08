@@ -2,6 +2,12 @@
 
 Signal flow: voice -> track (gain/pan/azimuth curves) -> bus FX chain -> master -> safety ceiling.
 Works without any DAW or commercial plugin.
+
+Continuous parameter control (Music IR 0.2.0): control curves on the parameters listed in
+`CONTINUOUS_PARAMS` are rendered per sample (vectorised `np.interp`) over each voice's span
+(instrument params) or over the whole piece (bus effect params). Values that enter sample-wise
+arithmetic are applied per sample; recursive filter coefficients are updated per
+`dsp.CONTROL_BLOCK` samples (see dsp.py). Other instrument params are sampled at note onset.
 """
 
 from __future__ import annotations
@@ -15,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from musicascript.ir.models import ControlCurve, DeviceDef, MusicIR, Track
+from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track
 
 from . import dsp
 
@@ -24,6 +30,33 @@ CEILING_DBFS = -1.0
 MAX_RENDER_SECONDS_WALL = 600.0
 
 AssetLoader = Callable[[str, int], np.ndarray]
+
+# Parameters this runtime modulates continuously. Must equal the `continuous=True` flags of
+# the language stdlib (checked by tests; the runtime does not import the language).
+CONTINUOUS_PARAMS: dict[str, frozenset[str]] = {
+    "synth.subtractive": frozenset({"cutoff", "resonance"}),
+    "synth.fm": frozenset({"ratio", "index"}),
+    "synth.noise": frozenset({"cutoff"}),
+    "synth.granular": frozenset({"grain", "density", "jitter", "spread"}),
+    "fx.reverb": frozenset({"size", "damp", "mix"}),
+    "fx.delay": frozenset({"feedback", "mix"}),
+    "fx.gain": frozenset({"level"}),
+    "fx.lowpass": frozenset({"cutoff"}),
+    "fx.highpass": frozenset({"cutoff"}),
+    "fx.saturate": frozenset({"drive", "mix"}),
+}
+# Of those, the ones that only enter recursive-filter coefficients: evaluated at control-block
+# centres (dsp.CONTROL_BLOCK), never materialised per sample.
+BLOCK_RATE_PARAMS: dict[str, frozenset[str]] = {
+    "synth.subtractive": frozenset({"cutoff", "resonance"}),
+    "synth.noise": frozenset({"cutoff"}),
+    "fx.reverb": frozenset({"damp"}),
+    "fx.lowpass": frozenset({"cutoff"}),
+    "fx.highpass": frozenset({"cutoff"}),
+}
+# Resource caps on the bus graph (each curved effect costs a full pass over the piece).
+MAX_FX_PER_BUS = 16
+MAX_CONTROLS_PER_BUS = 64
 
 
 class RenderError(RuntimeError):
@@ -39,8 +72,29 @@ class RenderResult:
 
 
 # ---------------------------------------------------------------- curves
-def curve_values(c: ControlCurve, n: int, sr: int) -> np.ndarray:
-    t = np.arange(n) / sr
+def curve_values(c: ControlCurve, n: int, sr: int, start: int = 0) -> np.ndarray:
+    """Per-sample values of `c` for samples start .. start+n-1 (absolute sample index)."""
+    return curve_at_times(c, (start + np.arange(n)) / sr)
+
+
+def param_signal(
+    c: ControlCurve, n: int, sr: int, start: int = 0, block_rate: bool = False
+) -> dsp.PB:
+    """A curve as a DSP parameter over samples start .. start+n-1.
+
+    A curve that is constant over the span collapses to a float (so it renders exactly like
+    the static parameter). Block-rate parameters are evaluated at control-block centres only.
+    """
+    if block_rate:
+        vals = curve_at_times(c, (start + dsp.block_centres(n)) / sr)
+        return float(vals[0]) if np.ptp(vals) == 0 else dsp.BlockCurve(vals)
+    v = curve_values(c, n, sr, start)
+    return float(v[0]) if np.ptp(v) == 0 else v
+
+
+def curve_at_times(c: ControlCurve, t: np.ndarray) -> np.ndarray:
+    """Values of `c` at the times `t` (seconds)."""
+    n = len(t)
     ts = np.array([p[0] for p in c.points])
     vs = np.array([p[1] for p in c.points])
     if len(ts) == 1:
@@ -113,7 +167,12 @@ def _voice(
     rng: np.random.Generator,
     load_asset: AssetLoader | None,
     max_len: int | None = None,
+    mods: dict[str, ControlCurve] | None = None,
+    start: int = 0,
+    deadline: float | None = None,
 ) -> np.ndarray:
+    """One voice. `mods` maps continuous params to curves; they are rendered per sample over
+    this voice's absolute span (start .. start+n)."""
     p = dev.params
     attack = _num(p, "attack", 0.01)
     release = _num(p, "release", 0.3)
@@ -124,6 +183,20 @@ def _voice(
         n_sus = min(n_sus, n)
     f = freq or 220.0
     k = dev.kind
+    curves = mods or {}
+    block_rate = BLOCK_RATE_PARAMS.get(k, frozenset())
+
+    def pv(key: str, default: float) -> dsp.PB:
+        c = curves.get(key)
+        if c is None:
+            return _num(p, key, default)
+        return param_signal(c, n, sr, start, key in block_rate)
+
+    def ps(key: str, default: float) -> dsp.P:
+        v = pv(key, default)
+        assert not isinstance(v, dsp.BlockCurve)
+        return v
+
     if k == "synth.sine":
         x = dsp.sine(f, n, sr)
     elif k == "synth.additive":
@@ -133,22 +206,22 @@ def _voice(
             x *= np.exp(-np.arange(n) / sr / dec * 6.9)
     elif k == "synth.subtractive":
         x = dsp.oscillator(str(p.get("wave", "saw")), f, n, sr)
-        x = dsp.resonant_lowpass(x, sr, _num(p, "cutoff", 2000), _num(p, "resonance", 0.2))
+        x = dsp.resonant_lowpass(x, sr, pv("cutoff", 2000), pv("resonance", 0.2), deadline)
         x /= max(1.0, float(np.max(np.abs(x))))
     elif k == "synth.fm":
         x = dsp.fm(
             f,
             n,
             sr,
-            _num(p, "ratio", 2),
-            _num(p, "index", 2),
+            ps("ratio", 2),
+            ps("index", 2),
             _num(p, "index_decay", 0),
         )
     elif k == "synth.noise":
         x = dsp.noise(str(p.get("color", "white")), n, rng)
-        cut = _num(p, "cutoff", 20000)
-        if cut < sr / 2 * 0.9:
-            x = dsp.butter(x, sr, cut, "lowpass")
+        cut = pv("cutoff", 20000)
+        if dsp.is_varying(cut) or dsp.scalar(cut) < sr / 2 * 0.9:
+            x = dsp.butter(x, sr, cut, "lowpass", deadline)
     elif k == "synth.pluck":
         x = dsp.pluck(f, n, sr, _num(p, "decay", 2), _num(p, "brightness", 0.5), rng)
     elif k == "synth.granular":
@@ -162,10 +235,10 @@ def _voice(
             freq,
             n,
             sr,
-            _num(p, "grain", 0.06),
-            _num(p, "density", 40),
-            _num(p, "jitter", 0.3),
-            _num(p, "spread", 0.5),
+            ps("grain", 0.06),
+            ps("density", 40),
+            ps("jitter", 0.3),
+            ps("spread", 0.5),
             src,
             rng,
             material,
@@ -215,17 +288,36 @@ def _render_track(
     mono = np.zeros(n)
     stereo_direct = np.zeros((n, 2))
     ctrl = {c.target: c for c in tr.controls}
+    continuous = CONTINUOUS_PARAMS.get(dev.kind, frozenset())
+    cont_ctrl = [k for k in ctrl if k in continuous]
     for ev in tr.events:
         s = int(ev.start * sr)
         if s >= n:
             continue
         freq = getattr(ev, "freq", None)
         params_dev = dev
-        # instrument-parameter curves are sampled at note onset (documented limitation)
-        overrides = {k: curve_at(c, s / sr) for k, c in ctrl.items() if k in dev.params}
+        # non-continuous instrument params are sampled at note onset
+        overrides = {
+            k: curve_at(c, s / sr)
+            for k, c in ctrl.items()
+            if k in dev.params and k not in continuous
+        }
         if overrides:
             params_dev = dev.model_copy(update={"params": {**dev.params, **overrides}})
-        v = _voice(params_dev, freq, ev.dur, ev.velocity, sr, rng, load_asset, max_len=n - s)
+        mods = {k: ctrl[k] for k in cont_ctrl}
+        v = _voice(
+            params_dev,
+            freq,
+            ev.dur,
+            ev.velocity,
+            sr,
+            rng,
+            load_asset,
+            max_len=n - s,
+            mods=mods,
+            start=s,
+            deadline=deadline,
+        )
         if deadline is not None and time.monotonic() > deadline:
             raise RenderError("render exceeded wall-clock limit")
         e = min(s + len(v), n)
@@ -245,53 +337,115 @@ def _render_track(
     return out
 
 
-def _apply_fx(x: np.ndarray, fx: DeviceDef, sr: int) -> np.ndarray:
+def _apply_fx(
+    x: np.ndarray,
+    fx: DeviceDef,
+    sr: int,
+    curves: dict[str, ControlCurve] | None = None,
+    deadline: float | None = None,
+) -> np.ndarray:
+    """Apply one bus effect. `curves` (param -> curve) are evaluated from t = 0."""
     p = fx.params
     k = fx.kind
+    n = x.shape[0]
+    cs = curves or {}
+    unknown = set(cs) - CONTINUOUS_PARAMS.get(k, frozenset())
+    if unknown:
+        raise RenderError(f"effect '{k}' cannot be controlled continuously: {sorted(unknown)}")
+    block_rate = BLOCK_RATE_PARAMS.get(k, frozenset())
+
+    def pv(key: str) -> dsp.PB:
+        c = cs.get(key)
+        if c is None:
+            return _num(p, key, 0.0)
+        return param_signal(c, n, sr, 0, key in block_rate)
+
+    def ps(key: str) -> dsp.P:
+        v = pv(key)
+        assert not isinstance(v, dsp.BlockCurve)
+        return v
+
+    dsp.check_deadline(deadline)
     if k == "fx.reverb":
-        return dsp.reverb(x, sr, _num(p, "size", 0.0), _num(p, "damp", 0.0), _num(p, "mix", 0.0))
+        return dsp.reverb(x, sr, ps("size"), pv("damp"), ps("mix"), deadline)
     if k == "fx.delay":
-        return dsp.delay(x, sr, _num(p, "time", 0.0), _num(p, "feedback", 0.0), _num(p, "mix", 0.0))
+        return dsp.delay(x, sr, _num(p, "time", 0.0), ps("feedback"), ps("mix"), deadline)
     if k == "fx.gain":
-        return x * 10 ** (_num(p, "level", 0.0) / 20)
+        return dsp.gain(x, ps("level"))
     if k == "fx.lowpass":
-        return dsp.butter(x, sr, _num(p, "cutoff", 0.0), "lowpass")
+        return dsp.butter(x, sr, pv("cutoff"), "lowpass", deadline)
     if k == "fx.highpass":
-        return dsp.butter(x, sr, _num(p, "cutoff", 0.0), "highpass")
+        return dsp.butter(x, sr, pv("cutoff"), "highpass", deadline)
     if k == "fx.saturate":
-        return dsp.saturate(x, _num(p, "drive", 0.0), _num(p, "mix", 0.0))
+        return dsp.saturate(x, ps("drive"), ps("mix"))
     raise RenderError(f"standalone runtime has no implementation for effect '{k}'")
 
 
-def render(ir: MusicIR, sr: int = 48000, load_asset: AssetLoader | None = None) -> RenderResult:
+def _bus_chain(x: np.ndarray, bus: Bus, sr: int, deadline: float | None = None) -> np.ndarray:
+    """Bus effect chain (with its effect-parameter curves) followed by the bus gain."""
+    if len(bus.effects) > MAX_FX_PER_BUS or len(bus.controls) > MAX_CONTROLS_PER_BUS:
+        raise RenderError(
+            f"bus {bus.id}: at most {MAX_FX_PER_BUS} effects and {MAX_CONTROLS_PER_BUS} controls"
+        )
+    by_dev: dict[str, dict[str, ControlCurve]] = {}
+    for c in bus.controls:
+        by_dev.setdefault(c.device or "", {})[c.target] = c
+    for fx in bus.effects:
+        x = _apply_fx(x, fx, sr, by_dev.get(fx.id), deadline)
+    return x * 10 ** (bus.gain_db / 20)
+
+
+def render(
+    ir: MusicIR,
+    sr: int = 48000,
+    load_asset: AssetLoader | None = None,
+    stems: bool = True,
+) -> RenderResult:
+    """Render the IR. `stems=False` skips the per-track solo-through-bus renders (each costs a
+    full pass of its bus chain); `RenderResult.stems` is then empty. Every stage, including
+    bus chains, is bounded by MAX_RENDER_SECONDS_WALL."""
     if sr not in (22050, 44100, 48000, 96000):
         raise RenderError("sample rate must be one of 22050, 44100, 48000, 96000")
+    try:
+        return _render(ir, sr, load_asset, stems)
+    except dsp.DeadlineExceeded as e:
+        raise RenderError(str(e)) from None
+
+
+def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bool) -> RenderResult:
     t0 = time.monotonic()
+    deadline = t0 + MAX_RENDER_SECONDS_WALL
     n = int(np.ceil(ir.duration * sr))
     buses = {b.id: b for b in ir.buses}
     bus_in: dict[str | None, np.ndarray] = {}
-    stems: dict[str, np.ndarray] = {}
+    track_out: dict[str, np.ndarray] = {}
     for tr in ir.tracks:
-        x = _render_track(ir, tr, sr, n, load_asset, t0 + MAX_RENDER_SECONDS_WALL)
+        x = _render_track(ir, tr, sr, n, load_asset, deadline)
         bus_in[tr.bus] = bus_in.get(tr.bus, np.zeros_like(x)) + x
-        # Stems are "solo-through-bus" renders: the track alone through its bus chain and
-        # bus gain. For linear bus chains they sum exactly to the mix; for non-linear chains
-        # (e.g. fx.saturate) they cannot, by definition.
-        stem = x
-        if tr.bus is not None:
-            for fx in buses[tr.bus].effects:
-                stem = _apply_fx(stem, fx, sr)
-            stem = stem * 10 ** (buses[tr.bus].gain_db / 20)
-        stems[tr.id] = stem
-        if time.monotonic() - t0 > MAX_RENDER_SECONDS_WALL:
-            raise RenderError("render exceeded wall-clock limit")
+        if want_stems:
+            track_out[tr.id] = x
+        dsp.check_deadline(deadline)
     mix = np.zeros((n, ir.channels))
+    bus_out: dict[str | None, np.ndarray] = {}
     for bid, x in bus_in.items():
         if bid is not None:
-            for fx in buses[bid].effects:
-                x = _apply_fx(x, fx, sr)
-            x = x * 10 ** (buses[bid].gain_db / 20)
+            x = _bus_chain(x, buses[bid], sr, deadline)
+        bus_out[bid] = x
         mix += x
+    # Stems are "solo-through-bus" renders: the track alone through its bus chain and bus
+    # gain. For linear bus chains they sum exactly to the mix; for non-linear chains (e.g.
+    # fx.saturate) they cannot, by definition. A track alone on its bus reuses the bus output.
+    stems: dict[str, np.ndarray] = {}
+    per_bus = {b: sum(1 for t in ir.tracks if t.bus == b) for b in bus_in}
+    for tr in ir.tracks if want_stems else []:
+        x = track_out[tr.id]
+        if tr.bus is not None:
+            x = (
+                bus_out[tr.bus]
+                if per_bus[tr.bus] == 1
+                else _bus_chain(x, buses[tr.bus], sr, deadline)
+            )
+        stems[tr.id] = x
     if not np.all(np.isfinite(mix)):
         raise RenderError("render produced NaN/Inf")
     peak = float(np.max(np.abs(mix))) if mix.size else 0.0

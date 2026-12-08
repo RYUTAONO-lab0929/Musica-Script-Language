@@ -193,6 +193,8 @@ class BusDecl:
     name: str
     chain: tuple[Call, ...]
     span: Span = (0, 0)
+    # `<effect>.<param>: ...` statements in the optional `{ }` body (target keeps the dot)
+    controls: tuple[ControlStmt, ...] = ()
 
 
 @dataclass(frozen=True)

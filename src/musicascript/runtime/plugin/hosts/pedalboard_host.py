@@ -10,7 +10,14 @@ from typing import Any
 
 import numpy as np
 
-from ..base import Binding, MidiMessage, ParamInfo, PluginSpec, PluginUnavailableError
+from ..base import (
+    Binding,
+    MidiMessage,
+    ParamInfo,
+    PluginParamError,
+    PluginSpec,
+    PluginUnavailableError,
+)
 from ..params import unique_keys
 
 LOAD_TIMEOUT_S = 20.0
@@ -51,6 +58,8 @@ class PedalboardBackend:
 
 
 class PedalboardPlugin:
+    automation_step = CHUNK  # parameter changes land on 512-frame chunk boundaries
+
     def __init__(self, plugin: Any) -> None:
         self.plugin = plugin
         self._numeric: list[tuple[str, Any]] = []
@@ -65,9 +74,12 @@ class PedalboardPlugin:
         out = []
         for (ident, p), key, nm in zip(self._numeric, unique_keys(names), names, strict=True):
             rng = getattr(p, "range", None)
-            lo, hi = (rng[0], rng[1]) if rng else (getattr(p, "min_value", 0.0), 1.0)
+            if rng:
+                lo, hi = rng[0], rng[1]
+            else:
+                lo, hi = getattr(p, "min_value", None), getattr(p, "max_value", None)
             if lo is None or hi is None:
-                continue
+                continue  # no range reported: not exposed (never guessed)
             units = getattr(p, "units", None) or getattr(p, "label", None)
             out.append(
                 ParamInfo(
@@ -83,7 +95,10 @@ class PedalboardPlugin:
         return out
 
     def _set(self, ident: str, v: float) -> None:
-        setattr(self.plugin, ident, float(v))
+        try:
+            setattr(self.plugin, ident, float(v))
+        except (ValueError, TypeError, AttributeError) as e:
+            raise PluginParamError(f"the plugin rejected {v:g} for parameter {ident}") from e
 
     def _chunks(self, n: int, b: Binding) -> list[tuple[int, int]]:
         step = CHUNK if b.automation else n

@@ -35,7 +35,11 @@ def param_key(name: str) -> str:
 
 
 def unique_keys(names: list[str]) -> list[str]:
-    """Deterministic, collision-free keys (reserved keys are never produced)."""
+    """Deterministic, collision-free keys (reserved keys are never produced).
+
+    Suffixes (`_2`, `_3`, ...) depend on the order in which the plugin reports its
+    parameters: if a plugin update reorders duplicate names, suffixed keys can change.
+    """
     used: set[str] = set(RESERVED_KEYS) | MIXER_TARGETS
     out = []
     for nm in names:

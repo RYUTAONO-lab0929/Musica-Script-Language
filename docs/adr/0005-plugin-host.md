@@ -1,6 +1,6 @@
 # ADR-0005: Plugin host for the VST3/AU runtime (`runtime/plugin`)
 
-Date: 2026-12-09 · Status: accepted (AU path measured on the development Mac; VST3 path implemented but not yet exercised against a real VST3)
+Date: 2026-12-09 · Status: accepted (AU path measured on the development Mac under write confinement; VST3 path implemented but not yet exercised against a real VST3)
 
 ## Context
 
@@ -36,13 +36,39 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    extra is the user's choice; the MIT code of MusicaScript does not depend on it. Anyone
    distributing an environment that includes pedalboard must follow the GPL-3.0 for that
    combination. DawDreamer would be equivalent (also GPL-3.0) and is not added.
-4. **Process isolation.** Every plugin job (load → enumerate parameters → bind → render) runs
-   in a fresh worker process with the remaining wall-clock budget as its timeout. A plugin
-   that hangs (e.g. waiting for an authorization dialog) or crashes is killed and reported as
-   unavailable; it can never hang or crash the renderer.
-5. **MIDI is internal only.** The IR keeps Hz. The runtime maps each note to the nearest
-   12-EDO key plus a per-note-channel pitch bend (bend range assumed ±2 semitones, the GM
-   default — reported, not verified per plugin). MIDI never appears in the IR.
+4. **Process isolation and write confinement.** Every plugin job (load → enumerate →
+   bind → render) runs in a fresh worker process (`executor.SubprocessExecutor`). What is
+   guaranteed, exactly:
+   - **Timeout:** each job gets `min(60 s, remaining render budget − reserve)`. On timeout
+     the worker's whole process group (it is started in a new session) is SIGKILLed, the
+     plugin is reported unavailable once, cached as such for the rest of the render (stem
+     re-renders never relaunch it), and the fallback (if enabled) still has time to run.
+   - **Import hygiene:** the worker is started as `python -P -m …` with its working
+     directory set to a fresh private temp directory, so modules in the caller's current
+     or script directory (e.g. a stray `numpy.py`) are never imported. Nothing is added to
+     the worker's `sys.path` unless a caller passes explicit paths (tests only).
+   - **Environment:** only `LANG`/`LC_*` are passed through; `PATH=/usr/bin:/bin`; `HOME`,
+     `TMPDIR` and `XDG_{CONFIG,CACHE,DATA,STATE}_HOME` point into the job directory.
+     Secrets in the parent environment are not inherited.
+   - **macOS write confinement:** the worker runs under `/usr/bin/sandbox-exec` with a
+     profile that denies every file write except inside the job directory (and
+     `/dev/null`) and denies outbound IP networking. A plugin that tries to save settings
+     or presets elsewhere gets "operation not permitted" (it may then fail; that is
+     reported as unavailable). Reads are not restricted. `sandbox-exec` is deprecated by
+     Apple; if it is missing, plugin jobs fail rather than run unconfined.
+   - **Other platforms:** no write confinement (only the environment/HOME redirection
+     above); the report's `plugin_isolation` field says which mode was used.
+   - **Data path:** audio crosses the process boundary as float32 `.npy` files in the job
+     directory (plugin renders are capped at 600 s); results come back as JSON, never
+     pickle, because the worker runs vendor code. The job directory is removed afterwards.
+5. **MIDI is internal only.** The IR keeps Hz. Notes within ±1 cent of 12-EDO go to
+   MIDI channel 1 without bends (so single-channel and omni instruments play everything).
+   A microtonal note that overlaps nothing also uses channel 1 with a pitch bend that is
+   reset before the next note. Only overlapping microtonal notes get their own channels
+   (2–16, skipping the GM drum channel 10), which needs a multi-timbral or MPE-capable
+   instrument. RPN 0 sets the bend range (±2 semitones) on each bent channel before its
+   first bend; instruments that ignore RPN 0 keep their own range (reported as an
+   assumption). No MPE configuration (RPN 6) is sent. Velocity-0 notes are skipped.
 6. **Parameters are never invented.** Parameter keys/ranges/units come from the loaded
    plugin at run time, are stored only in the local registry (`~/.musicascript` /
    `MUSICASCRIPT_HOME`), and IR params/curves that the plugin did not report, or values
@@ -53,15 +79,17 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
 ## Consequences
 
 - AU instruments/effects work on macOS with MIT-only dependencies; VST3 needs the GPL extra.
-- The VST3 path is implemented but **not exercised against a real VST3 in this change**: the
-  open-source VST3 that loaded wrote its own settings file on load, so it was not used for
-  tests (we load plugins read-only and do not touch user files). Commercial VST3s (e.g.
+- The VST3 path is implemented but **not exercised against a real VST3 in this change**.
+  During the host evaluation (before write confinement existed) an open-source VST3 loaded
+  under pedalboard wrote its own settings file into the user's documents folder; that is
+  why confinement was added and why third-party plugins are not loaded by the tests. Commercial VST3s (e.g.
   instruments needing activation) are untested; they are expected to be killed by the
   timeout if they wait on a dialog.
 - AU support in pedalboard should be re-checked on future releases; if it is fixed, nothing
   changes for users of the AVAudioEngine backend.
-- Automation is sampled every 64 frames (≈1.3 ms at 48 kHz) for AU and every 512 frames
-  for the pedalboard backend. IR 0.1.0 has no control curves for bus effects, so plugin
+- Automation is sampled every 64 frames (≈1.3 ms at 48 kHz) for AU; the pedalboard
+  backend applies changes on 512-frame chunk boundaries. The report gives
+  `automation_step_frames` for each automated plugin. IR 0.1.0 has no control curves for bus effects, so plugin
   effect automation is reachable through the runtime API but not yet from the language.
 - Plugin instrument output is stereo; on non-stereo pieces it is downmixed and spatialised
   like standalone stereo voices. Plugin effects support 1- and 2-channel pieces only.

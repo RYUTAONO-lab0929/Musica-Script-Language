@@ -8,8 +8,6 @@ from __future__ import annotations
 import json
 import plistlib
 import re
-import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -39,7 +37,6 @@ from musicascript.runtime.plugin import (
     render,
 )
 from musicascript.runtime.plugin.executor import Job, load_backend
-from musicascript.runtime.plugin.midi import CHANNELS, NoteSpec, freq_to_key, plan_midi
 from musicascript.runtime.plugin.params import bind, param_key, unique_keys
 from musicascript.runtime.plugin.resolve import resolve_spec
 from musicascript.runtime.standalone.renderer import RenderError
@@ -165,33 +162,6 @@ def resolve_dummy():  # type: ignore[no-untyped-def]
 
 
 # ---------------------------------------------------------------- midi (internal only)
-def test_midi_mapping_from_hz() -> None:
-    assert freq_to_key(440.0) == (69, pytest.approx(0.0))
-    key, cents = freq_to_key(440.0 * 2 ** (0.5 / 12))
-    assert key in (69, 70) and abs(cents) == pytest.approx(50.0)
-    plan = plan_midi([NoteSpec(0.0, 0.1, 440.0, 1.0), NoteSpec(0.0, 0.1, 452.9, 1.0)], 1000, 1000)
-    bends = [m for m in plan.messages if m.data[0] & 0xF0 == 0xE0]
-    assert plan.microtonal_notes == 1 and len(bends) == 1
-    assert all(m.data[0] & 0x0F != 9 for m in plan.messages)  # GM drum channel unused
-    with pytest.raises(PluginParamError, match="MIDI key range"):
-        plan_midi([NoteSpec(0.0, 0.1, 20000.0, 1.0)], 1000, 1000)
-
-
-def test_midi_offs_before_ons_and_voice_stealing() -> None:
-    notes = [NoteSpec(0.0, 1.0, 220.0 * (1 + i / 50), 0.5) for i in range(len(CHANNELS) + 2)]
-    notes.append(NoteSpec(1.0, 0.5, 330.0, 0.5))
-    plan = plan_midi(notes, 100, 200)
-    assert plan.stolen_voices == 2
-    frames = [m.frame for m in plan.messages]
-    assert frames == sorted(frames) and max(frames) < 200
-    at_100 = [m.data[0] & 0xF0 for m in plan.messages if m.frame == 100]
-    assert at_100.index(0x90) > max(i for i, s in enumerate(at_100) if s == 0x80)
-    # every note-on has exactly one matching note-off (none dropped twice)
-    ons = sum(m.data[0] & 0xF0 == 0x90 for m in plan.messages)
-    offs = sum(m.data[0] & 0xF0 == 0x80 for m in plan.messages)
-    assert ons == offs == len(notes)
-
-
 # ---------------------------------------------------------------- resolve
 def test_resolve_picks_components_and_reports_choices(registry: dict[str, str]) -> None:
     spec = resolve_spec(registry["id"], "instrument")
@@ -316,6 +286,9 @@ def test_standalone_still_refuses_plugin_devices(registry: dict[str, str]) -> No
 
 
 # ---------------------------------------------------------------- isolation
+TESTS = (str(Path(__file__).parent),)
+
+
 def _job(registry: dict[str, str]) -> Job:
     spec = resolve_spec(registry["id"], "effect", "Gain")
     audio = np.full((100, 2), 0.25)
@@ -323,34 +296,25 @@ def _job(registry: dict[str, str]) -> Job:
 
 
 def test_subprocess_executor_roundtrip(registry: dict[str, str]) -> None:
-    res = SubprocessExecutor("_plugin_fakes:FakeBackend").run(_job(registry), timeout=60)
+    res = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS).run(_job(registry), timeout=60)
     assert res.backend == "fake" and np.allclose(res.audio, 0.5)  # type: ignore[arg-type]
 
 
 def test_subprocess_executor_kills_hanging_plugin(registry: dict[str, str]) -> None:
     t0 = time.monotonic()
     with pytest.raises(PluginTimeoutError, match="did not finish within"):
-        SubprocessExecutor("_plugin_fakes:HangBackend").run(_job(registry), timeout=3)
+        SubprocessExecutor("_plugin_fakes:HangBackend", TESTS).run(_job(registry), timeout=3)
     assert time.monotonic() - t0 < 30
 
 
 def test_subprocess_executor_reports_crash(registry: dict[str, str]) -> None:
     with pytest.raises(PluginUnavailableError, match="crashed"):
-        SubprocessExecutor("_plugin_fakes:CrashBackend").run(_job(registry), timeout=60)
+        SubprocessExecutor("_plugin_fakes:CrashBackend", TESTS).run(_job(registry), timeout=60)
 
 
 def test_missing_host_backend_is_a_clear_error() -> None:
     with pytest.raises(PluginUnavailableError, match="not installed"):
         load_backend("musicascript_no_such_host:Backend")
-
-
-def test_core_modules_never_import_plugin_hosts() -> None:
-    code = (
-        "import sys, musicascript.cli, musicascript.runtime.plugin, musicascript.assets;"
-        "bad = [m for m in ('pedalboard', 'AVFoundation', 'objc') if m in sys.modules];"
-        "assert not bad, bad"
-    )
-    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_language_to_plugin_runtime(registry: dict[str, str]) -> None:

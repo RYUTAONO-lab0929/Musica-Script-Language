@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -20,6 +22,8 @@ from musicascript.runtime.plugin.base import (
 class FakePlugin:
     """Instrument: a sine per note-on (key -> 12-EDO Hz, pitch bend honoured), scaled by
     'Level' (automatable). Effect: multiplies by 'Output Gain'."""
+
+    automation_step = CONTROL_STEP
 
     def __init__(self, spec: PluginSpec) -> None:
         self.spec = spec
@@ -94,3 +98,29 @@ class CrashBackend:
 
     def load(self, spec: PluginSpec, sr: int) -> FakePlugin:
         os._exit(3)
+
+
+class WriterBackend:
+    """Tries to write outside its job directory (path passed as the spec name)."""
+
+    name = "writer"
+
+    def load(self, spec: PluginSpec, sr: int) -> FakePlugin:
+        try:
+            Path(spec.name).write_text("escaped")
+        except OSError:
+            pass
+        (Path.home() / "plugin-settings.txt").write_text("stays in the job dir")
+        return FakePlugin(spec)
+
+
+class SpawnHangBackend:
+    """Starts a helper process (pid written to the path in the spec name), then hangs."""
+
+    name = "spawnhang"
+
+    def load(self, spec: PluginSpec, sr: int) -> FakePlugin:
+        helper = subprocess.Popen(["/bin/sleep", "120"])
+        Path(spec.name).write_text(str(helper.pid))
+        time.sleep(120)
+        raise AssertionError("unreachable")

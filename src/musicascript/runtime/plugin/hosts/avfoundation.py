@@ -16,6 +16,7 @@ from ..base import (
     Binding,
     MidiMessage,
     ParamInfo,
+    PluginParamError,
     PluginSpec,
     PluginUnavailableError,
 )
@@ -33,6 +34,16 @@ _UNITS = {
     17: "fader", 18: "pan", 19: "meters", 20: "abs_cents", 21: "octaves", 22: "bpm",
     23: "beats", 24: "ms", 25: "ratio", 26: "custom",
 }  # fmt: skip
+
+
+def _nserror(err: Any) -> str:
+    """Domain and code only: NSError descriptions can contain local paths."""
+    if err is None:
+        return "unknown error"
+    try:
+        return f"{err.domain()} {int(err.code())}"
+    except Exception:
+        return "unknown error"
 
 
 def _import() -> Any:
@@ -71,12 +82,14 @@ class AVFoundationBackend:
             NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
         if box.get("au") is None:
             raise PluginUnavailableError(
-                f"{spec.asset_id}: AU could not be instantiated (error {box.get('err')})"
+                f"{spec.asset_id}: AU could not be instantiated ({_nserror(box.get('err'))})"
             )
         return AVFoundationPlugin(AV, box["au"], sr)
 
 
 class AVFoundationPlugin:
+    automation_step = CONTROL_STEP
+
     def __init__(self, AV: Any, node: Any, sr: int) -> None:
         self.AV = AV
         self.node = node
@@ -120,11 +133,14 @@ class AVFoundationPlugin:
             AV.AVAudioEngineManualRenderingModeOffline, fmt, MAX_FRAMES, None
         )
         if not ok:
-            raise PluginUnavailableError(f"offline rendering unavailable ({err})")
+            raise PluginUnavailableError(f"offline rendering unavailable ({_nserror(err)})")
         return eng, fmt, player
 
     def _set(self, ident: str, value: float) -> None:
-        self._by_id[ident].setValue_(float(value))
+        try:
+            self._by_id[ident].setValue_(float(value))
+        except Exception as e:
+            raise PluginParamError(f"the plugin rejected a value for parameter {ident}") from e
 
     def _apply_static(self, b: Binding) -> None:
         for ident, v in b.values.items():
@@ -136,7 +152,7 @@ class AVFoundationPlugin:
         AV = self.AV
         ok, err = eng.startAndReturnError_(None)
         if not ok:
-            raise PluginUnavailableError(f"engine failed to start ({err})")
+            raise PluginUnavailableError(f"engine failed to start ({_nserror(err)})")
         if player is not None:  # a player node can only start once the engine runs
             player.play()
         buf = AV.AVAudioPCMBuffer.alloc().initWithPCMFormat_frameCapacity_(
@@ -174,7 +190,7 @@ class AVFoundationPlugin:
                 pos += got
         finally:
             eng.stop()
-        return out.astype(np.float64)
+        return out
 
     def render_instrument(
         self, midi: list[MidiMessage], binding: Binding, sr: int, n: int

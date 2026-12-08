@@ -38,7 +38,11 @@ from .resolve import PLUGIN_KIND_PREFIX, record_parameters, registry_id, resolve
 
 ENGINE_ID = "musicascript-plugin/0.1.0"
 SAMPLE_RATES = (22050, 44100, 48000, 96000)
-MAX_PLUGIN_AUDIO_SECONDS = 1200.0  # same order as the compiler's default piece limit
+# Plugin audio crosses process boundaries as float32 files: 600 s at 96 kHz stereo = 440 MB.
+MAX_PLUGIN_AUDIO_SECONDS = 600.0
+# One plugin job (load + render) may take at most this long; a hung plugin is killed then,
+# leaving time for the fallback and the rest of the render.
+PLUGIN_JOB_TIMEOUT_S = 60.0
 FALLBACK_INSTRUMENT = "synth.sine"
 Fallback = Literal["error", "standalone"]
 
@@ -60,6 +64,7 @@ class _Ctx:
         self.t0 = time.monotonic()
         self.plugins: list[dict[str, object]] = []
         self.fallbacks: list[dict[str, str]] = []
+        self.dead: dict[str, PluginUnavailableError] = {}  # device id -> why
 
     def remaining(self) -> float:
         left = MAX_RENDER_SECONDS_WALL - (time.monotonic() - self.t0)
@@ -67,14 +72,25 @@ class _Ctx:
             raise RenderError("render exceeded wall-clock limit")
         return left
 
+    def job_timeout(self) -> float:
+        """Per-job limit; keeps a reserve of the wall-clock budget for fallback and mixing."""
+        left = self.remaining()
+        return max(0.1, min(PLUGIN_JOB_TIMEOUT_S, left - min(5.0, 0.25 * left)))
+
     def run(self, dev: DeviceDef, role: Role, **kw: object) -> JobResult:
+        if dev.id in self.dead:  # e.g. a stem re-render: never relaunch a failed plugin
+            raise self.dead[dev.id]
         comp = dev.params.get("component")
         if comp is not None and not isinstance(comp, str):
             raise PluginParamError(f"{dev.id}: component must be a string")
-        spec = resolve_spec(registry_id(dev.kind), role, comp)
-        job = Job(spec=spec, role=role, device=dev.id, params=dict(dev.params), sr=self.sr,
-                  n=self.n, **kw)  # type: ignore[arg-type]  # fmt: skip
-        res = self.executor.run(job, self.remaining())
+        try:
+            spec = resolve_spec(registry_id(dev.kind), role, comp)
+            job = Job(spec=spec, role=role, device=dev.id, params=dict(dev.params), sr=self.sr,
+                      n=self.n, **kw)  # type: ignore[arg-type]  # fmt: skip
+            res = self.executor.run(job, self.job_timeout())
+        except PluginUnavailableError as e:
+            self.dead[dev.id] = e
+            raise
         record_parameters(spec, res.parameters)
         entry: dict[str, object] = {
             "device": dev.id,
@@ -87,10 +103,11 @@ class _Ctx:
             "automated": res.automated,
             "seconds": round(res.seconds, 3),
         }
+        if res.automated:
+            entry["automation_step_frames"] = res.automation_step
         if role == "instrument":
-            entry["microtonal_notes"] = res.microtonal_notes
-            entry["stolen_voices"] = res.stolen_voices
-            if res.microtonal_notes:
+            entry.update(res.midi)
+            if res.midi.get("microtonal_notes"):
                 entry["pitch_bend_range_semitones_assumed"] = BEND_RANGE_SEMITONES
         self.plugins.append(entry)
         return res
@@ -98,6 +115,8 @@ class _Ctx:
     def unavailable(self, dev: DeviceDef, role: str, e: PluginUnavailableError) -> None:
         if self.fallback != "standalone":
             raise RenderError(f"plugin {role} '{dev.id}' unavailable: {e}") from e
+        if any(f["device"] == dev.id for f in self.fallbacks):
+            return
         sub = FALLBACK_INSTRUMENT if role == "instrument" else "bypass"
         self.fallbacks.append({"device": dev.id, "role": role, "reason": str(e), "substitute": sub})
 
@@ -119,14 +138,20 @@ def _notes(tr: Track) -> list[NoteSpec]:
 
 
 def _to_bus_channels(stereo: np.ndarray, tr: Track, ir: MusicIR, sr: int) -> np.ndarray:
-    """Apply the track's mixer controls to plugin stereo output, like the standalone runtime
-    treats stereo voices: gain always; pan/azimuth only when the bus is not stereo."""
+    """Apply the track's mixer controls to plugin stereo output.
+
+    Stereo pieces: gain, and `pan` as a balance control (left gain min(1, 1 - pan), right
+    gain min(1, 1 + pan); centre is unity). `azimuth` only applies to pieces with more than
+    two channels, as in the standalone runtime. Other channel counts: downmix + spatialise.
+    """
     n = len(stereo)
+    stereo = np.asarray(stereo, dtype=np.float64)
     ctrl = {c.target: c for c in tr.controls}
     gain = 10 ** (curve_values(ctrl["gain"], n, sr) / 20) if "gain" in ctrl else np.ones(n)
+    pan = np.clip(curve_values(ctrl["pan"], n, sr), -1, 1) if "pan" in ctrl else np.zeros(n)
     if ir.channels == 2:
-        return stereo * gain[:, None]
-    pan = curve_values(ctrl["pan"], n, sr) if "pan" in ctrl else np.zeros(n)
+        bal = np.stack([np.minimum(1.0, 1.0 - pan), np.minimum(1.0, 1.0 + pan)], axis=1)
+        return stereo * gain[:, None] * bal
     az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
     return _spatialize(stereo.mean(axis=1) * gain, ir.channels, pan, az)
 
@@ -159,7 +184,8 @@ def _plugin_fx(ctx: _Ctx, x: np.ndarray, fx: DeviceDef) -> np.ndarray:
         ctx.unavailable(fx, "effect", e)
         return x
     assert res.audio is not None
-    return res.audio.mean(axis=1, keepdims=True) if ch == 1 else res.audio
+    y = np.asarray(res.audio, dtype=np.float64)
+    return y.mean(axis=1, keepdims=True) if ch == 1 else y
 
 
 def _bus_chain(ctx: _Ctx, x: np.ndarray, bus: Bus) -> np.ndarray:
@@ -241,6 +267,7 @@ def render(
         "render_seconds": round(time.monotonic() - ctx.t0, 3),
         "plugins": ctx.plugins,
         "fallbacks": ctx.fallbacks,
+        "plugin_isolation": str(getattr(ctx.executor, "isolation", "unknown")),
         "midi_used": any(p["role"] == "instrument" for p in ctx.plugins),
         "midi_role": "internal transport to plugin instruments only",
     }

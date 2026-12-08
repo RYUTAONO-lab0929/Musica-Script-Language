@@ -180,6 +180,7 @@ def test_render_real_instrument_and_effect(chosen: dict[str, Any]) -> None:
     assert _rms(x) > 1e-4
     assert peak_dbfs <= -1.0 + 1e-6
     assert res.report["fallbacks"] == [] and res.report["midi_used"] is True
+    assert str(res.report["plugin_isolation"]).startswith("worker process; sandbox-exec")
     # parameters come from the plugin and were stored in the local (temp) registry
     with assets.connect() as con:
         stored = assets.get_asset(con, chosen["fx"][0])["parameters"]  # type: ignore[index]

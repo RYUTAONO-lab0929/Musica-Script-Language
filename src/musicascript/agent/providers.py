@@ -199,6 +199,10 @@ def get_provider(name: str = "auto") -> Provider:
         if OpenAIProvider.available():
             return OpenAIProvider()
         return RuleBasedProvider()
+    if name == "scripted-fake":
+        from .fake import ScriptedRoleProvider  # deterministic, non-AI; for dry runs/tests
+
+        return ScriptedRoleProvider()
     table: dict[str, type] = {
         "claude-code": ClaudeCodeProvider,
         "anthropic": AnthropicProvider,
@@ -206,5 +210,7 @@ def get_provider(name: str = "auto") -> Provider:
         "rule-based": RuleBasedProvider,
     }
     if name not in table:
-        raise ProviderError(f"unknown provider {name!r}; choose from {', '.join(table)}")
+        raise ProviderError(
+            f"unknown provider {name!r}; choose from {', '.join(table)}, scripted-fake"
+        )
     return table[name]()

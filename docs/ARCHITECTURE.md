@@ -39,7 +39,7 @@
 | `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |
 | `assets/` | ローカル資産レジストリ（`~/.musicascript/registry.sqlite`）。`analysis.py` がサンプル記述子を測定し同レジストリの `sample_analysis` に保存、`search.py` が明示的な語彙表で自然言語検索（docs/SAMPLE_ANALYSIS.md, ADR-0006） |
 | `analysis/` | 音響特徴量と評価レポート |
-| `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ |
+| `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ。多役割エージェント（`team.py`, `roles.py`）は docs/AGENT_ROLES.md |
 | `export/` | IR だけを入力に MIDI / MusicXML / MEI / PDF（インストール済みの彫版ソフトがあれば）/ 出典レポート。下記「Export」参照。WAV・ステムは runtime 側 |
 | `cli.py` | `musica` コマンド |
 | `api/` | ローカル専用 HTTP API（FastAPI、UI 用）。下記「Backend API」参照 |

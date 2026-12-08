@@ -22,7 +22,9 @@ ParamValue = float | str | list[float]
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # allow_inf_nan=False: JSON `Infinity` / `NaN` in any float field is a validation
+    # error, never a value a runtime has to survive (e.g. int(round(inf * sr))).
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class SourceRef(_Strict):

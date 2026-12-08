@@ -141,22 +141,29 @@ Standalone processing (`runtime/standalone/material.py`), in this order, all det
    `onset_count` descriptor (docs/SAMPLE_ANALYSIS.md) run on the region (preceded by silence, so the region start
    is onset 0 when it starts in sound; an onset less than ~50 ms after it merges with it), refined to the sample
    where the energy of 32-sample sub-frames first rises ≥ 9 dB. Slice i runs from onset i to onset i+1. Asking for
-   more onsets than detected is a render error naming the count.
+   more onsets than detected, or a slice that is empty at the render rate (e.g. 4096 equal slices of 1 ms, or
+   two cuts closer than one sample), is a render error. Limitation: frames within 50 dB of the loudest one count
+   as sounding, so if the noise floor of the material is less than ~50 dB below its peak, noise fluctuations
+   of ≥ 9 dB can be detected as (false) onsets.
 2. Anti-alias: before reading faster than real time (ratio > 1), a zero-phase 8th-order Butterworth low-pass at
    0.9 × the new Nyquist frequency (tested: a 15 kHz partial read at 2× is ≥ 60 dB below the kept partial).
 3. Reverse, then loop: the first X = `loop_xfade` samples play once, then the body `x[X:]` repeats, its last X
    samples crossfaded with `x[:X]`, so the seam is continuous whenever the material is. X is clamped to half the
-   material. The loop is read lazily (a 120 s loop of a 0.25 s region holds only the region and the body).
+   material (the compiler warns with MS296 when it can tell). The loop is read lazily (a 120 s loop of a 0.25 s region holds only the region and the body).
 4. Varispeed by `rate · 2^(pitch/1200)`: 4-point Catmull-Rom interpolation.
 5. Time-stretch by `stretch · 2^(pitch/1200)` with a phase vocoder, so pitch-shift = resampling + stretch and
-   stretch and pitch are independent. Short-time Fourier analysis/resynthesis after Flanagan & Golden, "Phase
-   Vocoder", Bell System Technical Journal 45(9), 1966; Hann window of 2048 samples (4096 at 96 kHz), synthesis hop
+   stretch and pitch are independent. The phase vocoder goes back to Flanagan & Golden, "Phase Vocoder", Bell
+   System Technical Journal 45(9), 1966; the FFT short-time analysis/resynthesis with separate analysis and
+   synthesis hops used for time-scale modification here follows Portnoff, "Implementation of the digital phase
+   vocoder using the fast Fourier transform", IEEE Trans. ASSP 24(3), 1976, and Dolson, "The phase vocoder: a
+   tutorial", Computer Music Journal 10(4), 1986. Hann window of 2048 samples (4096 at 96 kHz), synthesis hop
    N/4 (smaller when compressing, so the analysis hop stays ≤ N/4), frames centred so output time t reads input
    time t/α to within half a sample; overlap-add normalised by the summed squared window. Phases: identity phase
    locking (Laroche & Dolson, "Improved phase vocoder time-scale modification of audio", IEEE Trans. Speech and
    Audio Processing 7(3), 1999): peaks are bins larger than two neighbours on each side; a peak's phase advances
    by its instantaneous frequency × hop, other bins keep their phase offset to the peak of their region (regions
-   end at the midpoint between peaks, a simplification of the paper's lowest-bin boundary). Skipped when the
+   end at the midpoint between adjacent peaks, one of the two boundary choices the paper describes, the other
+   being the lowest-amplitude bin between them). Skipped when the
    factor is exactly 1 (plain playback is sample-exact). The stretch runs frame by frame; per-frame cost does not
    depend on the event length (a 60 s stretched, pitch-shifted loop renders in about 1 s on an Apple-silicon Mac).
 6. Fades and gain.
@@ -167,7 +174,7 @@ Measured on generated signals (`tests/test_audio_material.py`, 48 kHz):
 |---|---|
 | Pitch-shift f0 error (440 Hz sine; +350, −500, +701.955, +1200, −1731, +3.86 c) | ≤ 1.4·10⁻⁷ c |
 | Stretch timing: energy centroids of Gaussian bursts, stretch 0.5–3 with pitch 0 / +350 c | ≤ 0.003 ms |
-| Energy per second of material after stretch | within 1.2 % |
+| Energy per second of material after stretch | within a few % depending on material (≤ 1.2 % on the four-burst test signal; 4.3 % was measured independently for a single Gaussian burst at stretch 0.5) |
 | Amplitude ripple of a stretched two-partial tone (stretch 1.37) | 0.71 dB |
 | Onset positions (abrupt bursts; 22.05 / 48 / 96 kHz) | −1.3..−1.0 / −0.5 / −0.5 ms (never late) |
 | Loop seam (sine, region not a whole number of periods), max sample step vs source | linear 1.00×, equal-power 1.12× (no crossfade: 17.8×) |
@@ -175,13 +182,21 @@ Measured on generated signals (`tests/test_audio_material.py`, 48 kHz):
 Known artefacts and limits: the phase vocoder smears transients over about one window (43 ms at 48 kHz; stretched
 attacks start up to a few tens of ms early) and noisy or dense material can sound "phasy"; there is no transient
 preservation. Equal-power crossfades raise correlated material by up to 3 dB inside the crossfade (use `linear` for
-loops of tonal material). Rendering loads each asset whole (mono, at most 600 s, `assets.loader`); per track,
-loaded assets are cached up to 256 MiB.
+loops of tonal material). Fades longer than half the sounding length are shortened to half of it (compiler
+warning MS296 when `dur` is shorter than twice a fade).
+
+Memory: rendering loads each asset whole (mono float64, at most 600 s, `assets.loader`); per track, loaded
+assets are kept in a cache of at most 256 MiB, and an asset larger than that (e.g. > ~350 s at 96 kHz) bypasses
+the cache and is loaded again for every event that uses it. The phase vocoder keeps two float64 buffers of the
+event's output length (output and summed window): for a 600 s event at 96 kHz that is about 460 MB each
+(~0.9 GB peak, plus the returned event and the track buffers), so very long stretched events at high sample
+rates are memory-heavy; unstretched playback, reverse and loops do not allocate these buffers.
 
 ## Versioning and compatibility
 
 - Additive, optional fields → minor bump; removals/renames/semantic changes → major bump with a migration function in `ir/migrate.py` and fixtures in `tests/fixtures/ir/`.
-- Validation rejects unknown fields and dangling references (unknown instrument/bus).
+- Validation rejects unknown fields and dangling references (unknown instrument/bus), and (0.4.0 build)
+  non-finite numbers (`Infinity`, `NaN`) in every float field.
 - Loading: `musicascript.ir.load_ir(text)` parses JSON, runs `migrate()` and validates with `MusicIR`. Use it for any
   stored or externally supplied IR; `MusicIR.from_json` validates only the current version.
 - Migration: [`ir/migrate.py`](../src/musicascript/ir/migrate.py) holds `MIGRATIONS`, a registry

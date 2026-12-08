@@ -182,7 +182,7 @@ part beat on kit {
 | `reverse:`, `loop:` | `true` / `false` | play backwards / repeat until `dur` |
 | `xfade:` | s, ms | loop crossfade (default 10 ms) |
 | `stretch:` | number 1/16..16 | duration factor, pitch kept |
-| `pitch:` | `c`, `st` or a ratio | pitch shift, duration kept: `350c`, `-2st`, `1.5` (= 701.955 c); ±4800 c |
+| `pitch:` | `c`, `st` or a ratio | pitch shift, duration kept: `350c`, `-2st`, `1.5` (= 701.955 c); ±4800 c. A bare number is always a frequency ratio: `pitch: 2` is an octave, not 2 semitones (warning MS297 for bare whole numbers ≥ 2) |
 | `rate:` | number 1/16..16 | varispeed (pitch and speed together) |
 | `gain:` | dB | −120..24 |
 | `fade_in:`, `fade_out:` | s, ms | edge fades (default 2 ms) |
@@ -233,6 +233,8 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | MS292 | `audio()` slicing arguments inconsistent (`onset` / `slice` + `of` / `cuts`) |
 | MS293 | `audio()` duration unknown at compile time (add `dur:`) |
 | MS294 | `audio()` on a part with a `plugin.*` instrument |
+| MS296 | (warning) `audio()` fade longer than half of `dur`, or loop `xfade` longer than half the looped material: shortened at render time |
+| MS297 | (warning) `audio()` `pitch:` given as a bare whole number ≥ 2: read as a frequency ratio |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
 | MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |

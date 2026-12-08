@@ -791,6 +791,13 @@ def _audio_pitch(args: _AudioArgs) -> float:
         cents = pv.value * (100.0 if pv.unit == "st" else 1.0)
     elif isinstance(pv, A.Number) and pv.value > 0:
         cents = 1200.0 * math.log2(pv.value)
+        if pv.value >= 2 and pv.value == int(pv.value):
+            args.ctx.warn(
+                "MS297",
+                f"pitch: {pv.value:g} is a frequency ratio ({cents:+.1f}c), not semitones",
+                args.kw["pitch"].span,
+                f"write {pv.value:g}st or {pv.value * 100:g}c for a shift in semitones",
+            )
     else:
         args.bad("pitch", "cents (c), semitones (st) or a positive frequency ratio")
         return 0.0
@@ -849,6 +856,46 @@ def _audio_slice(args: _AudioArgs, length: float | None, ctx: _Ctx) -> IR.AudioS
     else:
         return IR.AudioSlice(by="times", index=i, times=cuts)
     return None
+
+
+def _audio_clamp_warnings(
+    args: _AudioArgs,
+    dur: float,
+    length: float | None,
+    sl: IR.AudioSlice | None,
+    loop: bool,
+    ctx: _Ctx,
+) -> None:
+    """MS296 (warning): fades or the loop crossfade that the runtime will shorten. Each fade
+    is clamped to half the sounding length (at most `dur`), the loop crossfade to half the
+    looped material (known here only for a region `length` without onset slicing)."""
+    span = args.call.span
+    fi, fo = args.src_time("fade_in", 0.002), args.src_time("fade_out", 0.002)
+    if fi > dur / 2 or fo > dur / 2:
+        ctx.warn(
+            "MS296",
+            f"fade_in ({fi:g}s) / fade_out ({fo:g}s) longer than half of dur ({dur:g}s): "
+            "each is shortened to half the sounding length",
+            span,
+        )
+    if not loop or "xfade" not in args or length is None:
+        return
+    material = length
+    if sl is not None and sl.by == "count" and sl.count:
+        material = length / sl.count
+    elif sl is not None and sl.by == "times":
+        bounds = [0.0, *sl.times, length]
+        material = bounds[sl.index + 1] - bounds[sl.index]
+    elif sl is not None:
+        return  # onset slices: length known only when rendering
+    xf = args.src_time("xfade", 0.01, 10.0)
+    if xf > material / 2:
+        ctx.warn(
+            "MS296",
+            f"xfade ({xf:g}s) longer than half the looped material ({material:g}s): "
+            "it is shortened to half of it",
+            span,
+        )
 
 
 def _audio_event(
@@ -914,6 +961,7 @@ def _audio_event(
         )
     if dur is None or asset is None or any(d.severity == "error" for d in ctx.diags[n_err:]):
         return None
+    _audio_clamp_warnings(args, dur, length, sl, loop, ctx)
     try:
         return IR.AudioEvent(
             start=start,

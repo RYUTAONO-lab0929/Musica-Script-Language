@@ -123,7 +123,8 @@ def test_stretch_duration_accuracy(stretch: float, pitch: float) -> None:
         got.append(float(np.sum(tt[m] * e[m]) / np.sum(e[m])))
     err_ms = np.abs(np.array(got) - exp) * 1000
     assert err_ms.max() < 0.1, err_ms
-    # energy is kept (energy per second of material, within 2 %; measured <= 1.2 %)
+    # energy is roughly kept: within 2 % on this four-burst signal (measured <= 1.2 %); it
+    # depends on the material (4.3 % was measured for a single Gaussian burst at 0.5x)
     assert np.sum(y**2) / stretch == pytest.approx(np.sum(x**2), rel=0.02)
 
 
@@ -615,3 +616,53 @@ def test_real_library_sample_through_user_registry() -> None:
     res = render(ir, sr=48000, load_asset=assets.load_asset)
     assert np.all(np.isfinite(res.mix))
     assert 1e-4 < float(np.max(np.abs(res.mix))) <= CEIL + 1e-9
+
+
+# ---------------------------------------------------------------- review regressions
+@pytest.mark.parametrize("field", ["dur", "fade_in", "length", "offset"])
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_ir_rejects_non_finite_audio_fields(field: str, value: float) -> None:
+    """JSON Infinity / NaN must be a validation error, not an OverflowError in the renderer."""
+    root = Path(__file__).resolve().parent / "fixtures" / "ir"
+    data = json.loads((root / "audio_material.json").read_text("utf-8"))
+    data["tracks"][0]["events"][0][field] = value
+    with pytest.raises(ValidationError):
+        load_ir(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    "sl",
+    [
+        AudioSlice(by="count", index=40, count=4096),
+        AudioSlice(by="times", index=1, times=[0.5, 0.50000001]),
+    ],
+)
+def test_empty_slice_is_an_error(sl: AudioSlice) -> None:
+    x = sine(100.0, 1.0)
+    length = 0.001 if sl.by == "count" else None
+    with pytest.raises(M.MaterialError, match="slice is empty"):
+        _play(x, length=length, slice=sl)
+
+
+@pytest.mark.parametrize(
+    ("body", "warned"),
+    [
+        ("at 0s: audio(dur: 100ms, fade_in: 80ms, fade_out: 10ms)", True),
+        ("at 0s: audio(dur: 100ms, fade_in: 50ms, fade_out: 50ms)", False),
+        ("at 0s: audio(length: 0.2s, loop: true, xfade: 150ms, dur: 1s)", True),
+        ("at 0s: audio(length: 1s, slice: 0, of: 4, loop: true, xfade: 200ms, dur: 1s)", True),
+        ("at 0s: audio(length: 1s, loop: true, xfade: 200ms, dur: 1s)", False),
+    ],
+)
+def test_clamped_fades_warn(body: str, warned: bool) -> None:
+    _, diags = compile_source(_src(body))
+    assert ("MS296" in {d.code for d in diags}) == warned
+    assert all(d.severity == "warning" for d in diags)
+
+
+def test_bare_integer_pitch_warns_as_ratio() -> None:
+    ir, diags = compile_source(_src("at 0s: audio(dur: 1s, pitch: 2)"))
+    assert [d.code for d in diags] == ["MS297"]
+    assert ir.tracks[0].events[0].pitch == pytest.approx(1200.0)  # still the ratio 2/1
+    _, diags = compile_source(_src("at 0s: audio(dur: 1s, pitch: 1.5)"))
+    assert diags == []

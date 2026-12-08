@@ -16,19 +16,23 @@ Processing chain of one event (all steps deterministic, no random numbers):
             so pitch-shift = resample + stretch and the two transforms are independent;
 7. envelope `fade_in` / `fade_out` (equal-power or linear), `velocity * 10**(gain_db/20)`.
 
-Phase vocoder: the short-time Fourier analysis/resynthesis of Flanagan & Golden, "Phase
-Vocoder", Bell System Technical Journal 45(9), 1966, used for time-scale modification with
-analysis hop Ha = Hs / alpha and synthesis hop Hs; phases are propagated from the
+Phase vocoder (Flanagan & Golden, "Phase Vocoder", Bell System Technical Journal 45(9),
+1966), in the FFT analysis/resynthesis form used for time-scale modification (Portnoff,
+IEEE Trans. ASSP 24(3), 1976; Dolson, "The phase vocoder: a tutorial", Computer Music
+Journal 10(4), 1986) with analysis hop Ha = Hs / alpha and synthesis hop Hs; phases are
+propagated from the
 instantaneous frequency of each peak bin and the other bins are locked to their peak
 ("identity phase locking", Laroche & Dolson, "Improved phase vocoder time-scale modification
 of audio", IEEE Trans. Speech and Audio Processing 7(3), 1999). Regions of influence end at
-the midpoint between adjacent peaks (a simplification of the paper's lowest-bin boundary).
+the midpoint between adjacent peaks (one of the paper's two options; the other is the
+lowest-amplitude bin between them).
 Known artefacts: transients are smeared over about one analysis window (43 ms at 48 kHz),
 and noisy or dense material can sound "phasy"; there is no transient detection.
 
 Memory: the stretch runs frame by frame and reads its input through lazy readers, so a long
 looped or stretched event never materialises more than the source region, the loop body and
-the event output.
+the event output. The phase vocoder additionally holds two float64 buffers of the output
+length (about 460 MB each for 600 s at 96 kHz).
 """
 
 from __future__ import annotations
@@ -302,11 +306,16 @@ def render_audio_event(
     b = len(x) if ev.length is None else min(len(x), a + max(1, int(round(ev.length * sr))))
     region = x[a:b]
     s0, s1 = _slice_bounds(ev, region, a, b, sr, cache)
+    if s1 <= s0:
+        raise MaterialError(
+            f"{where}: the selected slice is empty ({s1 - s0} samples at {sr} Hz; region "
+            f"{len(region) / sr:.6f}s)"
+        )
     seg = region[s0:s1]
     n_req = max(1, int(round(ev.dur * sr)))
     if max_len is not None:
         n_req = min(n_req, max_len)
-    if len(seg) == 0 or n_req <= 0:
+    if n_req <= 0:
         return np.zeros(0)
 
     p_ratio = 2.0 ** (ev.pitch / 1200.0)

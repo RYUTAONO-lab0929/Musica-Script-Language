@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T05:26:00+09:00",
+  "updated_at": "2026-12-09T05:54:00+09:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,19 +10,19 @@
   },
   "locks": [
     {
-      "issue": "#18",
-      "worker": "research agent",
-      "branch": "feat/18-modern-profiles",
-      "started_at": "2026-12-09T05:08:00+09:00",
-      "heartbeat": "2026-12-09T05:26:00+09:00",
+      "issue": "#27 MS-061",
+      "worker": "audio analysis agent",
+      "branch": "feat/27-eval-v2",
+      "started_at": "2026-12-09T05:54:00+09:00",
+      "heartbeat": "2026-12-09T05:54:00+09:00",
       "state": "in progress"
     },
     {
-      "issue": "#15 MS-033",
-      "worker": "algorithmic composition agent",
-      "branch": "feat/15-canon-fugue",
-      "started_at": "2026-12-09T05:26:00+09:00",
-      "heartbeat": "2026-12-09T05:26:00+09:00",
+      "issue": "#85",
+      "worker": "theory agent",
+      "branch": "fix/85-fugue-range",
+      "started_at": "2026-12-09T05:54:00+09:00",
+      "heartbeat": "2026-12-09T05:54:00+09:00",
       "state": "in progress"
     }
   ],
@@ -46,7 +46,9 @@
       "#7 (PR #70)",
       "#29 (PR #76)",
       "#19 (PR #79)",
-      "#26 (PR #77)"
+      "#26 (PR #77)",
+      "#18 (PR #83)",
+      "#15 (PR #84)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -61,7 +63,6 @@
     ],
     "next_ready": [
       "#81 UI follow-ups",
-      "#27 evaluation v2",
       "#30 UI",
       "#32 demo works",
       "#5",

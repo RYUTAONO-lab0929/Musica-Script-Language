@@ -313,7 +313,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job = get_job(job_id)
         path = resolve_job_file(job, rel)
         if path.suffix == ".json":
-            return JSONResponse(redact(json.loads(path.read_text(encoding="utf-8"))))
+            # piece.ir.json is user content: only known local prefixes are replaced
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return JSONResponse(redact(data, generic=False))
         return FileResponse(path, media_type=_MEDIA[path.suffix], filename=path.name)
 
     @app.post("/analyze")

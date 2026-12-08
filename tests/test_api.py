@@ -473,6 +473,16 @@ def test_bookkeeping_json_not_served_and_json_redacted(client: TestClient) -> No
     assert ir.status_code == 200 and ir.json()["schema_version"]
 
 
+def test_ir_file_keeps_slash_strings(client: TestClient) -> None:
+    src = 'piece "Etude /a/b for ~/x" { instrument s = synth.sine() part p on s { at 0s: seq [A4:1s] } }'
+    job = _wait(
+        client, client.post("/render", json={"source": src, "sample_rate": 22050}).json()["id"]
+    )
+    assert job["status"] == "completed", job["error"]
+    ir = client.get(job["files"]["ir"]).json()
+    assert ir["title"] == "Etude /a/b for ~/x"
+
+
 def test_asset_error_paths_redacted(client: TestClient, home: Path, tmp_path: Path) -> None:
     """repro2: a corrupt registered sample must not leak its root path via the job error."""
     lib = tmp_path / "lib" / "private-folder"

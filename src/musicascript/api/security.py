@@ -149,16 +149,18 @@ class Redactor:
             pairs[str(p.resolve())] = label
         self.pairs = sorted(pairs.items(), key=lambda kv: -len(kv[0]))
 
-    def text(self, v: str) -> str:
+    def text(self, v: str, generic: bool = True) -> str:
         for prefix, repl in self.pairs:
             v = v.replace(prefix, repl)
-        return _ABS_PATH_RE.sub("<path>", v)
+        return _ABS_PATH_RE.sub("<path>", v) if generic else v
 
-    def __call__(self, v: Any) -> Any:
+    def __call__(self, v: Any, generic: bool = True) -> Any:
+        """`generic=False` only replaces the known local prefixes; use it for user content
+        (e.g. Music IR titles or metadata) where a "/a/b" string is not a path."""
         if isinstance(v, str):
-            return self.text(v)
+            return self.text(v, generic)
         if isinstance(v, dict):
-            return {k: self(x) for k, x in v.items()}
+            return {k: self(x, generic) for k, x in v.items()}
         if isinstance(v, list | tuple):
-            return [self(x) for x in v]
+            return [self(x, generic) for x in v]
         return v

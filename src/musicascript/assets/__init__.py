@@ -5,7 +5,15 @@ The IR refers to assets by registry id only; paths never leave the local registr
 
 from .config import AssetConfigError, Root, config_path, home_dir, load_roots, registry_path
 from .loader import AssetError, load_asset, resolve_path
-from .registry import connect, get_asset, list_assets, public_export, scan_all, to_public
+from .registry import (
+    connect,
+    get_asset,
+    list_assets,
+    public_export,
+    scan_all,
+    set_parameters,
+    to_public,
+)
 from .scanner import KINDS, AssetRecord, ScanResult, asset_id, scan_root
 
 __all__ = [
@@ -28,5 +36,6 @@ __all__ = [
     "resolve_path",
     "scan_all",
     "scan_root",
+    "set_parameters",
     "to_public",
 ]

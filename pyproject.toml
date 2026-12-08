@@ -14,7 +14,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# GPL-3.0 VST3 host, opt-in only (ADR-0005); never imported by core modules.
 plugins = ["pedalboard==0.9.16"]
+# MIT AU host (Apple AVAudioEngine via PyObjC), macOS only (ADR-0005).
+au = ["pyobjc-framework-AVFoundation==13.1; sys_platform == 'darwin'"]
 
 [project.scripts]
 musica = "musicascript.cli:main"

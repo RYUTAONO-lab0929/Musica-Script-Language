@@ -49,6 +49,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--sr", type=int, default=48000)
     c.add_argument("--ir-out", help="also write the Music IR here")
     c.add_argument("--report", help="write render+analysis report JSON here")
+    c.add_argument(
+        "--plugin-fallback",
+        choices=("error", "standalone"),
+        default="error",
+        help="when a plugin.* device is unavailable: fail (default) or substitute and report",
+    )
 
     c = sub.add_parser("analyze", help="analyze a WAV file")
     c.add_argument("wav")
@@ -79,6 +85,15 @@ def main(argv: list[str] | None = None) -> int:
     s = asub.add_parser("show", help="show one asset (local view, includes its path)")
     s.add_argument("id")
 
+    c = sub.add_parser("plugins", help="VST3/AU plugin runtime (local only)")
+    psub = c.add_subparsers(dest="plugins_cmd", required=True)
+    s = psub.add_parser(
+        "params", help="load a registered plugin and record the parameters it reports"
+    )
+    s.add_argument("id", help="registry id of a vst3/au asset")
+    s.add_argument("--component", help="AU component / VST3 sub-plugin name")
+    s.add_argument("--role", choices=("instrument", "effect"), default="effect")
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -102,7 +117,16 @@ def main(argv: list[str] | None = None) -> int:
                 _print_diags(diags, a.file, False)
             if a.ir_out:
                 Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
-            res = render(ir, sr=a.sr, load_asset=_asset_loader())
+            if _uses_plugins(ir):
+                from musicascript.runtime.plugin import render as plugin_render
+
+                res = plugin_render(
+                    ir, sr=a.sr, load_asset=_asset_loader(), fallback=a.plugin_fallback
+                )
+                for fb in list(res.report.get("fallbacks") or []):  # type: ignore[call-overload]
+                    print(f"warning: plugin fallback: {fb}", file=sys.stderr)
+            else:
+                res = render(ir, sr=a.sr, load_asset=_asset_loader())
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
             if a.report:
@@ -137,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result.get("ok") else 1
         if a.cmd == "assets":
             return _assets(a)
+        if a.cmd == "plugins":
+            return _plugins(a)
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
         return 1
@@ -196,6 +222,33 @@ def _assets(a: argparse.Namespace) -> int:
                 return 1
             print(json.dumps(item, indent=2, ensure_ascii=False))
             return 0
+    return 0
+
+
+def _uses_plugins(ir: MusicIR) -> bool:
+    devices = [*ir.instruments, *(fx for b in ir.buses for fx in b.effects)]
+    return any(d.kind.startswith("plugin.") for d in devices)
+
+
+def _plugins(a: argparse.Namespace) -> int:
+    from musicascript.runtime.plugin import PluginError, SubprocessExecutor
+    from musicascript.runtime.plugin.executor import Job
+    from musicascript.runtime.plugin.resolve import record_parameters, resolve_spec
+
+    try:
+        spec = resolve_spec(a.id, a.role, a.component)
+        job = Job(spec, a.role, a.id, {}, [], 48000, 1, enumerate_only=True)
+        res = SubprocessExecutor().run(job, timeout=60.0)
+    except PluginError as e:
+        print(f"plugin error: {e}", file=sys.stderr)
+        return 2
+    record_parameters(spec, res.parameters)
+    out = {
+        "id": a.id,
+        "component": spec.component,
+        "parameters": [p.to_dict() for p in res.parameters],
+    }
+    print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 

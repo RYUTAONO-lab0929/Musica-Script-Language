@@ -116,6 +116,7 @@ def relative_label(label: str, row: Iterable[object], modulus: int = 12) -> str:
     """Convert a pitch-class label to the 'given row = P0' convention (`P3` of a row that
     starts on 3 becomes `P0`; `I3` becomes `I0`; R/RI likewise)."""
     r = validate_row(row, modulus)
+    row_form(r, label, modulus)  # validates the label (raises TheoryError)
     lab = label.strip().upper()
     prefix = "RI" if lab.startswith("RI") else lab[0]
     n = int(lab[len(prefix) :])

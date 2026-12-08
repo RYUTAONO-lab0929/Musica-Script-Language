@@ -7,8 +7,8 @@
 - `as_fraction`, `reduce_ratio(num, den)`: exact ratios (`Fraction` is always in lowest terms).
 - `prime_limit(ratio)`: largest prime factor of numerator and denominator ("n-limit");
   `odd_limit(ratio)`: largest odd part of numerator/denominator after octave removal.
-- `stack(ratios, reduce=True)`: product of intervals, optionally octave-reduced
-  (e.g. four 3/2 → 81/64, the Pythagorean major third).
+- `stack(ratios, *, reduce=False, period=2)`: product of intervals; `reduce=True`
+  period-reduces it (e.g. four 3/2 reduced → 81/64, the Pythagorean major third).
 
 Ratios are exact (`Fraction`); floats are accepted where noted and converted through their
 decimal representation (`0.75` → 3/4), never by approximation.

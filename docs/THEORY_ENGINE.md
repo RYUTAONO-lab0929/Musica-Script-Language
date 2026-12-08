@@ -60,7 +60,7 @@ in 4 tracks validate in ~0.29 s (`common_practice.basic`) and ~0.08 s (`generic.
 | `generic.ranges` | any tuning, any style | hard `out_of_range`: note Hz within `meta.range_<track>: [lo, hi]`, else `meta.range`, else 20 Hz–20 kHz. soft `extreme_leap`: > 2 octaves between consecutive notes of a track's melodic line (frequency ratio, tuning-neutral) |
 | `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison): two voices move in the same direction from one perfect interval to the same one at their next common sonority. soft `voice_crossing` between voices adjacent among those currently sounding |
 | `common_practice.chorale` | same as `common_practice.basic`; every rule carries those style tags in `Rule.scope` | four-part chorale conventions (see below) |
-| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line (immediate pc repetitions collapsed) is a succession of complete P/I/R/RI forms of `meta.row`; a final partial statement must begin a form. Needs `meta.row` (list or `"0 e 7 ..."` string) |
+| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line is followed statement by statement as complete P/I/R/RI forms of `meta.row` (repeated pcs ignored; the next statement may share the last note — elision; a final partial statement must begin a form). One violation per deviation, then silent resync at the next complete statement. Needs `meta.row` (list or `"0 e 7 ..."` string) |
 
 In `common_practice.basic`, which of two voices is "upper" is decided from the slices where
 both sound (higher on average there; ties → declared track order), so a voice that only runs
@@ -136,14 +136,26 @@ Conventions and limits:
   6-31, 7-Z18, 7-20, 8-26 (checked exhaustively in `tests/test_posttonal.py`). The Forte
   table for cardinalities 3-6 is typed in from Forte's list; 7-9 are derived by his
   complement rule; the tests verify it partitions all 224 set classes, that every entry is
-  its own Forte prime form, and that Z-labels are exactly the ICV-sharing classes.
+  its own Forte prime form, and that Z-labels are exactly the ICV-sharing classes. The
+  Forte prime forms are those produced by Forte's algorithm as implemented here; the form
+  printed for 7-Z18 (0123589 here; Rahn 0145679) has not been checked against a physical
+  copy of Forte (1973) and should be, as should any entry before it is quoted as "Forte's
+  printed table".
 - **No silent rounding**: pc-set and row functions take integer pitch classes; a fractional
   value or an off-grid note (> 10 cents) raises `OffGridError`. Non-12 material is analysed
   with an explicit modulus on integer EDO steps.
-- **Isorhythm detection** accepts scaled (diminished/augmented) talea statements only when
-  the factor changes between sections of at least two statements (otherwise any rhythm is
-  a "scaled" one-note talea). From IR, durations are seconds (`limit_denominator(10**6)`);
-  tempo changes hide a talea that is constant in beats.
+- **Isorhythm detection** only reports non-trivial taleae: period >= 2 with >= 2 distinct
+  (duration, rest) values, stated at least twice. Scaled (diminished/augmented) statements
+  are accepted only for factors 1/3, 1/2, 2/3, 3/2, 2, 3 relative to the first statement,
+  changing only between sections of >= 2 statements, at most 3 sections. So `[1]*8` or
+  value pairs like `[2, 2, 1, 1, 1, 1, 2, 2]` are *not* isorhythmic. These thresholds are
+  heuristics of this implementation. From IR, durations are float seconds converted to the
+  closest fraction with denominator <= 10^6 (recovers 1/3 s exactly; durations within about
+  10^-7 s of a simple ratio are treated as that ratio); tempo changes hide a talea that is
+  constant in beats.
+- **Grid tolerance** (`GRID_TOLERANCE_CENTS = 10`): far above float noise, but below the
+  13.7-cent deviation of a just major third (5/4), so just-intonation or quarter-tone
+  pitches are never read as 12-EDO pitch classes.
 - `diatonic_mode_name` names step patterns (modern rotation names), not medieval modal
   practice (finals, ambitus, reciting tones are not modelled).
 

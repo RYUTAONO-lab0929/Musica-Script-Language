@@ -10,10 +10,15 @@ or a string `"0 e 7 8 3 1 2 t 6 5 4 9"` with t/e or a/b for 10/11). Without it t
 raises `TheoryError`.
 
 - soft `serial.twelve_tone.row_adherence`: each track's melodic line (highest note per
-  onset), with immediate pitch-class repetitions collapsed, must be a succession of complete
-  row forms (any P/I/R/RI); a final incomplete statement must be the beginning of a form.
-  Each deviating 12-note segment is reported once, at the first note that leaves every form
-  matching the segment so far, with the forms it was following.
+  onset) must be a succession of complete row forms (any P/I/R/RI). It is followed
+  statement by statement, keeping every form consistent with the notes so far:
+  - immediate repetitions of a pitch class are ignored (repeated notes, a restated pivot);
+  - after a complete statement the next one may begin on the following note, or share the
+    last note as its first one (elision, e.g. P4 ending on Bb followed by R4 from that Bb);
+  - a final incomplete statement must be the beginning of a form;
+  - at a deviation, one violation is reported at the note that leaves every candidate form;
+    then the checker resynchronises silently at the next complete statement (starting on
+    any note), so one omitted or wrong note gives one violation, not a cascade.
 
 Simplifications (documented, not hidden): one track = one row stream (rows distributed
 between voices, chords, and hexachordal combinatoriality are not modelled); soft because
@@ -26,7 +31,7 @@ from __future__ import annotations
 
 from musicascript.theory.core import Rule, Ruleset, TheoryError, Violation
 from musicascript.theory.posttonal import SERIAL_STYLES
-from musicascript.theory.serial import RowError, matching_prefix, row_forms, validate_row
+from musicascript.theory.serial import RowError, row_forms, validate_row
 from musicascript.theory.view import NoteView, ScoreView
 
 NAME = "serial.twelve_tone"
@@ -58,46 +63,82 @@ def _int_token(tok: str) -> int:
         raise TheoryError(f"meta.row: bad pitch-class token {tok!r}") from None
 
 
+# A hypothesis: (form label, notes of that form matched so far, first note of the statement).
+_Hyp = tuple[str, int, NoteView]
+
+
 def _check_rows(view: ScoreView) -> list[Violation]:
     row = parse_row(view.meta.get("row"))
     forms = row_forms(row)
     out: list[Violation] = []
     for t in view.tracks:
-        stream: list[NoteView] = []
-        for n in t.melodic_line():
-            if not n.on_12edo_grid:
-                continue
-            if stream and stream[-1].midi % 12 == n.midi % 12:
-                continue  # immediate repetition of a pitch class
-            stream.append(n)
-        for start in range(0, len(stream), 12):
-            seg = stream[start : start + 12]
-            pcs = [n.midi % 12 for n in seg]
-            k, labels = matching_prefix(pcs, forms)
-            if k == len(pcs):
-                continue
-            bad = seg[k]
-            following = ", ".join(labels[:4]) + (" ..." if len(labels) > 4 else "")
-            out.append(
-                Violation(
-                    rule=f"{NAME}.row_adherence",
-                    kind="soft",
-                    location=bad.location(),
-                    related=(seg[0].location(),),
-                    reason=(
-                        f"track '{t.id}': row statement starting at {seg[0].start:.3f} s "
-                        f"follows {following} for {k} note(s), then has pitch class "
-                        f"{pcs[k]} where no row form continues that way"
-                    ),
-                    fix_candidates=(
-                        f"replace the note with the next pitch class of {labels[0]}"
-                        if k > 0
-                        else "start the statement on the first pitch class of a row form",
-                        "if the deviation is intended, add the rule id to meta allow",
-                    ),
-                )
-            )
+        notes = [n for n in t.melodic_line() if n.on_12edo_grid]
+        out.extend(_track_violations(t.id, notes, forms))
     return out
+
+
+def _track_violations(
+    track: str, notes: list[NoteView], forms: dict[str, tuple[int, ...]]
+) -> list[Violation]:
+    """Follow the track statement by statement (see module docstring)."""
+    out: list[Violation] = []
+    hyps: dict[tuple[str, int], _Hyp] = {}
+    lost = False  # after a deviation: silently look for the next complete statement
+    prev: NoteView | None = None
+    for n in notes:
+        x = n.midi % 12
+        if prev is not None and prev.midi % 12 == x:
+            continue  # repeated pitch class (also a restated pivot between statements)
+        completed = any(k == 12 for _, k, _ in hyps.values())
+        nxt: dict[tuple[str, int], _Hyp] = {}
+
+        for lab, k, start in hyps.values():
+            if k < 12 and forms[lab][k] == x:
+                nxt.setdefault((lab, k + 1), (lab, k + 1, start))
+        if completed and prev is not None:  # elision: the last note begins the next form
+            p = prev.midi % 12
+            for lab, f in forms.items():
+                if f[0] == p and f[1] == x:
+                    nxt.setdefault((lab, 2), (lab, 2, prev))
+        if completed or not hyps or lost:  # a new statement may begin on this note
+            for lab, f in forms.items():
+                if f[0] == x:
+                    nxt.setdefault((lab, 1), (lab, 1, n))
+        if lost:
+            done = {key: h for key, h in nxt.items() if h[1] == 12}
+            if done:
+                lost, nxt = False, done
+        elif not nxt:
+            out.append(_violation(track, n, x, hyps))
+            lost = True
+            for lab, f in forms.items():
+                if f[0] == x:
+                    nxt.setdefault((lab, 1), (lab, 1, n))
+        hyps, prev = nxt, n
+    return out
+
+
+def _violation(track: str, bad: NoteView, pc: int, hyps: dict[tuple[str, int], _Hyp]) -> Violation:
+    best = max(k for _, k, _ in hyps.values())
+    best_hyps = [h for h in hyps.values() if h[1] == best]
+    labels = sorted({h[0] for h in best_hyps})
+    start = best_hyps[0][2]
+    following = ", ".join(labels[:4]) + (" ..." if len(labels) > 4 else "")
+    return Violation(
+        rule=f"{NAME}.row_adherence",
+        kind="soft",
+        location=bad.location(),
+        related=(start.location(),),
+        reason=(
+            f"track '{track}': row statement starting at {start.start:.3f} s follows "
+            f"{following} for {best} note(s), then has pitch class {pc} where no row "
+            "form continues that way"
+        ),
+        fix_candidates=(
+            f"replace the note with the next pitch class of {labels[0]}",
+            "if the deviation is intended, add the rule id to meta allow",
+        ),
+    )
 
 
 RULESET = Ruleset(

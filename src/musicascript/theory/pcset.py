@@ -102,16 +102,18 @@ def pc_of_note(note: NoteView) -> int:
 # --------------------------------------------------------------------------- transforms
 
 
-def transpose(pcs: Iterable[object], n: int, modulus: int = 12) -> PCSet:
+def transpose(pcs: Iterable[object], n: object, modulus: int = 12) -> PCSet:
     """T_n: add `n` to every pitch class (order kept, duplicates kept)."""
     _check_modulus(modulus)
-    return tuple((as_pc(p, modulus) + n) % modulus for p in pcs)
+    t = as_pc(n, modulus)
+    return tuple((as_pc(p, modulus) + t) % modulus for p in pcs)
 
 
-def invert(pcs: Iterable[object], n: int = 0, modulus: int = 12) -> PCSet:
+def invert(pcs: Iterable[object], n: object = 0, modulus: int = 12) -> PCSet:
     """T_n I: invert around 0, then transpose by `n` (order kept)."""
     _check_modulus(modulus)
-    return tuple((n - as_pc(p, modulus)) % modulus for p in pcs)
+    t = as_pc(n, modulus)
+    return tuple((t - as_pc(p, modulus)) % modulus for p in pcs)
 
 
 # --------------------------------------------------------------------------- normal / prime

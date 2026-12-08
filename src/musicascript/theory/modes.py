@@ -93,12 +93,14 @@ class Scale:
 
     @staticmethod
     def from_tuning(t: Tuning) -> Scale:
-        """The step set of an IR tuning: all n steps of an EDO, or its ratio/cents steps."""
+        """The step set of an IR tuning: all n steps of an EDO, its ratio steps as exact
+        Fractions (each IR float converted through its decimal repr, e.g. 1.25 -> 5/4), or its
+        cents steps."""
         if t.kind == "edo":
             n = t.divisions or 12
             return Scale.edo(n, range(n))
         if t.kind == "ratios":
-            return Scale.from_cents(ratio_to_cents(r) for r in t.steps)
+            return Scale.from_ratios(t.steps)
         return Scale.from_cents(t.steps)
 
     # ------------------------------------------------------------------ queries

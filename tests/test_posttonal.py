@@ -558,3 +558,72 @@ def test_serial_ruleset_skips_off_grid_notes_and_lists_them() -> None:
         piece(f"part a on s {{ at 0b: seq [{p}] }}", meta=ROW_META), "serial.twelve_tone"
     )
     assert rep["violations"] == [] and rep["counts"]["not_analysed"] == 1
+
+
+# ------------------------------------------------------------------ review fixes (PR #55)
+
+
+@pytest.mark.parametrize(
+    "durs",
+    [
+        [1] * 8,
+        [2, 2, 1, 1, 1, 1, 2, 2],
+        [3, 3, 1, 1, 2, 2, 5, 5],
+        [1, 1, 2, 2, 4, 4, 1, 1],
+    ],
+)
+def test_trivial_or_value_pair_rhythms_are_not_isorhythmic(durs: list[int]) -> None:
+    ev = [IsoEvent(i, F(d)) for i, d in enumerate(durs)]
+    a = detect_isorhythm(ev)
+    assert a.talea is None and not a.is_isorhythmic
+    assert talea_period(durs) is None
+
+
+def test_talea_scaling_limited_to_simple_factors_and_few_sections() -> None:
+    # factor 1/5 is not an accepted diminution
+    assert talea_period([2, 1, 2, 1, F(2, 5), F(1, 5), F(2, 5), F(1, 5)]) is None
+    # four sections (1, 2, 1/2, 3) are too many, and single-statement sections are refused
+    assert talea_period([2, 1, 2, 1, 4, 2, 4, 2, 1, F(1, 2), 1, F(1, 2), 6, 3, 6, 3]) is None
+    # three sections of two statements each are accepted
+    tp = talea_period([2, 1] * 2 + [1, F(1, 2)] * 2 + [F(2, 3), F(1, 3)] * 2)
+    assert tp is not None and tp.factors == (1, 1, F(1, 2), F(1, 2), F(1, 3), F(1, 3))
+
+
+def test_isorhythm_from_ir_recovers_third_second_durations() -> None:
+    rep = isorhythm_from_track(piece(TENOR, decl="tempo 180"), "t")  # 1 beat = 1/3 s
+    assert rep["talea_period"] == 3 and rep["talea"] == ["2/3", "1/3", "1"]
+
+
+R4 = ", ".join(reversed(P4.split(", ")))
+
+
+def test_serial_row_then_retrograde_with_restated_or_shared_pivot() -> None:
+    restated = piece(f"part a on s {{ at 0b: seq [{P4}, {R4}] }}", meta=ROW_META)
+    assert validate(restated, "serial.twelve_tone")["violations"] == []
+    shared = ", ".join(R4.split(", ")[1:])  # R4 starts on the Bb that ended P4 (elision)
+    elided = piece(f"part a on s {{ at 0b: seq [{P4}, {shared}] }}", meta=ROW_META)
+    assert validate(elided, "serial.twelve_tone")["violations"] == []
+
+
+def test_serial_single_omitted_note_gives_one_violation() -> None:
+    notes = P4.split(", ")
+    short = ", ".join(notes[:5] + notes[6:])  # Eb4 omitted
+    ir = piece(f"part a on s {{ at 0b: seq [{short}, {P4}, {P4}] }}", meta=ROW_META)
+    (v,) = validate(ir, "serial.twelve_tone")["violations"]
+    assert v["location"]["event_index"] == 5 and "P4 for 5 note(s)" in v["reason"]
+
+
+def test_review_minor_fixes() -> None:
+    with pytest.raises(TheoryError):
+        relative_label("Q3", SCHOENBERG_OP25)
+    with pytest.raises(OffGridError):
+        transpose([0, 4, 7], 0.5)
+    with pytest.raises(OffGridError):
+        invert([0, 4, 7], 1.5)
+    ji = piece(
+        "part a on s { at 0b: seq [C4:1b] }",
+        decl="tempo 60 tuning ratios([1, 1.0667, 1.125, 1.2, 1.25, 1.3333, 1.40625, 1.5, "
+        "1.6, 1.6667, 1.8, 1.875])",
+    )
+    scale = Scale.from_tuning(ji.tuning)
+    assert scale.kind == "ratios" and F(5, 4) in scale.degrees and F(3, 2) in scale.degrees

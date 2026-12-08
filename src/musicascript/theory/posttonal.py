@@ -9,10 +9,12 @@
   is scoped to medieval styles: refused if the piece declares a `meta.style` outside
   `MEDIEVAL_STYLES`.
 
-Durations come from IR seconds; each is converted with `Fraction.limit_denominator(10**6)`
-so that simple ratios (1/3 s) are recovered exactly. Gaps between consecutive notes become
-rests. Tempo changes inside the passage change durations in seconds and therefore hide a
-talea that is constant in beats (limitation).
+Durations come from IR seconds (floats); each is converted to the closest fraction with
+denominator <= 10**6 (`Fraction.limit_denominator`), which recovers simple ratios such as
+1/3 s exactly despite float noise. Consequence: durations within roughly 10**-7 s of a simple
+ratio are treated as that ratio, so differences that small are not distinguished. Gaps
+between consecutive notes become rests. Tempo changes inside the passage change durations
+in seconds and therefore hide a talea that is constant in beats (limitation).
 """
 
 from __future__ import annotations

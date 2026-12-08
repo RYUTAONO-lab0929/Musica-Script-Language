@@ -26,11 +26,19 @@ multiplier per talea statement (e.g. `[1, 1, Fraction(1, 2), Fraction(1, 2)]` fo
 diminution section).
 
 `detect_isorhythm(events)` finds the smallest color period (over the pitched events) and the
-smallest talea period (over durations and rest flags), allowing each talea statement to be a
-uniformly scaled copy of the first (diminution/augmentation) when the factor changes only
-between sections of at least two statements, and reports the factors. A period is only
-reported if the pattern is stated at least twice (period <= length / 2); a trailing
-incomplete statement must agree with the start of the pattern.
+smallest talea period (over durations and rest flags) and reports it with per-statement
+factors. To avoid calling ordinary rhythms "isorhythmic", a talea must be non-trivial:
+
+- at least 2 events per statement, with at least 2 distinct (duration, rest) values
+  (so `[1]*8` or value pairs like `[2, 2, 1, 1, 1, 1, 2, 2]` are not taleae);
+- stated at least twice (period <= length / 2); a trailing incomplete statement must agree
+  with the start of the pattern;
+- with `scaled=True`, a statement may be a uniformly scaled copy of the first only for the
+  simple factors in `TALEA_FACTORS` (1/3, 1/2, 2/3, 3/2, 2, 3), the factor may change only
+  between *sections* of at least two complete statements, and there are at most
+  `MAX_TALEA_SECTIONS` (3) sections (e.g. factors 1, 1, 1/2, 1/2).
+
+These thresholds are heuristics of this implementation, not historical rules.
 
 Pitches are compared exactly as given (use integer steps, `Fraction`s or rounded cents — see
 `musicascript.theory.isorhythm_from_track`); nothing is snapped to 12-EDO.
@@ -48,6 +56,11 @@ from typing import Any, Literal, TypeVar
 from musicascript.theory.core import TheoryError
 
 T = TypeVar("T")
+
+TALEA_FACTORS = frozenset(
+    {Fraction(1, 3), Fraction(1, 2), Fraction(2, 3), Fraction(3, 2), Fraction(2), Fraction(3)}
+)
+MAX_TALEA_SECTIONS = 3
 
 
 def as_duration(value: object) -> Fraction:
@@ -199,27 +212,24 @@ class TaleaPeriod:
 def talea_period(
     durs: Sequence[object], rest_flags: Sequence[bool] | None = None, *, scaled: bool = True
 ) -> TaleaPeriod | None:
-    """Smallest talea period; with `scaled`, each statement may be the first one times a
-    constant factor (diminution / augmentation).
-
-    To keep scaling from explaining any rhythm (every sequence is a "scaled" period-1
-    talea), a scaled reading is accepted only if the factor changes between *sections* of at
-    least two complete statements each (e.g. factors 1, 1, 1/2, 1/2); a trailing incomplete
-    statement must use the last section's factor."""
+    """Smallest non-trivial talea period (see module docstring for the constraints); with
+    `scaled`, statements may be the first one times a factor from `TALEA_FACTORS`."""
     d = durations(durs)
     flags = list(rest_flags) if rest_flags is not None else [False] * len(d)
     if len(flags) != len(d):
         raise TheoryError("rest_flags must match durations")
     n = len(d)
-    for p in range(1, n // 2 + 1):
+    for p in range(2, n // 2 + 1):
         if any(flags[i] != flags[i % p] for i in range(n)):
             continue
+        if len({(d[i], flags[i]) for i in range(p)}) < 2:
+            continue  # a one-value pattern is not a talea
         factors: list[Fraction] = []
         ok = True
         for start in range(0, n, p):
             chunk = d[start : start + p]
             f = chunk[0] / d[0]
-            if not scaled and f != 1:
+            if f != 1 and (not scaled or f not in TALEA_FACTORS):
                 ok = False
                 break
             if any(chunk[j] != d[j] * f for j in range(len(chunk))):
@@ -239,6 +249,8 @@ def _sections_ok(factors: list[Fraction], partial_last: bool) -> bool:
             runs[-1].append(f)
         else:
             runs.append([f])
+    if len(runs) > MAX_TALEA_SECTIONS:
+        return False
     if len(runs) > 1 and any(len(r) < 2 for r in runs):
         return False
     return not (partial_last and complete and factors[-1] != complete[-1])

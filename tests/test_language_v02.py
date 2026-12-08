@@ -1,5 +1,5 @@
 """Language v0.2 (MS-015, #7): sections/form, seeded choose, pure defs with limits,
-per-note parameters, and the Music IR 0.4.0 fields that carry them."""
+per-note parameters, and the Music IR 0.5.0 fields that carry them."""
 
 from __future__ import annotations
 
@@ -407,26 +407,26 @@ def test_note_params_do_not_change_the_standalone_render() -> None:
     np.testing.assert_array_equal(a.mix, b.mix)
 
 
-# ------------------------------------------------------------------ IR 0.4.0
+# ------------------------------------------------------------------ IR 0.5.0
 def _form_doc() -> dict[str, Any]:
     text = (ROOT / "tests" / "fixtures" / "ir" / "form_and_chance.json").read_text("utf-8")
     data: dict[str, Any] = json.loads(text)
     return data
 
 
-def test_migration_030_rejects_040_fields() -> None:
+def test_migration_040_rejects_050_fields() -> None:
     data = _form_doc()
-    data["schema_version"] = "0.3.0"
-    with pytest.raises(MigrationError, match="0.3.0 has no MusicIR.form"):
+    data["schema_version"] = "0.4.0"
+    with pytest.raises(MigrationError, match="before 0.5.0 have no MusicIR.form"):
         migrate(data)
     data.pop("form")
-    with pytest.raises(MigrationError, match="0.3.0 has no NoteEvent.params"):
+    with pytest.raises(MigrationError, match="before 0.5.0 have no NoteEvent.params"):
         migrate(data)
     for t in data["tracks"]:
         for e in t["events"]:
             e.pop("params", None) if e["kind"] == "note" else None
     out = migrate(data)
-    assert out["schema_version"] == "0.4.0"
+    assert out["schema_version"] == "0.5.0"
     ir = MusicIR.model_validate(out)
     assert ir.form == [] and all(not n.params for n in notes(ir))
 

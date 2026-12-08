@@ -36,10 +36,11 @@ EXPECTED_FIXTURES = {
     "param_control",
     "spatial_ring",
     "form_and_chance",
+    "audio_material",
 }
 # frozen documents of an older schema: they must keep loading through the migration chain
 # schema 0.1.0: hello, tone_only, azimuth_8ch, ratio_tuning; 0.2.0: param_control;
-# 0.3.0: spatial_ring
+# 0.3.0: spatial_ring; 0.4.0: audio_material
 LEGACY_FIXTURES = {
     "hello",
     "tone_only",
@@ -47,7 +48,23 @@ LEGACY_FIXTURES = {
     "ratio_tuning",
     "param_control",
     "spatial_ring",
+    "audio_material",
 }
+
+
+def _fixture_asset(asset_id: str, sr: int) -> np.ndarray:
+    """Deterministic stand-in material for the placeholder asset ids of the fixtures:
+    four decaying tone bursts (clear onsets) and a steady two-partial tone."""
+    t = np.arange(int(1.2 * sr)) / sr
+    if asset_id.endswith("a"):
+        x = np.zeros_like(t)
+        for i, t0 in enumerate((0.05, 0.3, 0.55, 0.8)):
+            m = t >= t0
+            x[m] += (
+                0.5 * np.sin(2 * np.pi * (220 + 110 * i) * (t[m] - t0)) * np.exp(-(t[m] - t0) * 15)
+            )
+        return x
+    return 0.3 * np.sin(2 * np.pi * 196 * t) + 0.1 * np.sin(2 * np.pi * 392 * t)
 
 
 def _strings(obj: Any) -> list[str]:
@@ -125,7 +142,7 @@ def test_migrate_010_to_current_is_additive() -> None:
     assert ir.speakers is None
 
 
-@pytest.mark.parametrize("version", ["9.0.0", "0.4.1", "0.5.0", "1.0.0"])
+@pytest.mark.parametrize("version", ["9.0.0", "0.5.1", "0.6.0", "1.0.0"])
 def test_migrate_rejects_newer_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version
@@ -133,7 +150,9 @@ def test_migrate_rejects_newer_versions(version: str) -> None:
         migrate(d)
 
 
-@pytest.mark.parametrize("version", ["0.0.1", "0.0.9", "0.1.1", "0.2.1", "0.3.1", "banana", ""])
+@pytest.mark.parametrize(
+    "version", ["0.0.1", "0.0.9", "0.1.1", "0.2.1", "0.3.1", "0.4.1", "banana", ""]
+)
 def test_migrate_rejects_unknown_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version
@@ -249,10 +268,16 @@ def test_fixtures_cover_requested_features() -> None:
     pc = irs["param_control"]
     assert any(c.device for b in pc.buses for c in b.controls)
     assert any(c.target == "cutoff" for t in pc.tracks for c in t.controls)
+    am = irs["audio_material"]
+    aev = [e for t in am.tracks for e in t.events if e.kind == "audio"]
+    assert {e.slice.by for e in aev if e.slice is not None} == {"onsets", "count", "times"}
+    assert any(e.reverse for e in aev) and any(e.loop for e in aev)
+    assert any(e.stretch != 1 for e in aev) and any(e.pitch != 0 for e in aev)
+    assert am.speakers is not None
     rt = irs["ratio_tuning"]
     assert rt.tuning.kind == "ratios"
     assert rt.tuning.steps[0] == 1.0 and len(rt.tuning.steps) == 7
-    fc = irs["form_and_chance"]  # 0.4.0: form and per-note parameters
+    fc = irs["form_and_chance"]  # 0.5.0: form and per-note parameters
     assert [s.name for s in fc.form] == ["A", "A", "B", "A", "coda"]
     assert any(e.kind == "note" and e.params for t in fc.tracks for e in t.events)
 
@@ -260,7 +285,7 @@ def test_fixtures_cover_requested_features() -> None:
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: p.stem)
 def test_fixture_renders_non_silent(path: Path) -> None:
     ir = load_ir(path.read_text(encoding="utf-8"))
-    res = render(ir, sr=22050)
+    res = render(ir, sr=22050, load_asset=_fixture_asset)
     assert res.sr == 22050
     assert res.mix.shape == (int(np.ceil(ir.duration * 22050)), ir.channels)
     assert np.all(np.isfinite(res.mix))

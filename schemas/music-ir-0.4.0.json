@@ -2,9 +2,10 @@
   "$defs": {
     "AudioEvent": {
       "additionalProperties": false,
-      "description": "Playback of an audio asset referenced by registry id (never a filesystem path).",
+      "description": "Playback of an audio asset referenced by registry id (never a filesystem path).\n\nSource material (0.4.0): the region `[offset, offset + length)` of the asset (`length`\nnull = to the asset end), optionally narrowed to one `slice` of it, optionally reversed,\noptionally looped (with a crossfade of `loop_xfade` s at the loop point). It is then\nplayed with varispeed `rate` (tape-style: pitch and speed together), time-stretched by\n`stretch` (duration factor, pitch kept) and pitch-shifted by `pitch` cents (duration\nkept). The event sounds for at most `dur` seconds (less if the material runs out), with\n`fade_in` / `fade_out` at its edges and amplitude `velocity * 10**(gain_db / 20)`.",
       "properties": {
         "asset": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
           "title": "Asset",
           "type": "string"
         },
@@ -13,11 +14,64 @@
           "title": "Dur",
           "type": "number"
         },
+        "fade_in": {
+          "default": 0.002,
+          "minimum": 0.0,
+          "title": "Fade In",
+          "type": "number"
+        },
+        "fade_out": {
+          "default": 0.002,
+          "minimum": 0.0,
+          "title": "Fade Out",
+          "type": "number"
+        },
+        "fade_shape": {
+          "default": "equal_power",
+          "enum": [
+            "equal_power",
+            "linear"
+          ],
+          "title": "Fade Shape",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": -120.0,
+          "title": "Gain Db",
+          "type": "number"
+        },
         "kind": {
           "const": "audio",
           "default": "audio",
           "title": "Kind",
           "type": "string"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length"
+        },
+        "loop": {
+          "default": false,
+          "title": "Loop",
+          "type": "boolean"
+        },
+        "loop_xfade": {
+          "default": 0.01,
+          "maximum": 10.0,
+          "minimum": 0.0,
+          "title": "Loop Xfade",
+          "type": "number"
         },
         "offset": {
           "default": 0.0,
@@ -25,11 +79,34 @@
           "title": "Offset",
           "type": "number"
         },
+        "pitch": {
+          "default": 0.0,
+          "maximum": 4800.0,
+          "minimum": -4800.0,
+          "title": "Pitch",
+          "type": "number"
+        },
         "rate": {
           "default": 1.0,
           "exclusiveMinimum": 0.0,
           "title": "Rate",
           "type": "number"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        },
+        "slice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AudioSlice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "source": {
           "$ref": "#/$defs/SourceRef",
@@ -41,6 +118,13 @@
         "start": {
           "minimum": 0.0,
           "title": "Start",
+          "type": "number"
+        },
+        "stretch": {
+          "default": 1.0,
+          "maximum": 16.0,
+          "minimum": 0.0625,
+          "title": "Stretch",
           "type": "number"
         },
         "velocity": {
@@ -57,6 +141,56 @@
         "asset"
       ],
       "title": "AudioEvent",
+      "type": "object"
+    },
+    "AudioSlice": {
+      "additionalProperties": false,
+      "description": "Which part of an audio event's source region to play (0.4.0).\n\n`by` = `onsets`: slice `index` starts at the index-th onset the runtime detects in the\nregion and ends at the next onset (or the region end). `count`: the region is cut into\n`count` equal slices. `times`: the region is cut at `times` (seconds from the region\nstart, ascending), giving `len(times) + 1` slices.",
+      "properties": {
+        "by": {
+          "enum": [
+            "onsets",
+            "count",
+            "times"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "maximum": 4096,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "index": {
+          "exclusiveMaximum": 4096,
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "times": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4095,
+          "title": "Times",
+          "type": "array"
+        }
+      },
+      "required": [
+        "by",
+        "index"
+      ],
+      "title": "AudioSlice",
       "type": "object"
     },
     "Bus": {
@@ -235,27 +369,6 @@
           "default": null,
           "title": "Label"
         },
-        "params": {
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              }
-            ]
-          },
-          "default": {},
-          "title": "Params",
-          "type": "object"
-        },
         "source": {
           "$ref": "#/$defs/SourceRef",
           "default": {
@@ -321,39 +434,6 @@
         "source_sha256"
       ],
       "title": "Provenance",
-      "type": "object"
-    },
-    "SectionSpan": {
-      "additionalProperties": false,
-      "description": "One played instance of a source `section`, in form order (0.4.0).\n\n`start`/`end` are absolute seconds; `occurrence` counts the instances of the same\nsection name so far (1-based), so `form [A, B, A]` gives A#1, B#1, A#2.",
-      "properties": {
-        "end": {
-          "exclusiveMinimum": 0.0,
-          "title": "End",
-          "type": "number"
-        },
-        "name": {
-          "title": "Name",
-          "type": "string"
-        },
-        "occurrence": {
-          "default": 1,
-          "minimum": 1,
-          "title": "Occurrence",
-          "type": "integer"
-        },
-        "start": {
-          "minimum": 0.0,
-          "title": "Start",
-          "type": "number"
-        }
-      },
-      "required": [
-        "name",
-        "start",
-        "end"
-      ],
-      "title": "SectionSpan",
       "type": "object"
     },
     "SourceRef": {
@@ -689,14 +769,6 @@
       "maximum": 3600.0,
       "title": "Duration",
       "type": "number"
-    },
-    "form": {
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/SectionSpan"
-      },
-      "title": "Form",
-      "type": "array"
     },
     "instruments": {
       "items": {

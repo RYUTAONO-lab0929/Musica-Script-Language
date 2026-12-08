@@ -255,7 +255,7 @@ def _spatial_doc() -> dict[str, Any]:
 
 def test_spatial_fixture_loads_and_round_trips() -> None:
     data = _spatial_doc()
-    assert data["schema_version"] == "0.3.0"  # frozen; loads through the 0.3.0 -> 0.4.0 step
+    assert data["schema_version"] == "0.3.0"  # frozen 0.3.0 document
     ir = load_ir(json.dumps(data))
     assert ir.schema_version == SCHEMA_VERSION
     assert ir.speakers == speaker_layout("ring8")

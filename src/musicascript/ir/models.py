@@ -6,8 +6,10 @@ Design rules (see docs/MUSIC_IR_SPEC.md):
 - Notes, synthesis gestures, audio-file events and continuous control curves are peers.
 - Space is a peer of time: `MusicIR.speakers` declares the loudspeaker layout and the track
   controls `azimuth` / `elevation` / `distance` are the source's spatial trajectory (0.3.0).
-- Form is recorded next to time: `MusicIR.form` lists the played section instances (0.4.0),
-  and a note may carry an open map of named per-note parameters (`NoteEvent.params`, 0.4.0).
+- Audio material (0.4.0): `AudioEvent` plays a region / slice of a registered asset with
+  reverse, crossfaded looping, varispeed, time-stretch, pitch-shift, gain and fades.
+- Form is recorded next to time: `MusicIR.form` lists the played section instances (0.5.0),
+  and a note may carry an open map of named per-note parameters (`NoteEvent.params`, 0.5.0).
 """
 
 from __future__ import annotations
@@ -16,14 +18,15 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.4.0"
+SCHEMA_VERSION = "0.5.0"
 
 ParamValue = float | str | list[float]
 
 
 class _Strict(BaseModel):
     # allow_inf_nan=False: NaN/Inf would serialise to JSON `null` and the document could not
-    # be loaded again, so every IR float must be finite.
+    # be loaded again, and a runtime would have to survive them (e.g. int(round(inf * sr))):
+    # every IR float must be finite.
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
@@ -39,7 +42,7 @@ class NoteEvent(_Strict):
     freq: float = Field(gt=0, lt=24000)
     label: str | None = None
     velocity: float = Field(default=0.8, ge=0, le=1)
-    # 0.4.0: named per-note parameters from the source (articulation, dynamics, ...). They
+    # 0.5.0: named per-note parameters from the source (articulation, dynamics, ...). They
     # are data for runtimes and analysis; a runtime that does not know a name ignores it.
     params: dict[str, ParamValue] = {}
     source: SourceRef = SourceRef()
@@ -57,17 +60,97 @@ class SynthEvent(_Strict):
     source: SourceRef = SourceRef()
 
 
+# Registry ids only (e.g. `audio_0123456789abcdef0123`): no slashes, no `~`, no drive letters,
+# so a filesystem path can never be smuggled into an IR as an asset reference (0.4.0).
+ASSET_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+MAX_SLICES = 4096
+
+
+class AudioSlice(_Strict):
+    """Which part of an audio event's source region to play (0.4.0).
+
+    `by` = `onsets`: slice `index` starts at the index-th onset the runtime detects in the
+    region and ends at the next onset (or the region end). `count`: the region is cut into
+    `count` equal slices. `times`: the region is cut at `times` (seconds from the region
+    start, ascending), giving `len(times) + 1` slices.
+    """
+
+    by: Literal["onsets", "count", "times"]
+    index: int = Field(ge=0, lt=MAX_SLICES)
+    count: int | None = Field(default=None, ge=1, le=MAX_SLICES)
+    times: list[float] = Field(default=[], max_length=MAX_SLICES - 1)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> AudioSlice:
+        if self.by == "count":
+            if self.count is None or self.times:
+                raise ValueError("slice by count needs 'count' (and no 'times')")
+            if self.index >= self.count:
+                raise ValueError(f"slice index {self.index} >= count {self.count}")
+        elif self.by == "times":
+            if self.count is not None or not self.times:
+                raise ValueError("slice by times needs 'times' (and no 'count')")
+            if any(t <= 0 for t in self.times) or any(
+                b <= a for a, b in zip(self.times, self.times[1:], strict=False)
+            ):
+                raise ValueError("slice times must be positive and strictly ascending")
+            if self.index > len(self.times):
+                raise ValueError(f"slice index {self.index} > number of cuts {len(self.times)}")
+        elif self.count is not None or self.times:
+            raise ValueError("slice by onsets takes no 'count' or 'times'")
+        return self
+
+
 class AudioEvent(_Strict):
-    """Playback of an audio asset referenced by registry id (never a filesystem path)."""
+    """Playback of an audio asset referenced by registry id (never a filesystem path).
+
+    Source material (0.4.0): the region `[offset, offset + length)` of the asset (`length`
+    null = to the asset end), optionally narrowed to one `slice` of it, optionally reversed,
+    optionally looped (with a crossfade of `loop_xfade` s at the loop point). It is then
+    played with varispeed `rate` (tape-style: pitch and speed together), time-stretched by
+    `stretch` (duration factor, pitch kept) and pitch-shifted by `pitch` cents (duration
+    kept). The event sounds for at most `dur` seconds (less if the material runs out), with
+    `fade_in` / `fade_out` at its edges and amplitude `velocity * 10**(gain_db / 20)`.
+    """
 
     kind: Literal["audio"] = "audio"
     start: float = Field(ge=0)
     dur: float = Field(gt=0)
-    asset: str
+    asset: str = Field(pattern=ASSET_ID_PATTERN)
     offset: float = Field(default=0.0, ge=0)
     rate: float = Field(default=1.0, gt=0)
     velocity: float = Field(default=0.8, ge=0, le=1)
     source: SourceRef = SourceRef()
+    # 0.4.0 -------------------------------------------------------------------------------
+    length: float | None = Field(default=None, gt=0)
+    slice: AudioSlice | None = None
+    reverse: bool = False
+    loop: bool = False
+    loop_xfade: float = Field(default=0.01, ge=0, le=10)
+    stretch: float = Field(default=1.0, ge=1 / 16, le=16)
+    pitch: float = Field(default=0.0, ge=-4800, le=4800)  # cents
+    gain_db: float = Field(default=0.0, ge=-120, le=24)
+    fade_in: float = Field(default=0.002, ge=0)
+    fade_out: float = Field(default=0.002, ge=0)
+    fade_shape: Literal["equal_power", "linear"] = "equal_power"
+
+
+# Fields an AudioEvent gained in 0.4.0 (a document declaring an older version must not use them).
+AUDIO_FIELDS_040 = frozenset(
+    {
+        "length",
+        "slice",
+        "reverse",
+        "loop",
+        "loop_xfade",
+        "stretch",
+        "pitch",
+        "gain_db",
+        "fade_in",
+        "fade_out",
+        "fade_shape",
+    }
+)
 
 
 Event = Annotated[NoteEvent | SynthEvent | AudioEvent, Field(discriminator="kind")]
@@ -194,7 +277,7 @@ def speaker_layout(name: str) -> SpeakerLayout:
 
 
 class SectionSpan(_Strict):
-    """One played instance of a source `section`, in form order (0.4.0).
+    """One played instance of a source `section`, in form order (0.5.0).
 
     `start`/`end` are absolute seconds; `occurrence` counts the instances of the same
     section name so far (1-based), so `form [A, B, A]` gives A#1, B#1, A#2.
@@ -257,7 +340,7 @@ class MusicIR(_Strict):
     buses: list[Bus] = []
     tracks: list[Track]
     speakers: SpeakerLayout | None = None  # 0.3.0: null = legacy pan / equal-ring panning
-    form: list[SectionSpan] = []  # 0.4.0: section instances in time order (empty = no form)
+    form: list[SectionSpan] = []  # 0.5.0: section instances in time order (empty = no form)
     meta: dict[str, ParamValue] = {}
     provenance: Provenance
 

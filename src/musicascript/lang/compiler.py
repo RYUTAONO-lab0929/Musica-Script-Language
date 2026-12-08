@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import math
+import re
 from dataclasses import dataclass, field
 
 from musicascript import tuning as T
@@ -34,7 +35,16 @@ MAX_CHOICES = 256  # candidates of one choose(...)
 MAX_NOTE_PARAMS = 32  # entries of one per-note parameter map
 MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
 MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
-BUILTIN_FUNCTIONS = ("transpose", "retrograde", "invert", "augment", "concat", "loop", "choose")
+BUILTIN_FUNCTIONS = (
+    "transpose",
+    "retrograde",
+    "invert",
+    "augment",
+    "concat",
+    "loop",
+    "choose",
+    "audio",
+)
 MAX_FX_PER_BUS = 16  # same caps as the standalone runtime (each curved effect is a full pass)
 MAX_CONTROLS_PER_BUS = 64
 DEFAULT_TAIL_S = 2.0
@@ -244,7 +254,7 @@ def compile_piece(
     bus_ids = {b.id for b in buses}
 
     # parts that compile to tracks (name -> (declaration, instrument kind))
-    valid: dict[str, tuple[A.PartDecl, str]] = {}
+    valid: dict[str, tuple[A.PartDecl, IR.DeviceDef]] = {}
     seen_parts: set[str] = set()
     for part in piece.parts:
         if part.name in seen_parts:
@@ -265,15 +275,15 @@ def compile_piece(
         if inst_dev is None:  # instrument declaration itself was invalid (already reported)
             continue
         if part.name not in valid:
-            valid[part.name] = (part, inst_dev.kind)
+            valid[part.name] = (part, inst_dev)
 
     tracks: list[IR.Track] = []
     form: list[IR.SectionSpan] = []
     try:
         events: dict[str, list[IR.NoteEvent | IR.SynthEvent | IR.AudioEvent]] = {}
         controls_by_part: dict[str, list[IR.ControlCurve]] = {}
-        for name, (part, kind) in valid.items():
-            events[name], controls_by_part[name] = _part_material(part, kind, ctx)
+        for name, (part, idev) in valid.items():
+            events[name], controls_by_part[name] = _part_material(part, idev, ctx)
         form = _form(piece, valid, events, seen_parts, ctx)
         for name, (part, _) in valid.items():
             evs = events[name]
@@ -1007,6 +1017,14 @@ def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None
     env = env or {}
     fn = c.func
     known = ("transpose", "invert", "augment", "retrograde", "loop", "concat")
+    if fn == "audio":
+        ctx.err(
+            "MS290",
+            "audio(...) is an event, not part of a sequence",
+            c.span,
+            "write it directly after 'at <time>:' or 'repeat ...:'",
+        )
+        return []
     if fn not in known:
         ctx.err(
             "MS264",
@@ -1122,6 +1140,370 @@ def _scale(n: _Note, ratio: float) -> _Note:
     )
 
 
+# ---------------------------------------------------------------- audio events (IR 0.4.0)
+AUDIO_ARGS = {
+    "asset": "registry asset id (default: the part's sampler asset)",
+    "dur": "sounding duration in the piece (s, ms or b)",
+    "offset": "start of the region in the asset (s, ms)",
+    "length": "length of the region in the asset (s, ms)",
+    "onset": "play the n-th onset slice of the region (0-based)",
+    "slice": "play the n-th slice of the region (with of: or cuts:)",
+    "of": "number of equal slices",
+    "cuts": "slice boundaries in seconds from the region start",
+    "reverse": "true / false",
+    "loop": "true / false: repeat the material until dur",
+    "xfade": "loop crossfade (s, ms)",
+    "stretch": "time-stretch factor (duration x, pitch kept)",
+    "pitch": "pitch shift: cents (c), semitones (st) or a frequency ratio",
+    "rate": "varispeed ratio (pitch and speed together)",
+    "gain": "gain in dB",
+    "fade_in": "fade-in (s, ms)",
+    "fade_out": "fade-out (s, ms)",
+    "fade": "fade shape: equal_power or linear",
+}
+_ASSET_ID_RE = re.compile(IR.ASSET_ID_PATTERN)
+
+
+def _audio_call(expr: A.Expr, ctx: _Ctx) -> A.Call | None:
+    """`audio(...)` behind the event expression, following `let` names."""
+    for _ in range(MAX_LET_DEPTH):
+        if isinstance(expr, A.Call):
+            return expr if expr.func == "audio" else None
+        if isinstance(expr, A.NameRef) and expr.name in ctx.lets:
+            expr = ctx.lets[expr.name]
+            continue
+        return None
+    return None
+
+
+class _AudioArgs:
+    """Typed access to the keyword arguments of one `audio(...)` call (errors: MS290)."""
+
+    def __init__(self, call: A.Call, ctx: _Ctx) -> None:
+        self.ctx = ctx
+        self.call = call
+        self.pos = [a for a in call.args if a.name is None]
+        self.kw: dict[str, A.Arg] = {}
+        for a in call.args:
+            if a.name is None:
+                continue
+            if a.name not in AUDIO_ARGS:
+                ctx.err(
+                    "MS290",
+                    f"audio() has no argument '{a.name}'",
+                    a.span,
+                    "arguments: " + ", ".join(AUDIO_ARGS),
+                )
+            elif a.name in self.kw:
+                ctx.err("MS290", f"audio() argument '{a.name}' given twice", a.span)
+            self.kw[a.name] = a
+        if len(self.pos) > 1 or (self.pos and "asset" in self.kw):
+            ctx.err("MS290", "audio() takes at most one positional argument (the asset id)")
+
+    def __contains__(self, name: str) -> bool:
+        return name in self.kw
+
+    def value(self, name: str) -> A.Value:
+        return self.kw[name].value
+
+    def bad(self, name: str, what: str) -> None:
+        self.ctx.err("MS290", f"audio() {name} expects {what}", self.kw[name].span)
+
+    def src_time(self, name: str, default: float, hi: float = MAX_DURATION_S) -> float:
+        """A time in the asset (s or ms, or a plain number of seconds)."""
+        if name not in self.kw:
+            return default
+        v = self.kw[name].value
+        if isinstance(v, A.Quantity) and v.unit in ("s", "ms"):
+            t = v.value / 1000.0 if v.unit == "ms" else v.value
+        elif isinstance(v, A.Number):
+            t = v.value
+        else:
+            self.bad(name, "a time in s or ms (asset time, not beats)")
+            return default
+        if not 0 <= t <= hi:
+            self.ctx.err("MS290", f"audio() {name} = {t:g}s outside 0..{hi:g}s", self.kw[name].span)
+            return default
+        return t
+
+    def number(self, name: str, default: float, lo: float, hi: float) -> float:
+        if name not in self.kw:
+            return default
+        v = self.kw[name].value
+        if not isinstance(v, A.Number):
+            self.bad(name, "a number")
+            return default
+        if not lo <= v.value <= hi:
+            self.ctx.err(
+                "MS290", f"audio() {name} = {v.value:g} outside {lo:g}..{hi:g}", self.kw[name].span
+            )
+            return default
+        return v.value
+
+    def index(self, name: str) -> int | None:
+        if name not in self.kw:
+            return None
+        v = self.kw[name].value
+        if not isinstance(v, A.Number) or v.value != int(v.value) or v.value < 0:
+            self.bad(name, "a whole number >= 0")
+            return None
+        if v.value >= IR.MAX_SLICES:
+            self.bad(name, f"a number below {IR.MAX_SLICES}")
+            return None
+        return int(v.value)
+
+    def flag(self, name: str) -> bool:
+        if name not in self.kw:
+            return False
+        v = self.kw[name].value
+        if isinstance(v, A.NameRef) and v.name in ("true", "false"):
+            return v.name == "true"
+        self.bad(name, "true or false")
+        return False
+
+    def word(self, name: str, choices: tuple[str, ...], default: str) -> str:
+        if name not in self.kw:
+            return default
+        v = self.kw[name].value
+        w = v.name if isinstance(v, A.NameRef) else v.value if isinstance(v, A.String) else ""
+        if w in choices:
+            return w
+        self.bad(name, " or ".join(choices))
+        return default
+
+
+def _audio_asset(args: _AudioArgs, inst: IR.DeviceDef, ctx: _Ctx) -> str | None:
+    """Explicit asset id, else the asset of the part's sampler. Registry ids only."""
+    span = args.call.span
+    av = args.value("asset") if "asset" in args else (args.pos[0].value if args.pos else None)
+    asset: str | None = None
+    if av is not None:
+        if isinstance(av, A.String):
+            asset = av.value
+        else:
+            ctx.err("MS291", 'audio() asset must be a string id, e.g. "audio_0123..."', span)
+            return None
+    elif inst.kind == "sampler" and isinstance(inst.params.get("asset"), str):
+        asset = str(inst.params["asset"])
+    else:
+        ctx.err("MS291", "audio() needs an asset id (or a part on a sampler instrument)", span)
+        return None
+    if not _ASSET_ID_RE.match(asset):
+        ctx.err(
+            "MS291",
+            f"'{asset}' is not a registry asset id (paths are not allowed)",
+            span,
+            "use an id from `musica assets list --kind audio`",
+        )
+        return None
+    return asset
+
+
+def _audio_pitch(args: _AudioArgs) -> float:
+    """Pitch shift in cents: `350c`, `-2st`, or a frequency ratio such as 1.5 or 1.75."""
+    if "pitch" not in args:
+        return 0.0
+    pv = args.value("pitch")
+    if isinstance(pv, A.Quantity) and pv.unit in ("c", "st"):
+        cents = pv.value * (100.0 if pv.unit == "st" else 1.0)
+    elif isinstance(pv, A.Number) and pv.value > 0:
+        cents = 1200.0 * math.log2(pv.value)
+        if pv.value >= 2 and pv.value == int(pv.value):
+            args.ctx.warn(
+                "MS297",
+                f"pitch: {pv.value:g} is a frequency ratio ({cents:+.1f}c), not semitones",
+                args.kw["pitch"].span,
+                f"write {pv.value:g}st or {pv.value * 100:g}c for a shift in semitones",
+            )
+    else:
+        args.bad("pitch", "cents (c), semitones (st) or a positive frequency ratio")
+        return 0.0
+    if not -4800 <= cents <= 4800:
+        args.bad("pitch", f"a shift within -4800..4800c (got {cents:.1f}c)")
+        return 0.0
+    return cents
+
+
+def _audio_slice(args: _AudioArgs, length: float | None, ctx: _Ctx) -> IR.AudioSlice | None:
+    span = args.call.span
+    if "onset" in args and "slice" in args:
+        ctx.err("MS292", "use either onset: or slice:, not both", span)
+        return None
+    if "onset" in args:
+        if "of" in args or "cuts" in args:
+            ctx.err("MS292", "onset: takes no of: or cuts:", span)
+            return None
+        i = args.index("onset")
+        return None if i is None else IR.AudioSlice(by="onsets", index=i)
+    if "slice" not in args:
+        if "of" in args or "cuts" in args:
+            ctx.err("MS292", "of: / cuts: need slice: <n>", span)
+        return None
+    i = args.index("slice")
+    if ("of" in args) == ("cuts" in args):
+        ctx.err("MS292", "slice: needs exactly one of of: <count> or cuts: [<s>, ...]", span)
+        return None
+    if i is None:
+        return None
+    if "of" in args:
+        cnt = args.index("of")
+        if cnt is None or cnt == 0:
+            return None
+        if i >= cnt:
+            ctx.err("MS292", f"slice {i} does not exist in {cnt} slices", span)
+            return None
+        return IR.AudioSlice(by="count", index=i, count=cnt)
+    cv = args.value("cuts")
+    items = cv.items if isinstance(cv, A.ListValue) else ()
+    cuts: list[float] = []
+    for it in items:
+        if isinstance(it, A.Number):
+            cuts.append(it.value)
+        elif isinstance(it, A.Quantity) and it.unit in ("s", "ms"):
+            cuts.append(it.value / 1000.0 if it.unit == "ms" else it.value)
+    cspan = args.kw["cuts"].span
+    if not items or len(cuts) != len(items) or len(cuts) >= IR.MAX_SLICES:
+        ctx.err("MS292", "cuts: expects a list of times in s or ms", cspan)
+    elif any(c <= 0 for c in cuts) or cuts != sorted(set(cuts)):
+        ctx.err("MS292", "cuts: must be positive and strictly ascending", cspan)
+    elif length is not None and cuts[-1] >= length:
+        ctx.err("MS292", "cuts: must lie inside length:", cspan)
+    elif i > len(cuts):
+        ctx.err("MS292", f"slice {i} does not exist ({len(cuts) + 1} slices)", span)
+    else:
+        return IR.AudioSlice(by="times", index=i, times=cuts)
+    return None
+
+
+def _audio_clamp_warnings(
+    args: _AudioArgs,
+    dur: float,
+    length: float | None,
+    sl: IR.AudioSlice | None,
+    loop: bool,
+    ctx: _Ctx,
+) -> None:
+    """MS296 (warning): fades or the loop crossfade that the runtime will shorten. Each fade
+    is clamped to half the sounding length (at most `dur`), the loop crossfade to half the
+    looped material (known here only for a region `length` without onset slicing)."""
+    span = args.call.span
+    fi, fo = args.src_time("fade_in", 0.002), args.src_time("fade_out", 0.002)
+    if fi > dur / 2 or fo > dur / 2:
+        ctx.warn(
+            "MS296",
+            f"fade_in ({fi:g}s) / fade_out ({fo:g}s) longer than half of dur ({dur:g}s): "
+            "each is shortened to half the sounding length",
+            span,
+        )
+    if not loop or "xfade" not in args or length is None:
+        return
+    material = length
+    if sl is not None and sl.by == "count" and sl.count:
+        material = length / sl.count
+    elif sl is not None and sl.by == "times":
+        bounds = [0.0, *sl.times, length]
+        material = bounds[sl.index + 1] - bounds[sl.index]
+    elif sl is not None:
+        return  # onset slices: length known only when rendering
+    xf = args.src_time("xfade", 0.01, 10.0)
+    if xf > material / 2:
+        ctx.warn(
+            "MS296",
+            f"xfade ({xf:g}s) longer than half the looped material ({material:g}s): "
+            "it is shortened to half of it",
+            span,
+        )
+
+
+def _audio_event(
+    call: A.Call, start: float, vel: float, inst: IR.DeviceDef, ctx: _Ctx
+) -> IR.AudioEvent | None:
+    """Compile `audio(...)`. Asset-time arguments (offset, length, cuts, fades, xfade) are
+    seconds of the asset; `dur` is piece time and may be in beats (measured at the event)."""
+    span = call.span
+    n_err = len(ctx.diags)
+    if inst.kind.startswith("plugin."):
+        ctx.err(
+            "MS294",
+            "audio events cannot be played by a plugin instrument part",
+            span,
+            "put them on a part whose instrument is e.g. a sampler",
+        )
+        return None
+    args = _AudioArgs(call, ctx)
+    asset = _audio_asset(args, inst, ctx)
+    offset = args.src_time("offset", 0.0)
+    length: float | None = args.src_time("length", 0.0) if "length" in args else None
+    if length is not None and length <= 0:
+        args.bad("length", "a positive time")
+        length = None
+    stretch = args.number("stretch", 1.0, 1 / 16, 16)
+    rate = args.number("rate", 1.0, 1 / 16, 16)
+    cents = _audio_pitch(args)
+    if not 1 / 16 <= rate * 2 ** (cents / 1200) <= 16:
+        ctx.err("MS290", "audio() rate x pitch ratio must stay within 1/16..16", span)
+    gain = 0.0
+    if "gain" in args:
+        g = args.value("gain")
+        if isinstance(g, A.Quantity) and g.unit == "db" or isinstance(g, A.Number):
+            gain = g.value
+            if not -120 <= gain <= 24:
+                args.bad("gain", "a gain within -120..24 dB")
+        else:
+            args.bad("gain", "decibels (dB)")
+    shape = args.word("fade", ("equal_power", "linear"), "equal_power")
+    sl = _audio_slice(args, length, ctx)
+    loop = args.flag("loop")
+
+    dur: float | None = None
+    if "dur" in args:
+        dv = args.value("dur")
+        if isinstance(dv, A.Quantity) and dv.unit in ("s", "ms", "b"):
+            dur = _dur_seconds_at(dv, start, ctx)
+        elif isinstance(dv, A.Number):
+            dur = dv.value
+        else:
+            args.bad("dur", "a duration (s, ms or b)")
+        if dur is not None and dur <= 0:
+            args.bad("dur", "a positive duration")
+            dur = None
+    elif length is not None and sl is None and not loop:
+        dur = length * stretch / rate  # the whole region, time-stretched
+    elif not any(d.severity == "error" for d in ctx.diags[n_err:]):
+        ctx.err(
+            "MS293",
+            "audio() needs dur: here (the material length is only known when rendering)",
+            span,
+            "add dur: <time>, or give length: without slicing or looping",
+        )
+    if dur is None or asset is None or any(d.severity == "error" for d in ctx.diags[n_err:]):
+        return None
+    _audio_clamp_warnings(args, dur, length, sl, loop, ctx)
+    try:
+        return IR.AudioEvent(
+            start=start,
+            dur=dur,
+            asset=asset,
+            offset=offset,
+            length=length,
+            slice=sl,
+            reverse=args.flag("reverse"),
+            loop=loop,
+            loop_xfade=args.src_time("xfade", 0.01, 10.0),
+            rate=rate,
+            stretch=stretch,
+            pitch=cents,
+            gain_db=gain,
+            fade_in=args.src_time("fade_in", 0.002),
+            fade_out=args.src_time("fade_out", 0.002),
+            fade_shape="linear" if shape == "linear" else "equal_power",
+            velocity=vel,
+        )
+    except ValueError as e:  # pydantic checks not covered above
+        ctx.err("MS290", f"audio(): {e}", span)
+        return None
+
+
 # ---------------------------------------------------------------- parts and sections
 Events = list[IR.NoteEvent | IR.SynthEvent | IR.AudioEvent]
 
@@ -1142,12 +1524,24 @@ def _rel_seconds(q: A.Quantity, origin: float, ctx: _Ctx, span: A.Span) -> float
 
 
 def _place(
-    start: float, ev: A.Event, span: A.Span, events: Events, pitched: bool, ctx: _Ctx
+    start: float, ev: A.Event, span: A.Span, events: Events, inst: IR.DeviceDef, ctx: _Ctx
 ) -> None:
+    pitched = inst.kind not in ("synth.noise",)
     vel = 0.8 if ev.velocity is None else ev.velocity
     if not 0 <= vel <= 1:
         ctx.err("MS270", f"velocity {vel} must be within 0..1", span)
         vel = min(max(vel, 0.0), 1.0)
+    audio_call = _audio_call(ev.expr, ctx)
+    if audio_call is not None:
+        aev = _audio_event(audio_call, start, vel, inst, ctx)
+        if aev is not None:
+            if start + aev.dur > MAX_DURATION_S:
+                ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
+                return
+            ref = IR.SourceRef(line=span[0], beat=round(ctx.tempo.beats(start), 6))
+            events.append(aev.model_copy(update={"source": ref}))
+            ctx.n_events += 1
+        return
     if isinstance(ev.expr, A.Tone):
         dur = _dur_seconds_at(ev.expr.dur, start, ctx)
         f = _pitch_freq(ev.expr.pitch, ctx, {}, 0)[0] if ev.expr.pitch is not None else None
@@ -1209,13 +1603,13 @@ def _place(
 
 
 def _place_items(
-    items: tuple[A.PartItem, ...], origin: float, events: Events, pitched: bool, ctx: _Ctx
+    items: tuple[A.PartItem, ...], origin: float, events: Events, inst: IR.DeviceDef, ctx: _Ctx
 ) -> None:
     """Place the `at` / `repeat` statements of `items`, with times relative to `origin`."""
     for item in items:
         if isinstance(item, A.AtStmt):
             start = _rel_seconds(item.time, origin, ctx, item.span)
-            _place(start, item.event, item.span, events, pitched, ctx)
+            _place(start, item.event, item.span, events, inst, ctx)
         elif isinstance(item, A.RepeatStmt):
             if not 1 <= item.count <= MAX_REPEAT:
                 ctx.err("MS263", f"repeat count must be 1..{MAX_REPEAT}", item.span)
@@ -1231,19 +1625,19 @@ def _place_items(
                 else:
                     pos = A.Quantity(q.value + i * item.every.value, q.unit)
                     start = _rel_seconds(pos, origin, ctx, item.span)
-                _place(start, item.event, item.span, events, pitched, ctx)
+                _place(start, item.event, item.span, events, inst, ctx)
                 if ctx.n_events > MAX_EVENTS or cursor > MAX_DURATION_S:
                     break
 
 
 def _part_material(
-    part: A.PartDecl, inst_kind: str, ctx: _Ctx
+    part: A.PartDecl, inst: IR.DeviceDef, ctx: _Ctx
 ) -> tuple[Events, list[IR.ControlCurve]]:
     events: Events = []
     controls: list[IR.ControlCurve] = []
-    pitched = inst_kind not in ("synth.noise",)
+    inst_kind = inst.kind
     _place_items(
-        tuple(i for i in part.items if not isinstance(i, A.ControlStmt)), 0.0, events, pitched, ctx
+        tuple(i for i in part.items if not isinstance(i, A.ControlStmt)), 0.0, events, inst, ctx
     )
     for item in part.items:
         if isinstance(item, A.ControlStmt):
@@ -1257,7 +1651,7 @@ def _part_material(
 
 def _form(
     piece: A.Piece,
-    valid: dict[str, tuple[A.PartDecl, str]],
+    valid: dict[str, tuple[A.PartDecl, IR.DeviceDef]],
     events: dict[str, Events],
     declared_parts: set[str],
     ctx: _Ctx,
@@ -1318,10 +1712,10 @@ def _form(
             for sp in sec.parts:
                 if sp.part not in valid:
                     continue  # unknown or invalid part (reported)
-                part, kind = valid[sp.part]
+                inst = valid[sp.part][1]
                 evs = events[sp.part]
                 before = len(evs)
-                _place_items(sp.items, origin, evs, kind not in ("synth.noise",), ctx)
+                _place_items(sp.items, origin, evs, inst, ctx)
                 material_end = max([material_end] + [e.start + e.dur for e in evs[before:]])
             if sec.length is not None:
                 end = origin + _dur_seconds_at(sec.length, origin, ctx)

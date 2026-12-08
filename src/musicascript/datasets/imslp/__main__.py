@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
         help="storage root on an external volume, e.g. /Volumes/X/MusicaScript-Datasets/IMSLP",
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("collect", help="collect metadata (and robots-permitted files)")
+    c = sub.add_parser("collect", help="collect metadata (files only with --allow-downloads)")
     c.add_argument(
         "--composer",
         action="append",
@@ -29,7 +29,17 @@ def main(argv: list[str] | None = None) -> int:
         help="IMSLP category name, e.g. 'Bach, Johann Sebastian'",
     )
     c.add_argument("--max-works", type=int, default=10, help="per composer; 0 = all")
-    c.add_argument("--no-downloads", action="store_true")
+    c.add_argument(
+        "--allow-downloads",
+        action="store_true",
+        help="also try to download files (each URL still checked against robots.txt; "
+        "IMSLP currently disallows all file paths, so this only records blocked_robots)",
+    )
+    c.add_argument(
+        "--no-downloads",
+        action="store_true",
+        help="no-op, kept for compatibility (downloads are off unless --allow-downloads)",
+    )
     sub.add_parser("status")
     sub.add_parser("verify", help="re-hash and re-check every stored file")
     imp = sub.add_parser("import-file", help="register a file you downloaded manually")
@@ -43,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
             root=args.root,
             composers=args.composer,
             max_works=args.max_works or None,
-            try_downloads=not args.no_downloads,
+            try_downloads=args.allow_downloads and not args.no_downloads,
         )
         print(json.dumps(collect(cfg, guard=guard), indent=2, ensure_ascii=False))
         return 0
@@ -63,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
                 if hashes(p)[1] != r["sha256"]:
                     raise CorruptFile("sha256 mismatch")
                 check_file(p, r["format"])
-            except (OSError, CorruptFile) as exc:
+            except (OSError, RuntimeError, CorruptFile) as exc:
                 bad += 1
                 print(f"BAD {r['local_path']}: {exc}")
         print(json.dumps({"checked": True, "bad": bad}))
@@ -77,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         outcome = store_file(guard, con, rows[0]["id"], args.path, "imported")
-    except (CorruptFile, CollectorStopped) as exc:
+    except (CorruptFile, CollectorStopped, OSError) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 1
     print(outcome)

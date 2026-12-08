@@ -57,15 +57,18 @@ def check_file(path: Path, fmt: str) -> None:
 
         try:
             info = sf.info(str(path))
-        except RuntimeError as exc:
+            if info.frames <= 0:
+                raise CorruptFile("audio has no frames")
+            with sf.SoundFile(str(path)) as snd:  # decode the last block to detect truncation
+                snd.seek(max(0, info.frames - 1024))
+                snd.read(1024)
+        except (RuntimeError, TypeError, ValueError) as exc:  # LibsndfileError is RuntimeError
+            if isinstance(exc, CorruptFile):
+                raise
             raise CorruptFile(f"audio unreadable: {exc}") from exc
-        if info.frames <= 0:
-            raise CorruptFile("audio has no frames")
-        with sf.SoundFile(str(path)) as snd:  # decode the last block to detect truncation
-            snd.seek(max(0, info.frames - 1024))
-            snd.read(1024)
     elif fmt == "mp3":
-        if not (head.startswith(b"ID3") or (head[0] == 0xFF and head[1] & 0xE0 == 0xE0)):
+        frame_sync = len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0
+        if not (head.startswith(b"ID3") or frame_sync):
             raise CorruptFile("MP3 frame sync / ID3 header missing")
     elif fmt in ("xml", "musicxml", "mei"):
         _check_xml(path)

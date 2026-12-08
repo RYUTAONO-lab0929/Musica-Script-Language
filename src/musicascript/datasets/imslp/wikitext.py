@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field
+
+# Bump when parsing output changes: stored pages with an older version are re-parsed offline.
+PARSER_VERSION = 1
 
 _HEADER = re.compile(r"^(=+)\s*(.*?)\s*\1\s*$")
 _LINK = re.compile(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]")
@@ -149,23 +153,38 @@ class WorkInfo:
     files: list[FileEntry]
 
 
-def _section_at(text: str, offset: int) -> str:
-    heads: list[str] = []
-    for line in text[:offset].splitlines():
-        m = _HEADER.match(line.strip())
-        if m:
-            level = len(m.group(1))
-            heads = [h for h in heads if int(h.split("\x00")[0]) < level]
-            heads.append(f"{level}\x00{clean(m.group(2))}")
-    return " / ".join(h.split("\x00")[1] for h in heads)
+class SectionIndex:
+    """Heading path (e.g. ``Arrangements / For Piano``) at any offset, in O(log n) per lookup.
+
+    A heading applies from the end of its line onward.
+    """
+
+    def __init__(self, text: str) -> None:
+        self._ends: list[int] = []
+        self._paths: list[str] = []
+        heads: list[tuple[int, str]] = []
+        pos = 0
+        for line in text.splitlines(keepends=True):
+            m = _HEADER.match(line.strip())
+            if m:
+                level = len(m.group(1))
+                heads = [h for h in heads if h[0] < level] + [(level, clean(m.group(2)))]
+                self._ends.append(pos + len(line.splitlines()[0]))
+                self._paths.append(" / ".join(h[1] for h in heads))
+            pos += len(line)
+
+    def at(self, offset: int) -> str:
+        i = bisect_right(self._ends, offset) - 1
+        return self._paths[i] if i >= 0 else ""
 
 
 def parse_work(wikitext: str) -> WorkInfo:
     files: list[FileEntry] = []
+    sections = SectionIndex(wikitext)
     for kind, tpl in (("score", "imslpfile"), ("recording", "imslpaudio")):
         for start, body in _template_blocks(wikitext, tpl):
             f = parse_fields(body)
-            section = _section_at(wikitext, start)
+            section = sections.at(start)
             n = 1
             while f.get(f"File Name {n}"):
                 files.append(

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import shutil
 import sqlite3
+import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +35,30 @@ def volume_mount(path: Path) -> Path:
     return Path("/", "Volumes", parts[2])
 
 
+def diskutil_internal(mount: Path) -> bool | None:
+    """macOS: True if `diskutil` reports the volume as internal; None if unknown.
+
+    Tolerates diskutil being absent (non-macOS) or failing (e.g. volume not mounted).
+    """
+    try:
+        out = subprocess.run(  # noqa: S603 (fixed argv, no shell)
+            ["/usr/sbin/diskutil", "info", "-plist", str(mount)],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        info = plistlib.loads(out.stdout)
+    except (plistlib.InvalidFileException, ValueError):
+        return None
+    internal = info.get("Internal") if isinstance(info, dict) else None
+    return internal if isinstance(internal, bool) else None
+
+
 @dataclass
 class StorageGuard:
     """Checks that the storage root is on a mounted external volume with space."""
@@ -40,18 +67,24 @@ class StorageGuard:
     min_reserve_bytes: int = MIN_RESERVE_BYTES
     reserve_fraction: float = RESERVE_FRACTION
     allow_internal: bool = False  # tests only
+    internal_probe: Callable[[Path], bool | None] = diskutil_internal
 
     def __post_init__(self) -> None:
-        self.root = Path(os.path.abspath(self.root))
+        # Resolve symlinks first: /Volumes/<boot volume> is a symlink to "/", and a root
+        # given through any symlink must be judged by where it really is.
+        self.root = Path(os.path.realpath(self.root))
         if not self.allow_internal:
             self.mount = volume_mount(self.root)
-            if self.mount.is_symlink():
-                raise ValueError(f"{self.mount} is a symlink (internal disk alias)")
+            if self.internal_probe(self.mount) is True:
+                raise ValueError(f"{self.mount} is an internal disk (diskutil)")
         else:
             self.mount = self.root
 
     def _check_mounted(self) -> None:
         if not self.allow_internal:
+            real = Path(os.path.realpath(self.root))
+            if real != self.root or volume_mount(real) != self.mount:
+                raise CollectorStopped(f"storage root now resolves elsewhere: {real}")
             if not os.path.ismount(self.mount):
                 raise CollectorStopped(f"volume not mounted: {self.mount}")
             if os.stat(self.mount).st_dev == os.stat("/").st_dev:
@@ -63,19 +96,29 @@ class StorageGuard:
         total = shutil.disk_usage(self.mount).total
         return max(self.min_reserve_bytes, int(total * self.reserve_fraction))
 
-    def check(self, incoming_bytes: int = 0) -> int:
-        """Raise CollectorStopped unless mounted and space stays above the reserve."""
+    def _free_and_reserve(self) -> tuple[int, int]:
         try:
             self._check_mounted()
             usage = shutil.disk_usage(self.mount)
-        except OSError as exc:  # device vanished mid-check
+        except (OSError, ValueError) as exc:  # device vanished mid-check
             raise CollectorStopped(f"storage unavailable: {exc}") from exc
-        reserve = max(self.min_reserve_bytes, int(usage.total * self.reserve_fraction))
-        if usage.free - incoming_bytes < reserve:
+        return usage.free, max(self.min_reserve_bytes, int(usage.total * self.reserve_fraction))
+
+    def check(self, incoming_bytes: int = 0) -> int:
+        """Raise CollectorStopped unless mounted and space stays above the reserve."""
+        free, reserve = self._free_and_reserve()
+        if free - incoming_bytes < reserve:
             raise CollectorStopped(
-                f"free space {usage.free} - {incoming_bytes} would go below reserve {reserve}"
+                f"free space {free} - {incoming_bytes} would go below reserve {reserve}"
             )
-        return usage.free
+        return free
+
+    def headroom(self) -> int:
+        """Bytes that may still be written above the reserve; stops if already breached."""
+        free, reserve = self._free_and_reserve()
+        if free < reserve:
+            raise CollectorStopped(f"free space {free} is below reserve {reserve}")
+        return free - reserve
 
     def ensure_dirs(self) -> None:
         self._check_mounted()
@@ -88,12 +131,12 @@ CREATE TABLE IF NOT EXISTS composers(
   id TEXT PRIMARY KEY,            -- IMSLP category title, e.g. 'Bach, Johann Sebastian'
   name TEXT, birth_date TEXT, death_date TEXT, birth_year INTEGER, death_year INTEGER,
   period TEXT, nationality TEXT, source_url TEXT, raw_wikitext TEXT,
-  list_continue TEXT, list_done INTEGER DEFAULT 0, fetched_at TEXT);
+  list_continue TEXT, list_done INTEGER DEFAULT 0, fetched_at TEXT, parser_version INTEGER);
 CREATE TABLE IF NOT EXISTS works(
   pageid INTEGER PRIMARY KEY, composer_id TEXT, page_title TEXT, title TEXT, opus TEXT,
   composition_year TEXT, instrumentation TEXT, genre TEXT, piece_style TEXT, key TEXT,
   language TEXT, source_url TEXT, revid INTEGER, raw_wikitext TEXT,
-  status TEXT DEFAULT 'listed', fetched_at TEXT);
+  status TEXT DEFAULT 'listed', fetched_at TEXT, parser_version INTEGER);
 CREATE TABLE IF NOT EXISTS files(
   id INTEGER PRIMARY KEY, work_pageid INTEGER, kind TEXT, file_name TEXT, section TEXT,
   description TEXT, edition TEXT, editor TEXT, arranger TEXT, image_type TEXT,
@@ -108,12 +151,29 @@ CREATE TABLE IF NOT EXISTS events(
 """
 
 
+# Columns added after the first release: (table, column, SQL type). Existing databases are
+# upgraded in place with ALTER TABLE ... ADD COLUMN (no rows are rewritten or dropped).
+MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+    ("composers", "parser_version", "INTEGER"),
+    ("works", "parser_version", "INTEGER"),
+)
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    for table, column, sql_type in MIGRATIONS:
+        cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+    con.commit()
+
+
 def open_db(root: Path) -> sqlite3.Connection:
     con = sqlite3.connect(root / STATE_DB, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=FULL")
     con.executescript(SCHEMA)
+    _migrate(con)
     return con
 
 

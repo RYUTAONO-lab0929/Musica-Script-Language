@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import fcntl
 import json
 import logging
 import os
@@ -17,10 +20,10 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from .http import BASE, FetchError, PoliteClient, RobotsDisallowed
+from .http import BASE, STOP_STATUSES, FetchError, PoliteClient, RobotsDisallowed, is_transient
 from .storage import CollectorStopped, StorageGuard, log_event, now_iso, open_db
 from .verify import CorruptFile, check_file, hashes
-from .wikitext import clean, parse_composer, parse_work
+from .wikitext import PARSER_VERSION, clean, parse_composer, parse_work
 
 log = logging.getLogger("musicascript.imslp")
 
@@ -36,7 +39,7 @@ class CollectorConfig:
     composers: list[str]
     max_works: int | None = 10  # per composer; None = all listed works
     formats: set[str] = field(default_factory=lambda: SCORE_FORMATS | AUDIO_FORMATS)
-    try_downloads: bool = True  # still subject to robots.txt
+    try_downloads: bool = False  # opt-in; even then every URL is checked against robots.txt
 
 
 def wiki_url(title: str) -> str:
@@ -93,12 +96,25 @@ def _composer(client: PoliteClient, con: sqlite3.Connection, name: str) -> None:
         return
     title = f"Category:{name}"
     data = client.api(
-        {"action": "query", "prop": "revisions", "rvprop": "content", "titles": title}
+        {"action": "query", "prop": "revisions", "rvprop": "content", "titles": title},
+        require=("query", "pages"),
     )
-    page = next(iter(data["query"]["pages"].values()))
+    pages = [p for p in data["query"]["pages"].values() if isinstance(p, dict)]
+    page = pages[0] if pages else {"missing": ""}
     if "missing" in page:
         raise FetchError(f"composer category not found: {title}")
-    _apply_composer(con, name, page["revisions"][0]["*"])
+    text = _revision_text(page)
+    if text is None:
+        raise FetchError(f"composer category has no readable revision: {title}")
+    _apply_composer(con, name, text)
+
+
+def _revision_text(page: dict[str, Any]) -> str | None:
+    revs = page.get("revisions")
+    if not isinstance(revs, list) or not revs or not isinstance(revs[0], dict):
+        return None
+    text = revs[0].get("*")
+    return text if isinstance(text, str) else None
 
 
 def _apply_composer(con: sqlite3.Connection, name: str, text: str) -> None:
@@ -106,12 +122,14 @@ def _apply_composer(con: sqlite3.Connection, name: str, text: str) -> None:
     title = f"Category:{name}"
     con.execute(
         """INSERT INTO composers(id,name,birth_date,death_date,birth_year,death_year,period,
-             nationality,source_url,raw_wikitext,fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+             nationality,source_url,raw_wikitext,fetched_at,parser_version)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET name=excluded.name, birth_date=excluded.birth_date,
              death_date=excluded.death_date, birth_year=excluded.birth_year,
              death_year=excluded.death_year, period=excluded.period,
              nationality=excluded.nationality, source_url=excluded.source_url,
-             raw_wikitext=excluded.raw_wikitext, fetched_at=excluded.fetched_at""",
+             raw_wikitext=excluded.raw_wikitext, fetched_at=excluded.fetched_at,
+             parser_version=excluded.parser_version""",
         (
             name,
             display_name(name),
@@ -124,6 +142,7 @@ def _apply_composer(con: sqlite3.Connection, name: str, text: str) -> None:
             wiki_url(title),
             text,
             now_iso(),
+            PARSER_VERSION,
         ),
     )
     con.commit()
@@ -149,8 +168,10 @@ def _list_works(
         }
         if row["list_continue"]:
             params["cmcontinue"] = row["list_continue"]
-        data = client.api(params)
+        data = client.api(params, require=("query", "categorymembers"))
         for m in data["query"]["categorymembers"]:
+            if not isinstance(m, dict) or "pageid" not in m or "title" not in m:
+                continue
             con.execute(
                 "INSERT OR IGNORE INTO works(pageid, composer_id, page_title, source_url, status)"
                 " VALUES (?,?,?,?, 'listed')",
@@ -190,14 +211,26 @@ def _parse_works(
                 "prop": "revisions",
                 "rvprop": "content|ids",
                 "pageids": "|".join(map(str, batch)),
-            }
+            },
+            require=("query", "pages"),
         )
+        seen: set[int] = set()
         for page in data["query"]["pages"].values():
-            pid = int(page["pageid"]) if "pageid" in page else None
-            if pid is None or "revisions" not in page:
+            if not isinstance(page, dict) or "pageid" not in page:
                 continue
+            pid = int(page["pageid"])
+            text = None if "missing" in page else _revision_text(page)
+            if pid not in batch or text is None:
+                continue
+            seen.add(pid)
             rev = page["revisions"][0]
-            _apply_work(con, pid, page.get("title", ""), rev.get("revid"), rev.get("*", ""))
+            _apply_work(con, pid, page.get("title", ""), rev.get("revid"), text)
+        for pid in batch:
+            if pid not in seen:  # deleted page or no readable revision: do not retry forever
+                con.execute(
+                    "UPDATE works SET status='missing', fetched_at=? WHERE pageid=?",
+                    (now_iso(), pid),
+                )
         con.commit()
 
 
@@ -218,9 +251,9 @@ def _apply_work(
     m = REDIRECT.match(text)
     if m:  # e.g. a work now attributed to another composer
         con.execute(
-            "UPDATE works SET status='redirect', title=?, revid=?, raw_wikitext=?, fetched_at=?"
-            " WHERE pageid=?",
-            (clean(m.group(1)), revid, text, now_iso(), pid),
+            "UPDATE works SET status='redirect', title=?, revid=?, raw_wikitext=?, fetched_at=?,"
+            " parser_version=? WHERE pageid=?",
+            (clean(m.group(1)), revid, text, now_iso(), PARSER_VERSION, pid),
         )
         return
     w = parse_work(text)
@@ -228,7 +261,7 @@ def _apply_work(
     con.execute(
         """UPDATE works SET title=?, opus=?, composition_year=?, instrumentation=?,
            genre=?, piece_style=?, key=?, language=?, revid=?, raw_wikitext=?,
-           status='parsed', fetched_at=? WHERE pageid=?""",
+           status='parsed', fetched_at=?, parser_version=? WHERE pageid=?""",
         (
             inf.get("Work Title") or page_title,
             inf.get("Opus/Catalogue Number"),
@@ -241,6 +274,7 @@ def _apply_work(
             revid,
             text,
             now_iso(),
+            PARSER_VERSION,
             pid,
         ),
     )
@@ -279,37 +313,53 @@ def _apply_work(
         )
 
 
-def reparse_stored(con: sqlite3.Connection) -> None:
-    """Re-apply the parsers to stored wikitext (no network); keeps parser fixes retroactive."""
+def reparse_stored(con: sqlite3.Connection) -> int:
+    """Re-apply the parsers to stored wikitext (no network); keeps parser fixes retroactive.
+
+    Only rows parsed by another PARSER_VERSION (or before versions were recorded) are
+    re-parsed. Returns the number of rows re-parsed.
+    """
+    stale = "raw_wikitext IS NOT NULL AND (parser_version IS NULL OR parser_version != ?)"
+    n = 0
     for r in con.execute(
-        "SELECT id, raw_wikitext FROM composers WHERE raw_wikitext IS NOT NULL"
+        f"SELECT id, raw_wikitext FROM composers WHERE {stale}", (PARSER_VERSION,)
     ).fetchall():
         _apply_composer(con, r["id"], r["raw_wikitext"])
+        n += 1
     rows = con.execute(
-        "SELECT pageid, page_title, revid, raw_wikitext FROM works WHERE raw_wikitext IS NOT NULL"
+        f"SELECT pageid, page_title, revid, raw_wikitext FROM works WHERE {stale}",
+        (PARSER_VERSION,),
     ).fetchall()
     for r in rows:
         _apply_work(con, r["pageid"], r["page_title"] or "", r["revid"], r["raw_wikitext"])
+        n += 1
     con.commit()
+    return n
 
 
 def _file_metadata(client: PoliteClient, guard: StorageGuard, con: sqlite3.Connection) -> None:
     rows = con.execute("SELECT id, file_name FROM files WHERE metadata_at IS NULL").fetchall()
     for i in range(0, len(rows), FILE_BATCH):
         _checkpoint(guard)
-        _imageinfo_batch(
-            client,
-            guard,
-            con,
-            {f"File:{r['file_name']}": r["id"] for r in rows[i : i + FILE_BATCH]},
-        )
+        titles: dict[str, list[int]] = {}
+        for r in rows[i : i + FILE_BATCH]:  # one file name may appear on several work pages
+            titles.setdefault(f"File:{r['file_name']}", []).append(r["id"])
+        _imageinfo_batch(client, guard, con, titles)
         con.commit()
 
 
 def _imageinfo_batch(
-    client: PoliteClient, guard: StorageGuard, con: sqlite3.Connection, titles: dict[str, int]
+    client: PoliteClient,
+    guard: StorageGuard,
+    con: sqlite3.Connection,
+    titles: dict[str, list[int]],
 ) -> None:
-    """Fetch imageinfo; on persistent errors split the batch, finally record per-file errors."""
+    """Fetch imageinfo for `titles` (title -> file row ids).
+
+    On 5xx/network errors or 414 the batch is split and retried; single titles that still
+    fail, and non-transient errors, are recorded per file. 401/403/429 and repeated failures
+    stop the run (CollectorStopped, raised by the client).
+    """
     try:
         data = client.api(
             {
@@ -317,48 +367,123 @@ def _imageinfo_batch(
                 "prop": "imageinfo",
                 "iiprop": "size|sha1|mime|url|timestamp",
                 "titles": "|".join(titles),
-            }
+            },
+            require=("query", "pages"),
+            count_failure=False,
         )
     except RobotsDisallowed:
         raise
     except FetchError as exc:
-        if len(titles) > 1:
+        if len(titles) > 1 and is_transient(exc):
             items = list(titles.items())
             half = len(items) // 2
             for part in (items[:half], items[half:]):
                 _checkpoint(guard)
                 _imageinfo_batch(client, guard, con, dict(part))
             return
-        fid = next(iter(titles.values()))
-        con.execute("UPDATE files SET error=? WHERE id=?", (f"metadata fetch failed: {exc}", fid))
-        log.error("file metadata failed for %s: %s", next(iter(titles)), exc)
+        client.record_failure(exc)  # may raise CollectorStopped
+        for title, fids in titles.items():
+            for fid in fids:
+                con.execute(
+                    "UPDATE files SET error=? WHERE id=?", (f"metadata fetch failed: {exc}", fid)
+                )
+            log.error("file metadata failed for %s: %s", title, exc)
         return
     q = data["query"]
-    norm = {n["from"]: n["to"] for n in q.get("normalized", [])}
-    by_title = {p["title"]: p for p in q["pages"].values()}
-    for title, fid in titles.items():
+    norm = {
+        n["from"]: n["to"]
+        for n in q.get("normalized", [])
+        if isinstance(n, dict) and "from" in n and "to" in n
+    }
+    by_title = {p["title"]: p for p in q["pages"].values() if isinstance(p, dict) and "title" in p}
+    for title, fids in titles.items():
         page = by_title.get(norm.get(title, title))
-        if page is None or "missing" in page or not page.get("imageinfo"):
-            con.execute(
-                "UPDATE files SET metadata_at=?, error=? WHERE id=?",
-                (now_iso(), "file page missing on IMSLP", fid),
-            )
+        info = page.get("imageinfo") if page is not None and "missing" not in page else None
+        if not isinstance(info, list) or not info or not isinstance(info[0], dict):
+            for fid in fids:
+                con.execute(
+                    "UPDATE files SET metadata_at=?, error=? WHERE id=?",
+                    (now_iso(), "file page missing on IMSLP", fid),
+                )
             continue
-        ii = page["imageinfo"][0]
-        url = ii.get("url", "")
-        con.execute(
-            """UPDATE files SET size_bytes=?, sha1_remote=?, mime=?, remote_url=?,
-               source_url=?, metadata_at=?, error=NULL WHERE id=?""",
-            (
-                ii.get("size"),
-                ii.get("sha1"),
-                ii.get("mime"),
-                ("https:" + url) if url.startswith("//") else url,
-                ii.get("descriptionurl", "").replace("http://", "https://"),
-                now_iso(),
-                fid,
-            ),
-        )
+        ii = info[0]
+        url = str(ii.get("url", ""))
+        for fid in fids:
+            con.execute(
+                """UPDATE files SET size_bytes=?, sha1_remote=?, mime=?, remote_url=?,
+                   source_url=?, metadata_at=?, error=NULL WHERE id=?""",
+                (
+                    ii.get("size"),
+                    ii.get("sha1"),
+                    ii.get("mime"),
+                    ("https:" + url) if url.startswith("//") else url,
+                    str(ii.get("descriptionurl", "")).replace("http://", "https://"),
+                    now_iso(),
+                    fid,
+                ),
+            )
+
+
+def _fsync_fd(fd: int) -> None:
+    """Flush to stable storage; on macOS F_FULLFSYNC also flushes the drive's write cache."""
+    full = getattr(fcntl, "F_FULLFSYNC", None)
+    if full is not None:
+        try:
+            fcntl.fcntl(fd, full)
+            return
+        except OSError:
+            pass  # not supported by this filesystem: fall back to fsync
+    os.fsync(fd)
+
+
+def _fsync_path(path: Path, *, directory: bool = False) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        _fsync_fd(fd)
+    except OSError:
+        if not directory:  # some filesystems cannot fsync a directory; data is already synced
+            raise
+    finally:
+        os.close(fd)
+
+
+def _copy_exclusive(src: Path, dest: Path) -> None:
+    """Copy `src` into a *new* file `dest` (O_EXCL); FileExistsError if it already exists."""
+    fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as out, src.open("rb") as inp:
+            shutil.copyfileobj(inp, out, 1 << 20)
+            out.flush()
+            _fsync_fd(out.fileno())
+    except BaseException:
+        dest.unlink(missing_ok=True)  # the partial file is ours (O_EXCL succeeded)
+        raise
+
+
+def _place_new(tmp: Path, dest: Path) -> bool:
+    """Put `tmp`'s content at `dest` without ever overwriting; True if we created `dest`."""
+    try:
+        os.link(tmp, dest)  # fails if dest exists: never overwrite
+    except FileExistsError:
+        return False
+    except OSError as exc:
+        if exc.errno not in (
+            errno.EPERM,
+            errno.ENOTSUP,
+            errno.EOPNOTSUPP,
+            errno.EXDEV,
+            errno.EMLINK,
+            errno.ENOSYS,
+            errno.EINVAL,
+        ):
+            raise
+        log.info("hard links unsupported on this volume (%s); using exclusive copy", exc)
+        try:
+            _copy_exclusive(tmp, dest)
+        except FileExistsError:
+            return False
+    _fsync_path(dest.parent, directory=True)
+    return True
 
 
 def store_file(
@@ -378,23 +503,22 @@ def store_file(
     check_file(src, row["format"])
     rel = Path("files") / sha256[:2] / f"{sha256}.{row['format']}"
     dest = guard.root / rel
-    if dest.exists():
-        if hashes(dest)[1] != sha256:
-            raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
-        outcome = "duplicate"
-    else:
+    created = False
+    if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + f".part-{os.getpid()}")
-        shutil.copyfile(src, tmp)
-        with tmp.open("rb") as fh:
-            os.fsync(fh.fileno())
         try:
-            os.link(tmp, dest)  # fails if dest appeared meanwhile: never overwrite
+            shutil.copyfile(src, tmp)
+            _fsync_path(tmp)
+            created = _place_new(tmp, dest)  # False: another writer created it meanwhile
         finally:
-            tmp.unlink()
-        if hashes(dest)[1] != sha256:
-            raise CorruptFile("copy verification failed")
-        outcome = "stored"
+            tmp.unlink(missing_ok=True)
+    if hashes(dest)[1] != sha256:
+        if created:  # only ever remove the blob this call just created
+            dest.unlink(missing_ok=True)
+            raise CorruptFile("copy verification failed; removed the new blob")
+        raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
+    outcome = "stored" if created else "duplicate"
     con.execute(
         "UPDATE files SET status=?, sha256=?, local_path=?, retrieved_at=?, error=NULL WHERE id=?",
         (status, sha256, str(rel), now_iso(), file_id),
@@ -413,23 +537,42 @@ def _downloads(
     for r in rows:
         if r["format"] not in cfg.formats:
             continue
-        _checkpoint(guard, r["size_bytes"] or 0)
-        if not client.allowed(r["remote_url"]):
+        if not client.allowed(r["remote_url"]):  # before any space check: no I/O wasted
             con.execute(
                 "UPDATE files SET status='blocked_robots', error=? WHERE id=?",
                 ("robots.txt disallows automated download of this URL", r["id"]),
             )
+            con.commit()
+            continue
+        _checkpoint(guard)  # stops on signal, unmount or when the reserve is already breached
+        if (r["size_bytes"] or 0) > guard.headroom():
+            _skip_space(con, r["id"], r["size_bytes"])
             continue
         tmp = guard.root / "incoming" / f"dl-{r['id']}.{r['format']}"
         try:
-            tmp.write_bytes(client.get(r["remote_url"]))
+            body = client.get(r["remote_url"])
+            if len(body) > guard.headroom():
+                _skip_space(con, r["id"], len(body))
+                continue
+            tmp.write_bytes(body)
             store_file(guard, con, r["id"], tmp, "downloaded")
         except RobotsDisallowed:
             con.execute("UPDATE files SET status='blocked_robots' WHERE id=?", (r["id"],))
-        except (FetchError, CorruptFile) as exc:
+        except (FetchError, CorruptFile, OSError) as exc:
+            if isinstance(exc, FetchError) and exc.status in STOP_STATUSES:
+                raise CollectorStopped(f"server refused access ({exc}); stopping") from exc
             con.execute("UPDATE files SET status='failed', error=? WHERE id=?", (str(exc), r["id"]))
         finally:
-            tmp.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+        con.commit()
+    con.commit()
+
+
+def _skip_space(con: sqlite3.Connection, file_id: int, size: int | None) -> None:
+    msg = f"{size} bytes would not fit above the free-space reserve"
+    log.warning("skipping file %s: %s", file_id, msg)
+    con.execute("UPDATE files SET status='skipped_space', error=? WHERE id=?", (msg, file_id))
     con.commit()
 
 
@@ -449,8 +592,17 @@ def collect(
     if not log.handlers:
         setup_logging(guard.root)
     con = open_db(guard.root)
-    client = client or PoliteClient(cache_dir=guard.root / "cache" / "api")
+    try:
+        return _run(cfg, client or PoliteClient(cache_dir=guard.root / "cache" / "api"), guard, con)
+    finally:
+        con.close()  # also on unexpected errors: never leave the WAL database open
+
+
+def _run(
+    cfg: CollectorConfig, client: PoliteClient, guard: StorageGuard, con: sqlite3.Connection
+) -> dict[str, Any]:
     client.log = lambda level, msg: getattr(log, level)(msg)
+    client.should_stop = lambda: _Stop.requested
     free = guard.check()
     log_event(
         con,
@@ -460,6 +612,7 @@ def collect(
             {
                 "composers": cfg.composers,
                 "max_works": cfg.max_works,
+                "downloads": cfg.try_downloads,
                 "free_bytes": free,
                 "reserve_bytes": guard.reserve_bytes(),
             }
@@ -469,7 +622,9 @@ def collect(
     with _signals():
         try:
             client.load_robots()
-            reparse_stored(con)
+            reparsed = reparse_stored(con)
+            if reparsed:
+                log.info("re-parsed %d stored pages with parser v%d", reparsed, PARSER_VERSION)
             for name in cfg.composers:
                 _checkpoint(guard)
                 try:
@@ -493,6 +648,7 @@ def collect(
             stopped = str(exc)
             log.warning("safe stop: %s", exc)
             try:
+                con.commit()
                 log_event(con, "warning", "safe stop", stopped)
             except sqlite3.Error:
                 pass
@@ -503,7 +659,6 @@ def collect(
         log_event(con, "info", "run finished", json.dumps(summary))
     except sqlite3.Error:
         pass
-    con.close()
     return summary
 
 
@@ -527,6 +682,7 @@ def status(con: sqlite3.Connection, root: Path) -> dict[str, Any]:
         "works_parsed": one("SELECT COUNT(*) FROM works WHERE status='parsed'"),
         "works_listed_pending": one("SELECT COUNT(*) FROM works WHERE status='listed'"),
         "works_redirected": one("SELECT COUNT(*) FROM works WHERE status='redirect'"),
+        "works_missing": one("SELECT COUNT(*) FROM works WHERE status='missing'"),
         "score_files": one("SELECT COUNT(*) FROM files WHERE kind='score'"),
         "recording_files": one("SELECT COUNT(*) FROM files WHERE kind='recording'"),
         "midi_files": one("SELECT COUNT(*) FROM files WHERE kind='midi'"),

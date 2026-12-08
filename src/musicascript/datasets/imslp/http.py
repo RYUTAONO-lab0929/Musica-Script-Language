@@ -311,6 +311,11 @@ class PoliteClient:
         """
         q = dict(params)
         q.setdefault("format", "json")
+        # MediaWiki answers a query string that ends in something like ".pdf" with a 302
+        # to the same URL plus "&*" (its IE file-extension guard), and IMSLP's redirect
+        # points at plain http. We refuse redirects, so make sure the URL never ends in a
+        # title: `utf8` sorts after `titles` and is a harmless, documented api.php flag.
+        q.setdefault("utf8", "1")
         url = API + "?" + urllib.parse.urlencode(sorted(q.items()))
         path = self._cache_path(url)
         if path is not None and path.exists():

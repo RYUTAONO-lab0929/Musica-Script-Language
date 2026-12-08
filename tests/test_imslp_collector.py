@@ -285,6 +285,18 @@ def test_collect_end_to_end_and_resume(tmp_path: Path) -> None:
     assert [u for u in fake2.calls if not u.endswith("robots.txt")] == []
 
 
+def test_api_urls_never_end_in_a_file_extension(tmp_path: Path) -> None:
+    """MediaWiki 302-redirects query strings ending in e.g. ".pdf" (IE extension guard)."""
+    fake = FakeIMSLP()
+    cfg = CollectorConfig(root=tmp_path, composers=["Machaut, Guillaume de"], max_works=None)
+    collect(cfg, client=make_client(tmp_path, fake, []), guard=guard(tmp_path))
+    api_calls = [u for u in fake.calls if "/api.php?" in u]
+    assert any("titles=" in u for u in api_calls)
+    for u in api_calls:
+        tail = u.rsplit("&", 1)[-1]
+        assert tail == "utf8=1", u
+
+
 def test_max_works_caps_listing(tmp_path: Path) -> None:
     cfg = CollectorConfig(root=tmp_path, composers=["X"], max_works=1)
     s = collect(cfg, client=make_client(tmp_path, FakeIMSLP(), []), guard=guard(tmp_path))

@@ -738,6 +738,10 @@ def _speakers(piece: A.Piece, tracks: list[IR.Track], ctx: _Ctx) -> IR.SpeakerLa
 
 def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve | None:
     spec = TRACK_CONTROLS.get(stmt.target) or DEVICES.get(inst_kind, {}).get(stmt.target)
+    if spec is None and inst_kind.startswith("plugin."):
+        # plugin parameter: name and range are checked by runtime.plugin against what the
+        # real plugin reports (never invented here)
+        spec = Param("num", None)
     if spec is None or spec.type not in ("db", "num", "hz", "time"):
         ctx.err(
             "MS280",

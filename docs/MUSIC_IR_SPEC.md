@@ -31,6 +31,8 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | `tracks` | `Track[]` | `{id, instrument, bus, events[], controls[]}` |
 | `provenance` | `Provenance` | compiler id, sha256 of source, profile, notes |
 
+`plugin.<registry id>` devices (track instruments and bus effects) are rendered by `runtime.plugin` (ADR-0005). Their `params` keys must be keys the real plugin reported at run time (recorded only in the local registry); values must lie inside the reported range. `component` (string) is reserved: it picks one AU component / VST3 sub-plugin of a bundle. Track control curves whose `target` is a plugin parameter key become continuous plugin automation.
+
 ## Events (discriminated by `kind`)
 
 - `note`: `start, dur, freq, label?, velocity, source`
@@ -81,6 +83,12 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
   `g(r) = 1 / max(r, 1 m)` (unity up to 1 m, −6.02 dB per doubling beyond). No air absorption, delay or Doppler.
 - Elevation: horizontal layouts cannot reproduce it; the value is kept in the IR (for runtimes with elevated
   speakers) but does not change the gains. The render report lists such tracks in `speakers.elevation_ignored_tracks`.
+- Plugin runtime (`runtime/plugin`): with a layout, a plugin instrument's stereo output is folded to mono, then
+  gain, VBAP and distance are applied exactly as for a standalone track (shared `layout_spatialize`; tested with a
+  fake host). `azimuth`, `elevation` and `distance` are mixer targets there, never forwarded to the plugin (a plugin
+  parameter reported as "Distance" gets the key `distance_2`). Plugin *effects* still accept 1- or 2-channel pieces
+  only, so `speakers stereo` works with plugin bus effects while `speakers ring8` with a plugin bus effect is
+  rejected at render time with `RenderError` ("supports 1- or 2-channel pieces only").
 - Stereo voices (granular) are folded to mono before panning. The `-1 dBFS` safety ceiling applies to the whole
   multichannel mix as before.
 - Export: `write_wav` writes all channels to one PCM-24 WAV (format tag 1, no channel mask: channel `i` is

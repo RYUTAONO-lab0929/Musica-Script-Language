@@ -115,6 +115,18 @@ def get_asset(con: sqlite3.Connection, asset_id: str) -> dict[str, Any] | None:
     return _row_private(r) if r else None
 
 
+def set_parameters(con: sqlite3.Connection, asset_id: str, params: list[dict[str, Any]]) -> None:
+    """Record parameters *reported by a real plugin host* (runtime.plugin) for one asset.
+
+    Only the plugin runtime calls this, with what the plugin enumerated at load time.
+    """
+    cur = con.execute(
+        "UPDATE assets SET params_json = ? WHERE id = ?", (json.dumps(params), asset_id)
+    )
+    if cur.rowcount == 0:
+        raise KeyError(asset_id)
+
+
 def _scrub(v: Any, secrets: tuple[str, ...]) -> Any:
     """Defensive: redact any string that looks like an absolute path or contains a secret."""
     if isinstance(v, str):

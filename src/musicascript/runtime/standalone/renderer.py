@@ -1,11 +1,11 @@
 """Standalone runtime: Music IR -> multichannel audio, using only numpy/scipy DSP.
 
 Signal flow: voice -> track (gain/pan/azimuth curves) -> bus FX chain -> master -> safety ceiling.
+Works without any DAW or commercial plugin.
 
 Spatial (Music IR 0.3.0): with `MusicIR.speakers` set, each track is panned onto that layout
 by pairwise 2-D VBAP from its `azimuth` curve, attenuated by its `distance` curve (see
-spatial.py). Without a layout the legacy panning below is used unchanged.
-Works without any DAW or commercial plugin.
+spatial.py and `layout_spatialize`). Without a layout the legacy panning is used unchanged.
 
 Continuous parameter control (Music IR 0.2.0): control curves on the parameters listed in
 `CONTINUOUS_PARAMS` are rendered per sample (vectorised `np.interp`) over each voice's span
@@ -333,10 +333,8 @@ def _render_track(
     az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
     if ir.speakers is not None:
         # layout path: granular stereo voices are folded to mono, then panned like the rest
-        dist = curve_values(ctrl["distance"], n, sr) if "distance" in ctrl else None
         src = mono + stereo_direct.mean(axis=1) if np.any(stereo_direct) else mono
-        spk = [s.azimuth for s in ir.speakers.speakers]
-        return spatial.spatialize(src * gain, spk, az, dist)
+        return layout_spatialize(ir, tr, src * gain, sr)
     pan = curve_values(ctrl["pan"], n, sr) if "pan" in ctrl else np.zeros(n)
     out = _spatialize(mono * gain, ir.channels, pan, az)
     if np.any(stereo_direct):
@@ -472,14 +470,27 @@ def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bo
         "pre_ceiling_peak_dbfs": 20 * np.log10(peak) if peak > 0 else None,
         "safety_gain_db": 20 * np.log10(safety_gain),
         "tracks": [t.id for t in ir.tracks],
-        "speakers": _speaker_report(ir),
+        "speakers": speaker_report(ir),
         "render_seconds": round(time.monotonic() - t0, 3),
         "midi_used": False,
     }
     return RenderResult(sr, mix, stems, report)
 
 
-def _speaker_report(ir: MusicIR) -> dict[str, object] | None:
+def layout_spatialize(ir: MusicIR, tr: Track, mono: np.ndarray, sr: int) -> np.ndarray:
+    """Pan a track's (already gain-scaled) mono signal onto `ir.speakers` from its
+    `azimuth` / `distance` curves. Shared with the plugin runtime."""
+    if ir.speakers is None:
+        raise RenderError("layout_spatialize needs a speaker layout")
+    n = len(mono)
+    ctrl = {c.target: c for c in tr.controls}
+    az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
+    dist = curve_values(ctrl["distance"], n, sr) if "distance" in ctrl else None
+    spk = [s.azimuth for s in ir.speakers.speakers]
+    return spatial.spatialize(mono, spk, az, dist)
+
+
+def speaker_report(ir: MusicIR) -> dict[str, object] | None:
     if ir.speakers is None:
         return None
     return {

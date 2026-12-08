@@ -253,20 +253,21 @@ def _spatial_doc() -> dict[str, Any]:
     return data
 
 
-def test_spatial_fixture_is_current_and_round_trips() -> None:
+def test_spatial_fixture_loads_and_round_trips() -> None:
     data = _spatial_doc()
-    assert data["schema_version"] == SCHEMA_VERSION == "0.3.0"
+    assert data["schema_version"] == "0.3.0"  # frozen 0.3.0 document
     ir = load_ir(json.dumps(data))
+    assert ir.schema_version == SCHEMA_VERSION
     assert ir.speakers == speaker_layout("ring8")
     assert {c.target for c in ir.tracks[0].controls} == {"azimuth", "distance", "elevation"}
-    assert json.loads(ir.to_json()) == data
+    assert json.loads(ir.to_json()) == {**data, "schema_version": SCHEMA_VERSION}
 
 
 def test_migrate_020_to_030() -> None:
     data = json.loads((FIXTURES / "param_control.json").read_text("utf-8"))
     assert data["schema_version"] == "0.2.0"
     out = migrate(data)
-    assert out["schema_version"] == "0.3.0"
+    assert out["schema_version"] == SCHEMA_VERSION
     assert {k: v for k, v in out.items() if k != "schema_version"} == {
         k: v for k, v in data.items() if k != "schema_version"
     }

@@ -3,6 +3,11 @@
 Signal flow: voice -> track (gain/pan/azimuth curves) -> bus FX chain -> master -> safety ceiling.
 Works without any DAW or commercial plugin.
 
+Audio events (Music IR 0.4.0) play their registered asset through `material.py` (region,
+slicing, reverse, crossfaded loops, varispeed, phase-vocoder stretch / pitch-shift, fades);
+their mono output is mixed into the track like a voice, so it is panned / spatialised and
+goes through the bus chain and the -1 dBFS ceiling like everything else.
+
 Spatial (Music IR 0.3.0): with `MusicIR.speakers` set, each track is panned onto that layout
 by pairwise 2-D VBAP from its `azimuth` curve, attenuated by its `distance` curve (see
 spatial.py and `layout_spatialize`). Without a layout the legacy panning is used unchanged.
@@ -27,7 +32,7 @@ import soundfile as sf
 
 from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track, is_trajectory
 
-from . import dsp, spatial
+from . import dsp, material, spatial
 
 ENGINE_ID = "musicascript-standalone/0.1.0"
 CEILING_DBFS = -1.0
@@ -230,11 +235,11 @@ def _voice(
         x = dsp.pluck(f, n, sr, _num(p, "decay", 2), _num(p, "brightness", 0.5), rng)
     elif k == "synth.granular":
         src = str(p.get("source", "sine"))
-        material = None
+        grain_src = None
         if src not in ("sine", "noise"):
             if load_asset is None:
                 raise RenderError(f"granular source asset '{src}' needs an asset loader")
-            material = load_asset(src, sr)
+            grain_src = load_asset(src, sr)
         st = dsp.granular(
             freq,
             n,
@@ -245,7 +250,7 @@ def _voice(
             ps("spread", 0.5),
             src,
             rng,
-            material,
+            grain_src,
         )
         env = dsp.envelope(n_sus, n, sr, attack, release)
         return st * env[:, None] * vel
@@ -295,9 +300,17 @@ def _render_track(
     ctrl = {c.target: c for c in tr.controls if not is_trajectory(c)}
     continuous = CONTINUOUS_PARAMS.get(dev.kind, frozenset())
     cont_ctrl = [k for k in ctrl if k in continuous]
+    mat = material.MaterialCache(load_asset, sr)
     for ev in tr.events:
         s = int(ev.start * sr)
         if s >= n:
+            continue
+        if ev.kind == "audio":
+            try:
+                v = material.render_audio_event(ev, sr, mat, max_len=n - s, deadline=deadline)
+            except material.MaterialError as err:
+                raise RenderError(f"track {tr.id}: {err}") from None
+            mono[s : s + len(v)] += v
             continue
         freq = getattr(ev, "freq", None)
         params_dev = dev
@@ -471,6 +484,7 @@ def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bo
         "pre_ceiling_peak_dbfs": 20 * np.log10(peak) if peak > 0 else None,
         "safety_gain_db": 20 * np.log10(safety_gain),
         "tracks": [t.id for t in ir.tracks],
+        "audio_events": sum(1 for t in ir.tracks for e in t.events if e.kind == "audio"),
         "speakers": speaker_report(ir),
         "render_seconds": round(time.monotonic() - t0, 3),
         "midi_used": False,

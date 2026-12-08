@@ -411,6 +411,25 @@ labels = st.none() | st.text(max_size=12)
 param_values = finite | st.text(max_size=10) | st.lists(finite, max_size=4)
 params = st.dictionaries(ids, param_values, max_size=3)
 sources = st.builds(IR.SourceRef, line=st.integers(0, 10_000), beat=st.none() | pos_time)
+# registry-id shaped asset references (IR 0.4.0: first character alphanumeric, no path chars)
+asset_ids = st.builds(
+    lambda a, b: a + b,
+    st.sampled_from("abcdefghijklmnopqrstuvwxyz0123456789"),
+    st.text("abcdefghijklmnopqrstuvwxyz_0123456789.-", max_size=12),
+)
+
+
+@st.composite
+def audio_slices(draw: st.DrawFn) -> IR.AudioSlice:
+    by = draw(st.sampled_from(["onsets", "count", "times"]))
+    if by == "count":
+        count = draw(st.integers(1, IR.MAX_SLICES))
+        return IR.AudioSlice(by="count", index=draw(st.integers(0, count - 1)), count=count)
+    if by == "times":
+        times = sorted(set(draw(st.lists(st.floats(1e-3, 600.0), min_size=1, max_size=6))))
+        return IR.AudioSlice(by="times", index=draw(st.integers(0, len(times))), times=times)
+    return IR.AudioSlice(by="onsets", index=draw(st.integers(0, IR.MAX_SLICES - 1)))
+
 
 events = st.one_of(
     st.builds(
@@ -435,11 +454,22 @@ events = st.one_of(
         IR.AudioEvent,
         start=pos_time,
         dur=pos_dur,
-        asset=ids,
+        asset=asset_ids,
         offset=pos_time,
         rate=st.floats(min_value=0.01, max_value=8.0),
         velocity=vels,
         source=sources,
+        length=st.none() | pos_dur,
+        slice=st.none() | audio_slices(),
+        reverse=st.booleans(),
+        loop=st.booleans(),
+        loop_xfade=st.floats(0.0, 10.0),
+        stretch=st.floats(1 / 16, 16.0),
+        pitch=st.floats(-4800.0, 4800.0),
+        gain_db=st.floats(-120.0, 24.0),
+        fade_in=st.floats(0.0, 10.0),
+        fade_out=st.floats(0.0, 10.0),
+        fade_shape=st.sampled_from(["equal_power", "linear"]),
     ),
 )
 
@@ -580,10 +610,65 @@ def test_ir_migration_is_identity_and_idempotent_on_current_docs(ir: MusicIR) ->
     assert load_ir(ir.to_json()) == ir
 
 
+def _downgrade_to_v030(raw: dict[str, object]) -> dict[str, object]:
+    """Express a current document as schema 0.3.0: audio events lose their 0.4.0 fields
+    (whose defaults mean plain playback)."""
+    out = json.loads(json.dumps(raw))
+    out["schema_version"] = "0.3.0"
+    for t in out["tracks"]:  # type: ignore[union-attr]
+        for e in t["events"]:
+            if e["kind"] == "audio":
+                for k in IR.AUDIO_FIELDS_040:
+                    e.pop(k)
+    return out
+
+
+def _without_040_audio_fields(ir: MusicIR) -> MusicIR:
+    """`ir` with every 0.4.0 audio-event field at its default (what a 0.3.0 doc can say)."""
+    return MusicIR.model_validate(migrate(_downgrade_to_v030(json.loads(ir.to_json()))))
+
+
+@settings(max_examples=40)
+@given(music_irs())
+def test_ir_v030_docs_migrate_to_current(ir: MusicIR) -> None:
+    """0.3.0 -> 0.4.0 only changes the version: the new audio fields take their defaults,
+    and a 0.3.0 document that already uses one of them is rejected."""
+    v030 = _downgrade_to_v030(json.loads(ir.to_json()))
+    up = migrate(v030)
+    assert up["schema_version"] == SCHEMA_VERSION
+    assert {k: v for k, v in up.items() if k != "schema_version"} == {
+        k: v for k, v in v030.items() if k != "schema_version"
+    }
+    assert migrate(up) == up
+    model = MusicIR.model_validate(up)
+    for t in model.tracks:
+        for e in t.events:
+            if isinstance(e, IR.AudioEvent):
+                assert (e.slice, e.stretch, e.pitch, e.loop, e.reverse) == (
+                    None,
+                    1.0,
+                    0.0,
+                    False,
+                    False,
+                )
+    audio = [
+        (i, j)
+        for i, t in enumerate(v030["tracks"])  # type: ignore[arg-type]
+        for j, e in enumerate(t["events"])
+        if e["kind"] == "audio"
+    ]
+    if audio:
+        i, j = audio[0]
+        bad = json.loads(json.dumps(v030))
+        bad["tracks"][i]["events"][j]["stretch"] = 2.0
+        with pytest.raises(ValueError, match="0.3.0 AudioEvent has no stretch"):
+            migrate(bad)
+
+
 def _downgrade_to_v020(raw: dict[str, object]) -> dict[str, object]:
     """Express a layout-free current document as schema 0.2.0: in 0.2.0, `elevation` and
     `distance` track controls could only be instrument parameters, written device-null."""
-    out = json.loads(json.dumps(raw))
+    out = _downgrade_to_v030(raw)
     out["schema_version"] = "0.2.0"
     out.pop("speakers")
     for t in out["tracks"]:  # type: ignore[union-attr]
@@ -604,7 +689,7 @@ def test_ir_v020_docs_migrate_to_current(ir: MusicIR) -> None:
     up = migrate(v020)
     assert up["schema_version"] == SCHEMA_VERSION
     assert migrate(up) == up
-    assert MusicIR.model_validate(up) == ir
+    assert MusicIR.model_validate(up) == _without_040_audio_fields(ir)
 
 
 @settings(max_examples=40)

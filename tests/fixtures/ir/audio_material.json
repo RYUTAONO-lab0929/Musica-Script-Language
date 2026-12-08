@@ -1,0 +1,268 @@
+{
+  "schema_version": "0.4.0",
+  "title": "Audio material",
+  "seed": 0,
+  "duration": 4.15,
+  "channels": 2,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 120.0,
+      "bpm_end": 120.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "kit",
+      "kind": "sampler",
+      "params": {
+        "asset": "audio_0000000000000000000a",
+        "attack": 0.01,
+        "release": 0.3,
+        "root": 261.6256
+      }
+    },
+    {
+      "id": "pad",
+      "kind": "sampler",
+      "params": {
+        "asset": "audio_0000000000000000000b",
+        "attack": 0.01,
+        "release": 0.3,
+        "root": 261.6256
+      }
+    }
+  ],
+  "buses": [],
+  "tracks": [
+    {
+      "id": "hits",
+      "instrument": "kit",
+      "bus": null,
+      "events": [
+        {
+          "kind": "audio",
+          "start": 0.0,
+          "dur": 0.5,
+          "asset": "audio_0000000000000000000a",
+          "offset": 0.0,
+          "rate": 1.0,
+          "velocity": 0.8,
+          "source": {
+            "line": 11,
+            "beat": 0.0
+          },
+          "length": null,
+          "slice": {
+            "by": "onsets",
+            "index": 0,
+            "count": null,
+            "times": []
+          },
+          "reverse": false,
+          "loop": false,
+          "loop_xfade": 0.01,
+          "stretch": 1.0,
+          "pitch": 0.0,
+          "gain_db": 0.0,
+          "fade_in": 0.002,
+          "fade_out": 0.002,
+          "fade_shape": "equal_power"
+        },
+        {
+          "kind": "audio",
+          "start": 0.5,
+          "dur": 0.5,
+          "asset": "audio_0000000000000000000a",
+          "offset": 0.0,
+          "rate": 1.0,
+          "velocity": 0.8,
+          "source": {
+            "line": 12,
+            "beat": 1.0
+          },
+          "length": null,
+          "slice": {
+            "by": "onsets",
+            "index": 2,
+            "count": null,
+            "times": []
+          },
+          "reverse": true,
+          "loop": false,
+          "loop_xfade": 0.01,
+          "stretch": 1.0,
+          "pitch": 0.0,
+          "gain_db": 0.0,
+          "fade_in": 0.002,
+          "fade_out": 0.002,
+          "fade_shape": "equal_power"
+        },
+        {
+          "kind": "audio",
+          "start": 1.0,
+          "dur": 0.5,
+          "asset": "audio_0000000000000000000a",
+          "offset": 0.0,
+          "rate": 1.0,
+          "velocity": 0.8,
+          "source": {
+            "line": 13,
+            "beat": 2.0
+          },
+          "length": null,
+          "slice": {
+            "by": "count",
+            "index": 1,
+            "count": 4,
+            "times": []
+          },
+          "reverse": false,
+          "loop": false,
+          "loop_xfade": 0.01,
+          "stretch": 1.0,
+          "pitch": 350.0,
+          "gain_db": 0.0,
+          "fade_in": 0.002,
+          "fade_out": 0.002,
+          "fade_shape": "equal_power"
+        },
+        {
+          "kind": "audio",
+          "start": 1.5,
+          "dur": 0.5,
+          "asset": "audio_0000000000000000000a",
+          "offset": 0.0,
+          "rate": 1.5,
+          "velocity": 0.8,
+          "source": {
+            "line": 14,
+            "beat": 3.0
+          },
+          "length": null,
+          "slice": {
+            "by": "times",
+            "index": 2,
+            "count": null,
+            "times": [
+              0.25,
+              0.5
+            ]
+          },
+          "reverse": false,
+          "loop": false,
+          "loop_xfade": 0.01,
+          "stretch": 1.0,
+          "pitch": 0.0,
+          "gain_db": -3.0,
+          "fade_in": 0.002,
+          "fade_out": 0.002,
+          "fade_shape": "equal_power"
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              0.0,
+              30.0
+            ],
+            [
+              2.0,
+              -30.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "bed",
+      "instrument": "pad",
+      "bus": null,
+      "events": [
+        {
+          "kind": "audio",
+          "start": 0.0,
+          "dur": 1.5,
+          "asset": "audio_0000000000000000000b",
+          "offset": 0.1,
+          "rate": 1.0,
+          "velocity": 0.8,
+          "source": {
+            "line": 19,
+            "beat": 0.0
+          },
+          "length": 0.4,
+          "slice": null,
+          "reverse": false,
+          "loop": true,
+          "loop_xfade": 0.03,
+          "stretch": 1.0,
+          "pitch": 0.0,
+          "gain_db": 0.0,
+          "fade_in": 0.002,
+          "fade_out": 0.2,
+          "fade_shape": "equal_power"
+        },
+        {
+          "kind": "audio",
+          "start": 1.4,
+          "dur": 0.75,
+          "asset": "audio_0000000000000000000b",
+          "offset": 0.0,
+          "rate": 1.0,
+          "velocity": 0.6,
+          "source": {
+            "line": 20,
+            "beat": 2.8
+          },
+          "length": 0.5,
+          "slice": null,
+          "reverse": false,
+          "loop": false,
+          "loop_xfade": 0.01,
+          "stretch": 1.5,
+          "pitch": 701.9550008653874,
+          "gain_db": 0.0,
+          "fade_in": 0.1,
+          "fade_out": 0.002,
+          "fade_shape": "linear"
+        }
+      ],
+      "controls": []
+    }
+  ],
+  "speakers": {
+    "name": "stereo",
+    "speakers": [
+      {
+        "azimuth": 30.0
+      },
+      {
+        "azimuth": -30.0
+      }
+    ]
+  },
+  "meta": {},
+  "provenance": {
+    "compiler": "musicascript-compiler/0.1.0",
+    "source_sha256": "70980b5b3496f3721fbf4b62829b4febb98f6f6a68541762eb2e80c41bc54e0f",
+    "profile": null,
+    "notes": []
+  }
+}

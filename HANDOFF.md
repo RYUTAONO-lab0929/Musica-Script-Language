@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 06:13 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -33,9 +33,12 @@ _Last updated: 2026-12-09 06:13 JST by the orchestrator (Claude Code session, /l
 - PR #84: canon/fugue construction (#15): real/tonal answer, countersubject beam search with shared SearchBudget, episodes, canons; 4-voice exposition passes common_practice.chorale hard rules. Follow-up #85.
 - PR #88: fugue episode/sequence and diatonic_shift MIDI-range validation (#85).
 - PR #87: audio evaluation v2 (#27): BS.1770-5 loudness/LRA (EBU 3341/3342 test signals within 0.1 LU), spectrogram PNG, self-similarity boundaries, revise-loop stop criteria (min improvement, patience, caps; team exports lowest-deficit version).
+- PR #89: grammar fixes #60 (pitchless tone vs next `at`) and #63 (units must touch their number: `1b`, not `1 b`).
+- PR #93: API tests independent of host free disk and timing (#74); production 1 GiB guard unchanged.
+- PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #60 + #63 grammar fixes (PR #89): independent review in progress. Note: units must now be attached to numbers (`1b`, not `1 b`); MS100 hint explains it.
+- #32 demo works part 1 (works 1-6, feat/32-demos-part1): agent working. WAVs are not committed; sources/IR/analysis/README + render script are. Works 7-13 follow in a second PR.
 
 ## Host disk
 - Only ~1.3-1.6 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.

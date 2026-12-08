@@ -1,0 +1,32 @@
+// MusicaScript v0.2: pure user functions (def), recursion, arithmetic and conditionals
+// A def has no I/O; recursion depth and evaluation steps are bounded (see LANGUAGE_SPEC §5).
+piece "Functions" {
+  meta { seed: 5 }
+  tempo 100
+  tuning edo(19, a4: 440hz) // 19-EDO: transpositions below are in cents, not semitones
+
+  let cell = seq [^0:0.5b, ^3:0.5b, ^5:1b]
+
+  // n copies of s, each one `step` higher than the previous (recursive)
+  def ladder(s, n, step) = if n <= 1 then s else concat(s, ladder(transpose(s, step), n - 1, step))
+
+  // a pitch-level function: one note with per-note parameters computed from arguments
+  def hit(p, level) = seq [p:0.25b {dynamic: level, articulation: staccato}, rest:0.25b]
+
+  // a rhythm whose length depends on an argument; choose() picks a pitch per note
+  def pulse(n) = if n <= 0 then seq [] else concat(hit(choose([^0, ^5, ^11]), 0.4 + n / 20), pulse(n - 1))
+
+  instrument fm = synth.fm(ratio: 1.5, index: 2, index_decay: 400ms, release: 300ms)
+  instrument pluck = synth.pluck(decay: 1.5s, brightness: 0.6)
+  bus space = fx.delay(time: 0.75b, feedback: 0.35, mix: 0.25) | fx.reverb(size: 0.6, mix: 0.25)
+
+  part line on fm -> space {
+    at 0b: ladder(cell, 4, 126.3c) vel 0.6 // 2 steps of 19-EDO per rung
+    at 8b: retrograde(ladder(cell, 3, -189.5c)) vel 0.55 // 3 steps down
+    pan: curve(0s: -0.5, 10s: 0.5)
+  }
+  part tick on pluck -> space {
+    at 0b: pulse(8) vel 0.7
+    at 6b: pulse(6) vel 0.6
+  }
+}

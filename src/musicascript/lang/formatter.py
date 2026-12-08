@@ -40,7 +40,8 @@ def _norm_code(code: str) -> str:
     s = re.sub(r"\s*,\s*", ", ", s)
     s = re.sub(r"\s*\|\s*", " | ", s)
     s = re.sub(r"\s*->\s*", " -> ", s)
-    s = re.sub(r"\s*=\s*", " = ", s)
+    # a lone `=` (let/def/instrument/bus), never part of the v0.2 comparisons <= >= == !=
+    s = re.sub(r"(?<![<>=!])\s*(?<![<>=!])=(?!=)\s*", " = ", s)
     s = re.sub(r"\[\s+", "[", s)
     s = re.sub(r"\s+\]", "]", s)
     s = re.sub(r"\(\s+", "(", s)

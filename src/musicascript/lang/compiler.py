@@ -6,6 +6,8 @@ against runaway programs (e.g. ones written by an LLM).
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import hashlib
 import math
 import re
@@ -19,11 +21,35 @@ from .diagnostics import Diagnostic, MusicaError
 from .parser import parse
 from .stdlib import DEVICES, EFFECT_KINDS, INSTRUMENT_KINDS, TRACK_CONTROLS, Param
 
-COMPILER_ID = "musicascript-compiler/0.1.0"
+COMPILER_ID = "musicascript-compiler/0.2.0"
 MAX_EVENTS = 50_000
 MAX_DURATION_S = 1200.0
 MAX_REPEAT = 2_000
-MAX_LET_DEPTH = 32
+MAX_LET_DEPTH = 32  # chain of let references (catches recursive lets)
+# v0.2 evaluation limits. All are counts, never wall-clock time, so a program either always
+# compiles or never does, on every machine (a time budget would make output machine-dependent).
+MAX_NESTING = 400  # expression nesting depth, function calls included
+MAX_CALL_DEPTH = 64  # user function (def) recursion depth
+MAX_EVAL_STEPS = 2_000_000  # evaluation steps per compilation (AST nodes + notes copied)
+MAX_DEF_PARAMS = 16
+MAX_CHOICES = 256  # candidates of one choose(...)
+MAX_NOTE_PARAMS = 32  # entries of one per-note parameter map
+MAX_PARAM_LIST = 256  # numbers in one per-note list value
+MAX_PARAM_TEXT = 256  # UTF-8 bytes of one per-note string or word value
+MAX_PARAM_UNITS = 200_000  # per-note parameter size summed over all IR events
+MAX_CHORD_NOTES = 64  # pitches in one chord
+MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
+MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
+BUILTIN_FUNCTIONS = (
+    "transpose",
+    "retrograde",
+    "invert",
+    "augment",
+    "concat",
+    "loop",
+    "choose",
+    "audio",
+)
 MAX_FX_PER_BUS = 16  # same caps as the standalone runtime (each curved effect is a full pass)
 MAX_CONTROLS_PER_BUS = 64
 DEFAULT_TAIL_S = 2.0
@@ -85,6 +111,65 @@ class _Note:
     label: str | None = None
     chord: tuple[float, ...] = ()
     line: int = 0
+    params: tuple[tuple[str, IR.ParamValue], ...] = ()  # v0.2 per-note parameters
+
+    @functools.cached_property
+    def param_units(self) -> int:
+        return _param_units(self.params)
+
+    @functools.cached_property
+    def weight(self) -> int:
+        """Work to create or copy this note: itself, its chord members, its parameters."""
+        return 1 + len(self.chord) + self.param_units
+
+
+def _param_units(params: tuple[tuple[str, IR.ParamValue], ...]) -> int:
+    """Size of a per-note parameter map: 1 per number, 1 per list element, 1 per 16 bytes
+    of text."""
+    units = 0
+    for _, v in params:
+        if isinstance(v, list):
+            units += 1 + len(v)
+        elif isinstance(v, str):
+            units += 1 + len(v.encode("utf-8")) // 16
+        else:
+            units += 1
+    return units
+
+
+def _work(notes: list[_Note] | tuple[_Note, ...]) -> int:
+    return sum(n.weight for n in notes)
+
+
+@dataclass(frozen=True)
+class _Notes:
+    """An evaluated sequence (the value of a seq, let, function call ...)."""
+
+    notes: tuple[_Note, ...]
+
+
+# An evaluated value: literals stay AST nodes; sequences become _Notes; an unresolved bare
+# name stays a NameRef (it may be a word such as a per-note parameter value).
+RValue = (
+    A.Number
+    | A.Quantity
+    | A.String
+    | A.NotePitch
+    | A.HzPitch
+    | A.DegreePitch
+    | A.ListValue
+    | A.NameRef
+    | A.Tone
+    | _Notes
+)
+
+
+class _LimitExceeded(Exception):
+    """An evaluation limit was hit: compilation stops with this diagnostic."""
+
+    def __init__(self, diag: Diagnostic):
+        self.diag = diag
+        super().__init__(diag.message)
 
 
 @dataclass
@@ -95,6 +180,54 @@ class _Ctx:
     diags: list[Diagnostic] = field(default_factory=list)
     n_events: int = 0
     speakers: str | None = None  # declared speaker layout name (spatial checks)
+    # v0.2 evaluation state
+    defs: dict[str, A.DefDecl] = field(default_factory=dict)
+    seed: int = 0
+    choose_sites: dict[A.Span, int] = field(default_factory=dict)  # call site -> ordinal
+    draws: dict[int, int] = field(default_factory=dict)  # ordinal -> draws so far
+    let_cache: dict[str, list[_Note]] = field(default_factory=dict)
+    let_stack: list[str] = field(default_factory=list)
+    call_depth: int = 0
+    steps: int = 0
+    over_duration_reported: bool = False
+    param_units: int = 0  # per-note parameter size written to the IR so far
+
+    def tick(self, depth: int, span: A.Span) -> None:
+        """Count one evaluation step; stop compilation when a limit is exceeded."""
+        self.charge(1, span)
+        if depth > MAX_NESTING:
+            raise _LimitExceeded(
+                Diagnostic(
+                    "MS903",
+                    "error",
+                    f"expression nesting too deep (> {MAX_NESTING})",
+                    span[0],
+                    span[1],
+                )
+            )
+
+    def over_duration(self, what: str, span: A.Span) -> None:
+        """MS904, reported once per compilation (a long form can overrun with every event)."""
+        if not self.over_duration_reported:
+            self.over_duration_reported = True
+            self.err("MS904", f"{what} ends after the {MAX_DURATION_S:.0f}s limit", span)
+
+    def charge(self, n: int, span: A.Span) -> None:
+        """Count `n` steps of work. Every note a sequence operation creates or copies costs
+        one step, so the budget bounds real work, not just the number of AST nodes."""
+        self.steps += n
+        if self.steps > MAX_EVAL_STEPS:
+            raise _LimitExceeded(
+                Diagnostic(
+                    "MS907",
+                    "error",
+                    f"evaluation step budget exceeded ({MAX_EVAL_STEPS} steps)",
+                    span[0],
+                    span[1],
+                    "a def recursion, choose() or large sequence copies are doing too much "
+                    "work; simplify it",
+                )
+            )
 
     def err(self, code: str, msg: str, span: A.Span = (0, 0), hint: str | None = None) -> None:
         self.diags.append(Diagnostic(code, "error", msg, span[0], span[1], hint))
@@ -104,22 +237,28 @@ class _Ctx:
 
 
 # ---------------------------------------------------------------- public API
-def compile_source(source: str) -> tuple[IR.MusicIR, list[Diagnostic]]:
-    """Parse + check + compile. Raises MusicaError if any error diagnostic is produced."""
+def compile_source(source: str, seed: int | None = None) -> tuple[IR.MusicIR, list[Diagnostic]]:
+    """Parse + check + compile. Raises MusicaError if any error diagnostic is produced.
+
+    `seed` overrides the source's `meta { seed: n }` for `choose(...)`; the same source and
+    seed always give byte-identical IR.
+    """
     piece = parse(source)
-    return compile_piece(piece, source)
+    return compile_piece(piece, source, seed=seed)
 
 
-def check_source(source: str) -> list[Diagnostic]:
+def check_source(source: str, seed: int | None = None) -> list[Diagnostic]:
     """Return all diagnostics (never raises for musical/semantic errors)."""
     try:
-        _, diags = compile_source(source)
+        _, diags = compile_source(source, seed=seed)
         return diags
     except MusicaError as e:
         return e.diagnostics
 
 
-def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Diagnostic]]:
+def compile_piece(
+    piece: A.Piece, source: str = "", seed: int | None = None
+) -> tuple[IR.MusicIR, list[Diagnostic]]:
     diags: list[Diagnostic] = []
     tuning = _tuning(piece.tuning, diags)
     tempo = _tempo(piece.tempo, diags)
@@ -130,6 +269,9 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         lets[let.name] = let.expr
     ctx = _Ctx(tuning, tempo, lets, diags)
     ctx.speakers = piece.speakers.name if piece.speakers is not None else None
+    ctx.seed = _seed(piece, seed, ctx)
+    ctx.defs = _defs(piece, ctx)
+    ctx.choose_sites = _choose_sites(piece)
 
     instruments: list[IR.DeviceDef] = []
     inst_ids: set[str] = set()
@@ -157,7 +299,8 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         buses.append(IR.Bus(id=bus.name, effects=fx, controls=controls))
     bus_ids = {b.id for b in buses}
 
-    tracks: list[IR.Track] = []
+    # parts that compile to tracks (name -> (declaration, instrument kind))
+    valid: dict[str, tuple[A.PartDecl, IR.DeviceDef]] = {}
     seen_parts: set[str] = set()
     for part in piece.parts:
         if part.name in seen_parts:
@@ -177,7 +320,35 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         inst_dev = next((i for i in instruments if i.id == part.instrument), None)
         if inst_dev is None:  # instrument declaration itself was invalid (already reported)
             continue
-        tracks.append(_track(part, inst_dev, ctx))
+        if part.name not in valid:
+            valid[part.name] = (part, inst_dev)
+
+    tracks: list[IR.Track] = []
+    form: list[IR.SectionSpan] = []
+    try:
+        events: dict[str, list[IR.NoteEvent | IR.SynthEvent | IR.AudioEvent]] = {}
+        controls_by_part: dict[str, list[IR.ControlCurve]] = {}
+        for name, (part, idev) in valid.items():
+            events[name], controls_by_part[name] = _part_material(part, idev, ctx)
+        form = _form(piece, valid, events, seen_parts, ctx)
+        for name, (part, _) in valid.items():
+            evs = events[name]
+            evs.sort(key=lambda e: (e.start, getattr(e, "freq", 0) or 0))
+            tracks.append(
+                IR.Track(
+                    id=name,
+                    instrument=part.instrument,
+                    bus=part.route,
+                    events=evs,
+                    controls=controls_by_part[name],
+                )
+            )
+    except _LimitExceeded as e:
+        ctx.diags.append(e.diag)
+        raise MusicaError(ctx.diags) from None
+    except RecursionError:
+        ctx.err("MS903", "expression nesting too deep for the evaluator")
+        raise MusicaError(ctx.diags) from None
 
     if ctx.n_events > MAX_EVENTS:
         ctx.err("MS901", f"too many events ({ctx.n_events} > {MAX_EVENTS})")
@@ -186,6 +357,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         [e.start + e.dur for t in tracks for e in t.events]
         + [p[0] for t in tracks for c in t.controls for p in c.points]
         + [p[0] for b in buses for c in b.controls for p in c.points]
+        + [sec.end for sec in form]
         + [0.0]
     )
     if piece.length is not None:
@@ -225,17 +397,14 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         raise MusicaError(ctx.diags)
 
     meta: dict[str, IR.ParamValue] = {}
-    seed = 0
     for k, v in piece.meta.items():
         pv = _plain(v)
-        if k == "seed" and isinstance(pv, float):
-            seed = int(pv)
-        elif pv is not None:
+        if k != "seed" and pv is not None:
             meta[k] = pv
     profile = meta.get("profile")
     ir = IR.MusicIR(
         title=piece.title,
-        seed=seed,
+        seed=ctx.seed,
         duration=max(duration, 0.01),
         channels=channels,
         speakers=speakers,
@@ -245,6 +414,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         instruments=instruments,
         buses=buses,
         tracks=tracks,
+        form=form,
         meta=meta,
         provenance=IR.Provenance(
             compiler=COMPILER_ID,
@@ -490,54 +660,461 @@ def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]
     return None, None
 
 
+def _pitch_freq(
+    p: A.PitchExpr | A.Quantity, ctx: _Ctx, env: dict[str, RValue], depth: int
+) -> tuple[float | None, str | None]:
+    """`_freq` for pitch positions that may hold a name or a call (v0.2)."""
+    if not isinstance(p, A.NameRef | A.Call):
+        return _freq(p, ctx)
+    v = _value(p, ctx, env, depth + 1)
+    if isinstance(v, A.NotePitch | A.HzPitch | A.DegreePitch | A.Quantity):
+        return _freq(v, ctx)
+    if isinstance(v, A.NameRef):
+        ctx.err("MS250", f"undefined name '{v.name}'", v.span)
+    else:
+        ctx.err("MS241", f"expected a pitch, got {_kind(v)}", p.span)
+    return None, None
+
+
+# ---------------------------------------------------------------- v0.2 declarations
+def _seed(piece: A.Piece, override: int | None, ctx: _Ctx) -> int:
+    """The effective seed: the compile option if given, else `meta { seed: n }`, else 0.
+
+    Seeds are integers 0..2**53-1: source numbers are read as floats, which are exact only up
+    to 2**53, so a larger written seed would silently become another seed.
+    """
+    if override is not None:
+        if not 0 <= override <= MAX_SEED:
+            ctx.err("MS212", f"seed must be an integer 0..2^53-1, got {override}")
+            return 0
+        return override
+    v = piece.meta.get("seed")
+    if v is None:
+        return 0
+    if not isinstance(v, A.Number) or not 0 <= v.value <= MAX_SEED or v.value != int(v.value):
+        ctx.err("MS212", "meta seed must be an integer 0..2^53-1", getattr(v, "span", piece.span))
+        return 0
+    return int(v.value)
+
+
+def _defs(piece: A.Piece, ctx: _Ctx) -> dict[str, A.DefDecl]:
+    defs: dict[str, A.DefDecl] = {}
+    for d in piece.defs:
+        if d.name in defs or d.name in ctx.lets:
+            ctx.err("MS201", f"'{d.name}' defined twice", d.span)
+            continue
+        if d.name in BUILTIN_FUNCTIONS:
+            ctx.err("MS266", f"def '{d.name}' would shadow the built-in function", d.span)
+            continue
+        if len(set(d.params)) != len(d.params):
+            ctx.err("MS266", f"def '{d.name}': parameter names must be distinct", d.span)
+            continue
+        if len(d.params) > MAX_DEF_PARAMS:
+            ctx.err("MS266", f"def '{d.name}': at most {MAX_DEF_PARAMS} parameters", d.span)
+            continue
+        defs[d.name] = d
+    return defs
+
+
+def _choose_sites(piece: A.Piece) -> dict[A.Span, int]:
+    """Number every `choose(...)` call site in source order.
+
+    Draws are keyed by (seed, site ordinal, draw count at that site). Ordinals depend only on
+    the order of the `choose` calls in the source, so reformatting never changes a piece;
+    adding or removing a `choose` call renumbers the calls after it (see LANGUAGE_SPEC).
+    """
+    spans: set[A.Span] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, A.Call) and node.func == "choose":
+            spans.add(node.span)
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            for f in dataclasses.fields(node):
+                walk(getattr(node, f.name))
+        elif isinstance(node, tuple | list):
+            for x in node:
+                walk(x)
+        elif isinstance(node, dict):
+            for x in node.values():
+                walk(x)
+
+    walk(piece)
+    return {sp: i for i, sp in enumerate(sorted(spans))}
+
+
 # ---------------------------------------------------------------- expressions -> note lists
-def _expand(expr: A.Expr | A.Value, ctx: _Ctx, depth: int = 0) -> list[_Note]:
-    if depth > MAX_LET_DEPTH:
-        ctx.err("MS903", "expression nesting too deep (recursive let?)")
-        return []
-    if isinstance(expr, A.NameRef):
-        if expr.name not in ctx.lets:
-            ctx.err("MS250", f"undefined name '{expr.name}'", expr.span)
-            return []
-        return _expand(ctx.lets[expr.name], ctx, depth + 1)
+def _expand(
+    expr: A.Expr | A.Value | RValue, ctx: _Ctx, depth: int = 0, env: dict[str, RValue] | None = None
+) -> list[_Note]:
+    """Evaluate `expr` as a sequence of notes."""
+    env = env or {}
+    ctx.tick(depth, getattr(expr, "span", (0, 0)))
     if isinstance(expr, A.Seq):
         out: list[_Note] = []
         for it in expr.items:
             if isinstance(it, A.NoteItem):
-                f, lab = _freq(it.pitch, ctx)
+                f, lab = _pitch_freq(it.pitch, ctx, env, depth + 1)
+                params = _note_params(it.params, ctx, env, depth + 1)
                 if f is not None:
-                    out.append(_Note(f, it.dur, lab, line=it.span[0]))
+                    out.append(_Note(f, it.dur, lab, line=it.span[0], params=params))
             elif isinstance(it, A.RestItem):
                 out.append(_Note(None, it.dur, line=it.span[0]))
             elif isinstance(it, A.ChordItem):
-                out.append(_chord(it, ctx))
+                out.append(_chord(it, ctx, env, depth + 1))
             else:
-                out.extend(_expand(it, ctx, depth + 1))
+                out.extend(_expand(it, ctx, depth + 1, env))
             if len(out) > MAX_EVENTS:
                 ctx.err("MS901", f"sequence expands to more than {MAX_EVENTS} events", expr.span)
                 return []
         return out
     if isinstance(expr, A.ChordItem):
-        return [_chord(expr, ctx)]
-    if isinstance(expr, A.Call):
-        return _call(expr, ctx, depth)
-    ctx.err(
-        "MS251", f"expected a sequence, got {type(expr).__name__}", getattr(expr, "span", (0, 0))
-    )
+        return [_chord(expr, ctx, env, depth + 1)]
+    v = _value(expr, ctx, env, depth + 1)
+    if isinstance(v, _Notes):
+        ctx.charge(_work(v.notes), getattr(expr, "span", (0, 0)))
+        return list(v.notes)
+    if isinstance(v, A.NameRef):
+        ctx.err("MS250", f"undefined name '{v.name}'", v.span)
+        return []
+    ctx.err("MS251", f"expected a sequence, got {_kind(v)}", getattr(v, "span", (0, 0)))
     return []
 
 
-def _chord(c: A.ChordItem, ctx: _Ctx) -> _Note:
-    fs = [f for p in c.pitches if (f := _freq(p, ctx)[0]) is not None]
-    return _Note(fs[0] if fs else None, c.dur, None, tuple(fs[1:]), c.span[0])
+def _kind(v: object) -> str:
+    return {
+        A.Number: "a number",
+        A.Quantity: "a quantity",
+        A.String: "a string",
+        A.ListValue: "a list",
+        A.Tone: "Tone",
+        _Notes: "a sequence",
+    }.get(type(v), type(v).__name__)
 
 
-def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
+def _let_notes(ref: A.NameRef, ctx: _Ctx, depth: int) -> list[_Note]:
+    """A let is evaluated once (in an empty environment) and its notes are reused."""
+    name = ref.name
+    if name in ctx.let_cache:
+        return ctx.let_cache[name]
+    if name in ctx.let_stack or len(ctx.let_stack) >= MAX_LET_DEPTH:
+        ctx.err("MS903", "expression nesting too deep (recursive let?)", ref.span)
+        return []
+    ctx.let_stack.append(name)
+    try:
+        notes = _expand(ctx.lets[name], ctx, depth + 1, {})
+    finally:
+        ctx.let_stack.pop()
+    ctx.let_cache[name] = notes
+    return notes
+
+
+def _value(v: A.Value | A.Expr | RValue, ctx: _Ctx, env: dict[str, RValue], depth: int) -> RValue:
+    """Evaluate a value or expression (pure; bounded by the evaluation limits)."""
+    ctx.tick(depth, getattr(v, "span", (0, 0)))
+    if isinstance(
+        v,
+        _Notes | A.Number | A.Quantity | A.String | A.NotePitch | A.HzPitch | A.DegreePitch,
+    ):
+        return v
+    if isinstance(v, A.Tone):
+        return v
+    if isinstance(v, A.NameRef):
+        if v.name in env:
+            return env[v.name]
+        if v.name in ctx.lets:
+            let_notes = _let_notes(v, ctx, depth + 1)
+            ctx.charge(_work(let_notes), v.span)
+            return _Notes(tuple(let_notes))
+        return v
+    if isinstance(v, A.ListValue):
+        items = tuple(_value(x, ctx, env, depth + 1) for x in v.items)
+        return A.ListValue(items, v.span)  # type: ignore[arg-type]
+    if isinstance(v, A.BinOp):
+        return _binop(v, ctx, env, depth + 1)
+    if isinstance(v, A.IfExpr):
+        cond = _value(v.cond, ctx, env, depth + 1)
+        if not isinstance(cond, A.Number):
+            ctx.err("MS253", f"if condition must be a number, got {_kind(cond)}", v.span)
+            return _Notes(())
+        return _value(v.then if cond.value != 0 else v.other, ctx, env, depth + 1)
+    if isinstance(v, A.Seq | A.ChordItem):
+        seq_notes = _expand(v, ctx, depth + 1, env)
+        ctx.charge(_work(seq_notes), v.span)
+        return _Notes(tuple(seq_notes))
+    if isinstance(v, A.Call):
+        if v.func == "choose":
+            return _value(_choose(v, ctx, env, depth + 1), ctx, env, depth + 1)
+        if v.func in ctx.defs:
+            return _call_user(v, ctx, env, depth + 1)
+        call_notes = _call(v, ctx, depth + 1, env)
+        ctx.charge(_work(call_notes), v.span)
+        return _Notes(tuple(call_notes))
+    ctx.err("MS251", f"unexpected {type(v).__name__}", getattr(v, "span", (0, 0)))
+    return _Notes(())
+
+
+def _binop(b: A.BinOp, ctx: _Ctx, env: dict[str, RValue], depth: int) -> RValue:
+    left = _value(b.left, ctx, env, depth + 1)
+    right = _value(b.right, ctx, env, depth + 1)
+    op = b.op
+
+    def bad(why: str) -> A.Number:
+        ctx.err("MS252", f"'{op}': {why}", b.span)
+        return A.Number(0.0, b.span)
+
+    def finite(x: float) -> float | None:
+        return x if math.isfinite(x) else None
+
+    if op in ("<", "<=", ">", ">=", "==", "!="):
+        if isinstance(left, A.Number) and isinstance(right, A.Number):
+            a, c = left.value, right.value
+        elif (
+            isinstance(left, A.Quantity)
+            and isinstance(right, A.Quantity)
+            and left.unit == right.unit
+        ):
+            a, c = left.value, right.value
+        elif isinstance(left, A.String) and isinstance(right, A.String) and op in ("==", "!="):
+            return A.Number(float((left.value == right.value) == (op == "==")), b.span)
+        else:
+            return bad(f"cannot compare {_kind(left)} with {_kind(right)}")
+        res = {
+            "<": a < c,
+            "<=": a <= c,
+            ">": a > c,
+            ">=": a >= c,
+            "==": a == c,
+            "!=": a != c,
+        }[op]
+        return A.Number(1.0 if res else 0.0, b.span)
+
+    ln = left.value if isinstance(left, A.Number) else None
+    rn = right.value if isinstance(right, A.Number) else None
+    lq = left if isinstance(left, A.Quantity) else None
+    rq = right if isinstance(right, A.Quantity) else None
+    if op == "/" and (rn == 0 or (rq is not None and rq.value == 0)):
+        return bad("division by zero")
+    out: float | None
+    if ln is not None and rn is not None:
+        out = finite({"+": ln + rn, "-": ln - rn, "*": ln * rn, "/": ln / rn if rn else 0.0}[op])
+        return A.Number(out, b.span) if out is not None else bad("result is not finite")
+    if lq is not None and rq is not None and lq.unit == rq.unit and op in ("+", "-", "/"):
+        if op == "/":
+            out = finite(lq.value / rq.value)
+            return A.Number(out, b.span) if out is not None else bad("result is not finite")
+        out = finite(lq.value + rq.value if op == "+" else lq.value - rq.value)
+        return A.Quantity(out, lq.unit, b.span) if out is not None else bad("not finite")
+    if lq is not None and rn is not None and op in ("*", "/"):
+        out = finite(lq.value * rn if op == "*" else lq.value / rn)
+        return A.Quantity(out, lq.unit, b.span) if out is not None else bad("not finite")
+    if ln is not None and rq is not None and op == "*":
+        out = finite(ln * rq.value)
+        return A.Quantity(out, rq.unit, b.span) if out is not None else bad("not finite")
+    return bad(f"not defined for {_kind(left)} and {_kind(right)}")
+
+
+def _choose(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> A.Value | RValue:
+    """Pick one candidate of `choose([a, b, ...], [w_a, w_b, ...])`; only it is evaluated."""
     pos = [a.value for a in c.args if a.name is None]
     kw = {a.name: a.value for a in c.args if a.name}
-    fn = c.func
+    unknown = sorted(set(kw) - {"weights"})
+    if unknown or not pos or len(pos) > 2 or (len(pos) == 2 and "weights" in kw):
+        ctx.err("MS265", "usage: choose([a, b, ...]) or choose([a, b, ...], [weights])", c.span)
+        return _Notes(())
+    cands_v = pos[0]
+    if isinstance(cands_v, A.NameRef) and cands_v.name in env:
+        cands_v = env[cands_v.name]  # type: ignore[assignment]
+    if not isinstance(cands_v, A.ListValue) or not cands_v.items:
+        ctx.err("MS265", "choose: the first argument must be a non-empty [list]", c.span)
+        return _Notes(())
+    cands = cands_v.items
+    if len(cands) > MAX_CHOICES:
+        ctx.err("MS265", f"choose: at most {MAX_CHOICES} candidates", c.span)
+        return _Notes(())
+    w_v = pos[1] if len(pos) == 2 else kw.get("weights")
+    weights = [1.0] * len(cands)
+    if w_v is not None:
+        wv = _value(w_v, ctx, env, depth + 1)
+        if not isinstance(wv, A.ListValue) or not all(isinstance(x, A.Number) for x in wv.items):
+            ctx.err("MS265", "choose: weights must be a [list] of numbers", c.span)
+            return _Notes(())
+        weights = [x.value for x in wv.items if isinstance(x, A.Number)]
+        if len(weights) != len(cands):
+            ctx.err(
+                "MS265",
+                f"choose: {len(cands)} candidates but {len(weights)} weights",
+                c.span,
+            )
+            return _Notes(())
+        total_w = sum(weights)
+        if (
+            any(x < 0 or not math.isfinite(x) for x in weights)
+            or not math.isfinite(total_w)
+            or total_w <= 0
+        ):
+            ctx.err("MS265", "choose: weights must be >= 0 with a positive, finite sum", c.span)
+            return _Notes(())
+    u = _draw(ctx, c.span)
+    total = sum(weights)
+    acc = 0.0
+    for cand, weight in zip(cands, weights, strict=True):
+        acc += weight
+        if u * total < acc:
+            return cand
+    return cands[max(i for i, x in enumerate(weights) if x > 0)]  # float rounding at u ~ 1
 
-    def need(i: int, what: str) -> A.Value | None:
+
+def _draw(ctx: _Ctx, span: A.Span) -> float:
+    """Deterministic uniform number in [0, 1) for one evaluation of a choose call site."""
+    site = ctx.choose_sites.get(span, -1)
+    k = ctx.draws.get(site, 0)
+    ctx.draws[site] = k + 1
+    digest = hashlib.sha256(f"musicascript/choose|{ctx.seed}|{site}|{k}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2.0**64
+
+
+def _call_user(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> RValue:
+    """Call a `def`: arguments are evaluated once (by value), then the body in a fresh scope
+    that sees only the parameters, the lets and the other defs."""
+    d = ctx.defs[c.func]
+    pos = [a for a in c.args if a.name is None]
+    kw = {a.name: a for a in c.args if a.name}
+    bound: dict[str, A.Value] = {}
+    for p_name, a in zip(d.params, pos, strict=False):
+        bound[p_name] = a.value
+    problems = []
+    if len(pos) > len(d.params):
+        problems.append(f"takes {len(d.params)} argument(s), got {len(pos)}")
+    for k, a in kw.items():
+        if k not in d.params:
+            problems.append(f"has no parameter '{k}'")
+        elif k in bound:
+            problems.append(f"parameter '{k}' given twice")
+        else:
+            bound[k] = a.value
+    missing = [p for p in d.params if p not in bound]
+    if missing:
+        problems.append(f"missing argument(s): {', '.join(missing)}")
+    if problems:
+        ctx.err(
+            "MS260",
+            f"{c.func}(): " + "; ".join(problems),
+            c.span,
+            f"def {c.func}({', '.join(d.params)})",
+        )
+        return _Notes(())
+    if ctx.call_depth >= MAX_CALL_DEPTH:
+        raise _LimitExceeded(
+            Diagnostic(
+                "MS906",
+                "error",
+                f"recursion too deep: more than {MAX_CALL_DEPTH} nested def calls ({c.func})",
+                c.span[0],
+                c.span[1],
+                "make sure the recursion reaches its base case (if ... then ... else ...)",
+            )
+        )
+    new_env = {p: _value(bound[p], ctx, env, depth + 1) for p in d.params}
+    ctx.call_depth += 1
+    try:
+        return _value(d.body, ctx, new_env, depth + 1)
+    finally:
+        ctx.call_depth -= 1
+
+
+def _note_params(
+    params: A.NoteParams, ctx: _Ctx, env: dict[str, RValue], depth: int
+) -> tuple[tuple[str, IR.ParamValue], ...]:
+    """Evaluate a per-note parameter map: numbers, strings, bare words, lists of numbers."""
+    if not params:
+        return ()
+    if len(params) > MAX_NOTE_PARAMS:
+        ctx.err("MS272", f"at most {MAX_NOTE_PARAMS} per-note parameters", _span_of(params[0][1]))
+        return ()
+    out: dict[str, IR.ParamValue] = {}
+    for name, raw in params:
+        if name in out:
+            ctx.err("MS272", f"per-note parameter '{name}' given twice", _span_of(raw))
+            continue
+        v = _value(raw, ctx, env, depth + 1)
+        pv: IR.ParamValue | None = None
+        if isinstance(v, A.Number):
+            pv = v.value if math.isfinite(v.value) else None
+        elif isinstance(v, A.String):
+            pv = v.value
+        elif isinstance(v, A.NameRef):
+            pv = v.name  # a bare word, e.g. articulation: staccato
+        elif isinstance(v, A.ListValue) and all(
+            isinstance(x, A.Number) and math.isfinite(x.value) for x in v.items
+        ):
+            pv = [x.value for x in v.items if isinstance(x, A.Number)]
+        if isinstance(pv, list) and len(pv) > MAX_PARAM_LIST:
+            ctx.err(
+                "MS272",
+                f"per-note parameter '{name}': a list has at most {MAX_PARAM_LIST} numbers",
+                _span_of(raw),
+            )
+            continue
+        if isinstance(pv, str) and len(pv.encode("utf-8")) > MAX_PARAM_TEXT:
+            ctx.err(
+                "MS272",
+                f"per-note parameter '{name}': text is at most {MAX_PARAM_TEXT} bytes",
+                _span_of(raw),
+            )
+            continue
+        if pv is None:
+            ctx.err(
+                "MS272",
+                f"per-note parameter '{name}' must be a finite number, string, word or list "
+                f"of finite numbers, got {_kind(v)}",
+                _span_of(raw),
+                "units are not kept in per-note parameters; write plain numbers",
+            )
+            continue
+        out[name] = pv
+    return tuple(out.items())
+
+
+def _span_of(v: object) -> A.Span:
+    sp = getattr(v, "span", (0, 0))
+    return sp if isinstance(sp, tuple) else (0, 0)
+
+
+def _chord(
+    c: A.ChordItem, ctx: _Ctx, env: dict[str, RValue] | None = None, depth: int = 0
+) -> _Note:
+    if len(c.pitches) > MAX_CHORD_NOTES:
+        ctx.err("MS908", f"a chord has at most {MAX_CHORD_NOTES} pitches", c.span)
+        return _Note(None, c.dur, line=c.span[0])
+    fs = [f for p in c.pitches if (f := _pitch_freq(p, ctx, env or {}, depth + 1)[0]) is not None]
+    params = _note_params(c.params, ctx, env or {}, depth + 1)
+    return _Note(fs[0] if fs else None, c.dur, None, tuple(fs[1:]), c.span[0], params)
+
+
+def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None) -> list[_Note]:
+    env = env or {}
+    fn = c.func
+    known = ("transpose", "invert", "augment", "retrograde", "loop", "concat")
+    if fn == "audio":
+        ctx.err(
+            "MS290",
+            "audio(...) is an event, not part of a sequence",
+            c.span,
+            "write it directly after 'at <time>:' or 'repeat ...:'",
+        )
+        return []
+    if fn not in known:
+        ctx.err(
+            "MS264",
+            f"unknown function '{fn}'",
+            c.span,
+            "functions: " + ", ".join([*BUILTIN_FUNCTIONS, *sorted(ctx.defs)]),
+        )
+        return []
+    pos = [_value(a.value, ctx, env, depth + 1) for a in c.args if a.name is None]
+    kw = {a.name: _value(a.value, ctx, env, depth + 1) for a in c.args if a.name}
+
+    def need(i: int, what: str) -> RValue | None:
         if len(pos) <= i:
             ctx.err("MS260", f"{fn}() missing argument {i + 1} ({what})", c.span)
             return None
@@ -547,7 +1124,7 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
         src = need(0, "sequence")
         if src is None:
             return []
-        notes = _expand(src, ctx, depth + 1)
+        notes = _expand(src, ctx, depth + 1, env)
         if fn == "retrograde":
             return list(reversed(notes))
         if fn == "transpose":
@@ -565,7 +1142,10 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
             ax = need(1, "axis pitch")
             if ax is None:
                 return notes
-            axis, _ = _freq(ax, ctx)  # type: ignore[arg-type]
+            if not isinstance(ax, A.NotePitch | A.HzPitch | A.DegreePitch | A.Quantity):
+                ctx.err("MS241", f"invert axis must be a pitch, got {_kind(ax)}", c.span)
+                return notes
+            axis, _ = _freq(ax, ctx)
             if axis is None:
                 return notes
             return [
@@ -575,6 +1155,7 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
                     None,
                     tuple(axis * axis / f for f in n.chord),
                     n.line,
+                    n.params,
                 )
                 for n in notes
             ]
@@ -590,41 +1171,25 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
                     n.label,
                     n.chord,
                     n.line,
+                    n.params,
                 )
                 for n in notes
             ]
-        if fn == "loop":
-            k = need(1, "times")
-            if not isinstance(k, A.Number) or not 1 <= k.value <= MAX_REPEAT:
-                ctx.err("MS263", f"loop times must be 1..{MAX_REPEAT}", c.span)
-                return notes
-            if len(notes) * int(k.value) > MAX_EVENTS:
-                ctx.err("MS901", f"loop would create more than {MAX_EVENTS} events", c.span)
-                return []
-            return notes * int(k.value)
-    if fn == "concat":
-        out: list[_Note] = []
-        for p in pos:
-            out.extend(_expand(p, ctx, depth + 1))
-            if len(out) > MAX_EVENTS:
-                ctx.err("MS901", f"concat would create more than {MAX_EVENTS} events", c.span)
-                return []
-        return out
-    if fn == "audio":
-        ctx.err(
-            "MS290",
-            "audio(...) is an event, not part of a sequence",
-            c.span,
-            "write it directly after 'at <time>:' or 'repeat ...:'",
-        )
-        return []
-    ctx.err(
-        "MS264",
-        f"unknown function '{fn}'",
-        c.span,
-        "functions: transpose, retrograde, invert, augment, concat, loop",
-    )
-    return []
+        k = need(1, "times")  # loop
+        if not isinstance(k, A.Number) or not 1 <= k.value <= MAX_REPEAT:
+            ctx.err("MS263", f"loop times must be 1..{MAX_REPEAT}", c.span)
+            return notes
+        if len(notes) * int(k.value) > MAX_EVENTS:
+            ctx.err("MS901", f"loop would create more than {MAX_EVENTS} events", c.span)
+            return []
+        return notes * int(k.value)
+    out: list[_Note] = []  # concat
+    for p in pos:
+        out.extend(_expand(p, ctx, depth + 1, env))
+        if len(out) > MAX_EVENTS:
+            ctx.err("MS901", f"concat would create more than {MAX_EVENTS} events", c.span)
+            return []
+    return out
 
 
 def _in_ir_range(f: float, ctx: _Ctx, span: A.Span) -> bool:
@@ -644,7 +1209,12 @@ def _in_ir_range(f: float, ctx: _Ctx, span: A.Span) -> bool:
 
 def _scale(n: _Note, ratio: float) -> _Note:
     return _Note(
-        n.freq * ratio if n.freq else None, n.dur, None, tuple(f * ratio for f in n.chord), n.line
+        n.freq * ratio if n.freq else None,
+        n.dur,
+        None,
+        tuple(f * ratio for f in n.chord),
+        n.line,
+        n.params,
     )
 
 
@@ -1012,119 +1582,266 @@ def _audio_event(
         return None
 
 
-# ---------------------------------------------------------------- parts
-def _track(part: A.PartDecl, inst: IR.DeviceDef, ctx: _Ctx) -> IR.Track:
-    events: list[IR.NoteEvent | IR.SynthEvent | IR.AudioEvent] = []
-    controls: list[IR.ControlCurve] = []
-    inst_kind = inst.kind
-    pitched = inst_kind not in ("synth.noise",)
+# ---------------------------------------------------------------- parts and sections
+Events = list[IR.NoteEvent | IR.SynthEvent | IR.AudioEvent]
 
-    def place(start_q: A.Quantity, ev: A.Event, span: A.Span) -> None:
-        start = _to_seconds_abs(start_q, ctx, span)
-        vel = 0.8 if ev.velocity is None else ev.velocity
-        if not 0 <= vel <= 1:
-            ctx.err("MS270", f"velocity {vel} must be within 0..1", span)
-            vel = min(max(vel, 0.0), 1.0)
-        audio_call = _audio_call(ev.expr, ctx)
-        if audio_call is not None:
-            aev = _audio_event(audio_call, start, vel, inst, ctx)
-            if aev is not None:
-                if start + aev.dur > MAX_DURATION_S:
-                    ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
-                    return
-                ref = IR.SourceRef(line=span[0], beat=round(ctx.tempo.beats(start), 6))
-                events.append(aev.model_copy(update={"source": ref}))
-                ctx.n_events += 1
+
+def _rel_seconds(q: A.Quantity, origin: float, ctx: _Ctx, span: A.Span) -> float:
+    """Absolute seconds of position `q` measured from `origin` (0 = piece start).
+
+    Beats are counted from the beat at `origin` under the tempo map, so a section that
+    starts during a tempo ramp keeps its rhythm in beats.
+    """
+    if not origin:
+        return _to_seconds_abs(q, ctx, span)
+    if q.unit == "b":
+        return ctx.tempo.seconds(ctx.tempo.beats(origin) + q.value)
+    if q.unit in ("s", "ms"):
+        return origin + _to_seconds_abs(q, ctx, span)
+    return _to_seconds_abs(q, ctx, span)  # reports MS230
+
+
+def _place(
+    start: float, ev: A.Event, span: A.Span, events: Events, inst: IR.DeviceDef, ctx: _Ctx
+) -> None:
+    pitched = inst.kind not in ("synth.noise",)
+    vel = 0.8 if ev.velocity is None else ev.velocity
+    if not 0 <= vel <= 1:
+        ctx.err("MS270", f"velocity {vel} must be within 0..1", span)
+        vel = min(max(vel, 0.0), 1.0)
+    audio_call = _audio_call(ev.expr, ctx)
+    if audio_call is not None:
+        aev = _audio_event(audio_call, start, vel, inst, ctx)
+        if aev is not None:
+            if start + aev.dur > MAX_DURATION_S:
+                ctx.over_duration("event", span)
+                return
+            ref = IR.SourceRef(line=span[0], beat=round(ctx.tempo.beats(start), 6))
+            events.append(aev.model_copy(update={"source": ref}))
+            ctx.n_events += 1
+        return
+    if isinstance(ev.expr, A.Tone):
+        dur = _dur_seconds_at(ev.expr.dur, start, ctx)
+        f = _pitch_freq(ev.expr.pitch, ctx, {}, 0)[0] if ev.expr.pitch is not None else None
+        if f is not None and not _in_ir_range(f, ctx, span):
             return
-        if isinstance(ev.expr, A.Tone):
-            dur = _dur_seconds_at(ev.expr.dur, start, ctx)
-            f = _freq(ev.expr.pitch, ctx)[0] if ev.expr.pitch is not None else None
-            if f is not None and not _in_ir_range(f, ctx, span):
-                return
-            if start + dur > MAX_DURATION_S:
-                ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
-                return
-            if dur > 0:
-                events.append(
-                    IR.SynthEvent(
-                        start=start,
-                        dur=dur,
-                        freq=f,
-                        velocity=vel,
-                        source=IR.SourceRef(line=span[0]),
-                    )
+        if start + dur > MAX_DURATION_S:
+            ctx.over_duration("event", span)
+            return
+        if dur > 0:
+            events.append(
+                IR.SynthEvent(
+                    start=start,
+                    dur=dur,
+                    freq=f,
+                    velocity=vel,
+                    source=IR.SourceRef(line=span[0]),
                 )
-                ctx.n_events += 1
+            )
+            ctx.n_events += 1
+        return
+    t = start
+    for n in _expand(ev.expr, ctx):
+        dur = _dur_seconds_at(n.dur, t, ctx)
+        if dur <= 0:
+            ctx.err("MS271", "durations must be positive", (n.line, 0))
+            continue
+        if t + dur > MAX_DURATION_S:
+            ctx.over_duration("event", span)
             return
-        t = start
-        for n in _expand(ev.expr, ctx):
-            dur = _dur_seconds_at(n.dur, t, ctx)
-            if dur <= 0:
-                ctx.err("MS271", "durations must be positive", (n.line, 0))
-                continue
-            if t + dur > MAX_DURATION_S:
-                ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
-                return
-            if n.freq is not None:
-                beat = ctx.tempo.beats(t)
-                for f in (n.freq, *n.chord):
-                    if not _in_ir_range(f, ctx, span):
-                        continue
-                    if pitched:
-                        events.append(
-                            IR.NoteEvent(
-                                start=t,
-                                dur=dur,
-                                freq=f,
-                                label=n.label if f == n.freq else None,
-                                velocity=vel,
-                                source=IR.SourceRef(line=n.line, beat=round(beat, 6)),
+        if n.freq is not None:
+            beat = ctx.tempo.beats(t)
+            params = dict(n.params)
+            for f in (n.freq, *n.chord):
+                if not _in_ir_range(f, ctx, span):
+                    continue
+                if n.params:
+                    ctx.charge(n.param_units, span)
+                    ctx.param_units += n.param_units
+                    if ctx.param_units > MAX_PARAM_UNITS:
+                        raise _LimitExceeded(
+                            Diagnostic(
+                                "MS272",
+                                "error",
+                                f"per-note parameters exceed {MAX_PARAM_UNITS} values in all",
+                                span[0],
+                                span[1],
+                                "large per-note lists or texts on many notes; keep them small",
                             )
                         )
-                    else:
-                        events.append(
-                            IR.SynthEvent(
-                                start=t,
-                                dur=dur,
-                                freq=f,
-                                velocity=vel,
-                                source=IR.SourceRef(line=n.line, beat=round(beat, 6)),
-                            )
+                src = IR.SourceRef(line=n.line, beat=round(beat, 6))
+                if pitched:
+                    events.append(
+                        IR.NoteEvent(
+                            start=t,
+                            dur=dur,
+                            freq=f,
+                            label=n.label if f == n.freq else None,
+                            velocity=vel,
+                            params=params,
+                            source=src,
                         )
-                    ctx.n_events += 1
-                    if ctx.n_events > MAX_EVENTS:
-                        return
-            t += dur
+                    )
+                else:
+                    events.append(
+                        IR.SynthEvent(
+                            start=t, dur=dur, freq=f, velocity=vel, params=params, source=src
+                        )
+                    )
+                ctx.n_events += 1
+                if ctx.n_events > MAX_EVENTS:
+                    return
+        t += dur
 
-    for item in part.items:
+
+def _place_items(
+    items: tuple[A.PartItem, ...], origin: float, events: Events, inst: IR.DeviceDef, ctx: _Ctx
+) -> None:
+    """Place the `at` / `repeat` statements of `items`, with times relative to `origin`."""
+    for item in items:
         if isinstance(item, A.AtStmt):
-            place(item.time, item.event, item.span)
+            start = _rel_seconds(item.time, origin, ctx, item.span)
+            _place(start, item.event, item.span, events, inst, ctx)
         elif isinstance(item, A.RepeatStmt):
             if not 1 <= item.count <= MAX_REPEAT:
                 ctx.err("MS263", f"repeat count must be 1..{MAX_REPEAT}", item.span)
                 continue
             q = item.start
-            cursor = _to_seconds_abs(q, ctx, item.span)
+            cursor = _rel_seconds(q, origin, ctx, item.span)
             for i in range(item.count):
                 if item.every.unit != q.unit:
                     # advance in seconds, measuring each step at its own position (tempo ramps)
                     if i > 0:
                         cursor += _dur_seconds_at(item.every, cursor, ctx)
-                    place(A.Quantity(cursor, "s"), item.event, item.span)
+                    start = cursor
                 else:
-                    place(A.Quantity(q.value + i * item.every.value, q.unit), item.event, item.span)
+                    pos = A.Quantity(q.value + i * item.every.value, q.unit)
+                    start = _rel_seconds(pos, origin, ctx, item.span)
+                _place(start, item.event, item.span, events, inst, ctx)
                 if ctx.n_events > MAX_EVENTS or cursor > MAX_DURATION_S:
                     break
-        elif isinstance(item, A.ControlStmt):
+
+
+def _part_material(
+    part: A.PartDecl, inst: IR.DeviceDef, ctx: _Ctx
+) -> tuple[Events, list[IR.ControlCurve]]:
+    events: Events = []
+    controls: list[IR.ControlCurve] = []
+    inst_kind = inst.kind
+    _place_items(
+        tuple(i for i in part.items if not isinstance(i, A.ControlStmt)), 0.0, events, inst, ctx
+    )
+    for item in part.items:
+        if isinstance(item, A.ControlStmt):
             c = _control(item, inst_kind, part.instrument, ctx)
             if c and any(IR.control_key(o) == IR.control_key(c) for o in controls):
                 ctx.err("MS288", f"'{c.target}' is controlled twice", item.span)
             elif c:
                 controls.append(c)
-    events.sort(key=lambda e: (e.start, getattr(e, "freq", 0) or 0))
-    return IR.Track(
-        id=part.name, instrument=part.instrument, bus=part.route, events=events, controls=controls
-    )
+    return events, controls
+
+
+def _form(
+    piece: A.Piece,
+    valid: dict[str, tuple[A.PartDecl, IR.DeviceDef]],
+    events: dict[str, Events],
+    declared_parts: set[str],
+    ctx: _Ctx,
+) -> list[IR.SectionSpan]:
+    """Play the sections in form order, one after another, into their parts' events."""
+    sections: dict[str, A.SectionDecl] = {}
+    for decl in piece.sections:
+        if decl.name in sections:
+            ctx.err("MS201", f"section '{decl.name}' defined twice", decl.span)
+            continue
+        sections[decl.name] = decl
+        for sp in decl.parts:
+            if sp.part not in declared_parts:
+                ctx.err(
+                    "MS311",
+                    f"section '{decl.name}' uses unknown part '{sp.part}'",
+                    sp.span,
+                    "declare it with 'part <name> on <instrument> { }'",
+                )
+    for extra in piece.forms[1:]:
+        ctx.err("MS201", "form declared twice", extra.span)
+    if piece.forms:
+        items = list(piece.forms[0].items)
+    else:  # no form: every section once, in declaration order
+        items = [A.FormItem(s, 1, sections[s].span) for s in sections]
+    if not items:
+        return []
+    total = 0
+    for it in items:
+        if it.section not in sections:
+            ctx.err(
+                "MS310",
+                f"form names unknown section '{it.section}'",
+                it.span,
+                f"sections: {', '.join(sorted(sections)) or '(none)'}",
+            )
+        if not 1 <= it.times <= MAX_REPEAT:
+            ctx.err("MS263", f"form repeat count must be 1..{MAX_REPEAT}", it.span)
+        total += max(it.times, 0)
+    if total > MAX_SECTION_INSTANCES:
+        ctx.err(
+            "MS263",
+            f"form plays {total} sections (limit {MAX_SECTION_INSTANCES})",
+            piece.forms[0].span if piece.forms else piece.span,
+        )
+        return []
+    out: list[IR.SectionSpan] = []
+    occurrences: dict[str, int] = {}
+    warned: set[str] = set()
+    cursor = 0.0
+    for it in items:
+        sec = sections.get(it.section)
+        if sec is None or not 1 <= it.times <= MAX_REPEAT:
+            continue
+        for _ in range(it.times):
+            origin = cursor
+            material_end = origin
+            for sp in sec.parts:
+                if sp.part not in valid:
+                    continue  # unknown or invalid part (reported)
+                inst = valid[sp.part][1]
+                evs = events[sp.part]
+                before = len(evs)
+                _place_items(sp.items, origin, evs, inst, ctx)
+                material_end = max([material_end] + [e.start + e.dur for e in evs[before:]])
+            if sec.length is not None:
+                end = origin + _dur_seconds_at(sec.length, origin, ctx)
+                if material_end > end + 1e-9 and sec.name not in warned:
+                    warned.add(sec.name)
+                    ctx.warn(
+                        "MS312",
+                        f"material of section '{sec.name}' sounds past its length "
+                        "(it overlaps the next section)",
+                        sec.span,
+                    )
+            else:
+                end = material_end
+            if end <= origin:
+                ctx.err(
+                    "MS313",
+                    f"section '{sec.name}' has no material and no length",
+                    sec.span,
+                    "give it 'length <time>' or some at/repeat statements",
+                )
+                return out
+            if end > MAX_DURATION_S:
+                ctx.over_duration("form", it.span)
+                return out
+            occurrences[sec.name] = occurrences.get(sec.name, 0) + 1
+            out.append(
+                IR.SectionSpan(
+                    name=sec.name, start=origin, end=end, occurrence=occurrences[sec.name]
+                )
+            )
+            cursor = end
+            if ctx.n_events > MAX_EVENTS:
+                return out
+    return out
 
 
 def _speakers(piece: A.Piece, ctx: _Ctx) -> IR.SpeakerLayout | None:

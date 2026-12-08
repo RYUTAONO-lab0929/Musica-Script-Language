@@ -1,0 +1,60 @@
+// MusicaScript v0.2: sections and form, seeded choice, per-note parameters
+// Same source + same seed => byte-identical Music IR. Try: musica compile --seed 3 ...
+piece "Form and Chance" {
+  meta { seed: 1 }
+  tempo 84
+  meter 4/4
+  tuning edo(12, a4: 440hz)
+
+  // per-note parameters travel into the IR as data (articulation, dynamics, anything named)
+  let call = seq [D4:1b {articulation: tenuto, dynamic: "mp"}, F4:1b, A4:2b {articulation: legato}]
+  let answer_a = seq [G4:1b {dynamic: "mf"}, E4:1b, D4:2b {articulation: legato}]
+  let answer_b = seq [C5:0.5b {articulation: staccato}, A4:0.5b {articulation: staccato}, G4:1b, D4:2b]
+  let answer_c = seq [E4:1b, F4:1b {accent: 0.6}, D4:2b]
+
+  instrument bell = synth.additive(partials: [1, 0.45, 0.2, 0.08], decay: 2.5s, release: 700ms)
+  instrument reed = synth.subtractive(wave: "saw", cutoff: 1400hz, resonance: 0.2, attack: 30ms, release: 300ms)
+  bus room = fx.reverb(size: 0.75, mix: 0.3)
+
+  part lead on bell -> room {
+    pan: -0.3
+  }
+  part low on reed -> room {
+    gain: -8dB
+    pan: 0.3
+  }
+
+  // times inside a section are relative to the section start
+  section A length 8b {
+    lead {
+      at 0b: call vel 0.7
+      at 4b: choose([answer_a, answer_b, answer_c], [3, 2, 1]) vel 0.65
+    }
+    low {
+      at 0b: chord [D3, A3]:4b vel 0.5
+      at 4b: choose([chord [G2, D3]:4b, chord [C3, G3]:4b]) vel 0.5
+    }
+  }
+
+  section B length 8b {
+    lead {
+      at 0b: transpose(call, choose([5st, 7st])) vel 0.6
+      at 4b: retrograde(choose([answer_a, answer_b])) vel 0.6
+    }
+    low {
+      repeat 4 every 2b from 0b: seq [choose([F2, A2, C3]):2b {articulation: "detached"}] vel 0.45
+    }
+  }
+
+  section coda length 6b {
+    lead {
+      at 0b: chord [D4, F4, A4]:4b {dynamic: "pp"} vel 0.4
+    }
+    low {
+      at 0b: chord [D2, A2]:4b vel 0.4
+    }
+  }
+
+  // each repeat of A draws again, so the two A's differ but stay reproducible
+  form [A * 2, B, A, coda]
+}

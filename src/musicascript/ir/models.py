@@ -22,8 +22,9 @@ ParamValue = float | str | list[float]
 
 
 class _Strict(BaseModel):
-    # allow_inf_nan=False: JSON `Infinity` / `NaN` in any float field is a validation
-    # error, never a value a runtime has to survive (e.g. int(round(inf * sr))).
+    # allow_inf_nan=False: NaN/Inf would serialise to JSON `null` and the document could not
+    # be loaded again, and a runtime would have to survive them (e.g. int(round(inf * sr))):
+    # every IR float must be finite.
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 

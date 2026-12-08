@@ -38,12 +38,16 @@ class TempoMap:
         self.bpm1 = bpm1 if bpm1 is not None else bpm0
         self.ramp = ramp_beats if bpm1 is not None and bpm1 != bpm0 else 0.0
 
+    def __repr__(self) -> str:
+        return f"TempoMap(bpm0={self.bpm0!r}, bpm1={self.bpm1!r}, ramp_beats={self.ramp!r})"
+
     def seconds(self, beat: float) -> float:
         if self.ramp <= 0:
             return beat * 60.0 / self.bpm0
         k = (self.bpm1 - self.bpm0) / self.ramp
         b = min(beat, self.ramp)
-        t = 60.0 / k * math.log((self.bpm0 + k * b) / self.bpm0)
+        # log1p/expm1 keep full precision when bpm1 is close to bpm0 (k -> 0)
+        t = 60.0 / k * math.log1p(k * b / self.bpm0)
         if beat > self.ramp:
             t += (beat - self.ramp) * 60.0 / self.bpm1
         return t
@@ -54,7 +58,7 @@ class TempoMap:
         k = (self.bpm1 - self.bpm0) / self.ramp
         t_ramp = self.seconds(self.ramp)
         if seconds <= t_ramp:
-            return (self.bpm0 * math.exp(k * seconds / 60.0) - self.bpm0) / k
+            return self.bpm0 * math.expm1(k * seconds / 60.0) / k
         return self.ramp + (seconds - t_ramp) * self.bpm1 / 60.0
 
     def segments(self) -> list[IR.TempoSegment]:
@@ -292,7 +296,7 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if isinstance(tonic, A.NotePitch):
         try:
             tonic_hz = T.frequency(tonic.name, tonic.cents, t)
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             diags.append(Diagnostic("MS210", "error", str(e), *tonic.span))
     if tonic_hz is None:
         try:
@@ -481,6 +485,8 @@ def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]
         ctx.err("MS241", f"pitch must be a note, ^degree or Hz, got unit '{p.unit}'", p.span)
     except ValueError as e:
         ctx.err("MS242", str(e), p.span)
+    except OverflowError:  # e.g. ^100000 in edo(1)
+        ctx.err("MS240", "pitch is far outside the audible range", p.span)
     return None, None
 
 
@@ -549,7 +555,11 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
             if not isinstance(iv, A.Quantity) or iv.unit not in ("st", "c"):
                 ctx.err("MS261", "transpose interval must be in st (semitone=100c) or c", c.span)
                 return notes
-            ratio = 2 ** ((iv.value * (100 if iv.unit == "st" else 1)) / 1200)
+            try:
+                ratio = 2 ** ((iv.value * (100 if iv.unit == "st" else 1)) / 1200)
+            except OverflowError:
+                ctx.err("MS261", f"transpose interval {iv.value:g}{iv.unit} is too large", c.span)
+                return []
             return [_scale(n, ratio) for n in notes]
         if fn == "invert":
             ax = need(1, "axis pitch")
@@ -615,6 +625,21 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
         "functions: transpose, retrograde, invert, augment, concat, loop",
     )
     return []
+
+
+def _in_ir_range(f: float, ctx: _Ctx, span: A.Span) -> bool:
+    """Sounding frequencies must fit the IR (0 < f < 24000 Hz). Transforms (transpose,
+    invert) and high degrees can leave that range even when every written pitch is valid;
+    report it as a diagnostic instead of failing IR validation."""
+    if math.isfinite(f) and 0 < f < 24000:
+        return True
+    ctx.err(
+        "MS240",
+        f"resulting frequency {f:g} Hz is outside 0..24000 Hz",
+        span,
+        "a transpose/invert or scale degree moved this pitch out of range",
+    )
+    return False
 
 
 def _scale(n: _Note, ratio: float) -> _Note:
@@ -1014,6 +1039,8 @@ def _track(part: A.PartDecl, inst: IR.DeviceDef, ctx: _Ctx) -> IR.Track:
         if isinstance(ev.expr, A.Tone):
             dur = _dur_seconds_at(ev.expr.dur, start, ctx)
             f = _freq(ev.expr.pitch, ctx)[0] if ev.expr.pitch is not None else None
+            if f is not None and not _in_ir_range(f, ctx, span):
+                return
             if start + dur > MAX_DURATION_S:
                 ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
                 return
@@ -1041,6 +1068,8 @@ def _track(part: A.PartDecl, inst: IR.DeviceDef, ctx: _Ctx) -> IR.Track:
             if n.freq is not None:
                 beat = ctx.tempo.beats(t)
                 for f in (n.freq, *n.chord):
+                    if not _in_ir_range(f, ctx, span):
+                        continue
                     if pitched:
                         events.append(
                             IR.NoteEvent(

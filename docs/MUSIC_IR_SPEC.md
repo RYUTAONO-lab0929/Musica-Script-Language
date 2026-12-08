@@ -13,6 +13,9 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 - Pitch is **frequency in Hz** (+ optional label). MIDI note numbers are derived only at export time, by an adapter.
 - Notes, sound gestures and audio-file playback are peer event kinds; continuous control is a separate first-class list.
 - Assets are referenced by registry id, never by filesystem path (keeps the IR publishable).
+- Every float is **finite**: NaN/±Inf are rejected at validation (`allow_inf_nan=False`), because JSON cannot carry them
+  and a document containing them could not be loaded back. `MusicIR` → JSON → `MusicIR` is an exact round trip
+  (property-tested in `tests/test_properties.py`).
 
 ## Top level `MusicIR`
 
@@ -195,8 +198,7 @@ rates are memory-heavy; unstretched playback, reverse and loops do not allocate 
 ## Versioning and compatibility
 
 - Additive, optional fields → minor bump; removals/renames/semantic changes → major bump with a migration function in `ir/migrate.py` and fixtures in `tests/fixtures/ir/`.
-- Validation rejects unknown fields and dangling references (unknown instrument/bus), and (0.4.0 build)
-  non-finite numbers (`Infinity`, `NaN`) in every float field.
+- Validation rejects unknown fields, dangling references (unknown instrument/bus) and non-finite floats (see Principles).
 - Loading: `musicascript.ir.load_ir(text)` parses JSON, runs `migrate()` and validates with `MusicIR`. Use it for any
   stored or externally supplied IR; `MusicIR.from_json` validates only the current version.
 - Migration: [`ir/migrate.py`](../src/musicascript/ir/migrate.py) holds `MIGRATIONS`, a registry

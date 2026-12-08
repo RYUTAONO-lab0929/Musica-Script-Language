@@ -26,6 +26,10 @@ from musicascript.theory.core import Location
 _NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 _TIME_DECIMALS = 9  # onsets closer than 1 ns are treated as simultaneous
 _EPS = 10.0**-_TIME_DECIMALS
+# Why 10 cents: far above floating-point noise and small reference-pitch rounding, but below
+# the smallest common just/historical deviation from 12-EDO that must not be read as a
+# 12-EDO pitch (the 5-limit major third 5/4 is 13.7 cents flat of 400 cents; a quarter tone
+# is 50). Notes inside it count as 12-EDO steps; anything further is "off grid".
 GRID_TOLERANCE_CENTS = 10.0
 
 

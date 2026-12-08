@@ -60,6 +60,7 @@ in 4 tracks validate in ~0.29 s (`common_practice.basic`) and ~0.08 s (`generic.
 | `generic.ranges` | any tuning, any style | hard `out_of_range`: note Hz within `meta.range_<track>: [lo, hi]`, else `meta.range`, else 20 Hz–20 kHz. soft `extreme_leap`: > 2 octaves between consecutive notes of a track's melodic line (frequency ratio, tuning-neutral) |
 | `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison): two voices move in the same direction from one perfect interval to the same one at their next common sonority. soft `voice_crossing` between voices adjacent among those currently sounding |
 | `common_practice.chorale` | same as `common_practice.basic`; every rule carries those style tags in `Rule.scope` | four-part chorale conventions (see below) |
+| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line is followed statement by statement as complete P/I/R/RI forms of `meta.row` (repeated pcs ignored; the next statement may share the last note — elision; a final partial statement must begin a form). One violation per deviation, then silent resync at the next complete statement. Needs `meta.row` (list or `"0 e 7 ..."` string) |
 
 In `common_practice.basic`, which of two voices is "upper" is decided from the slices where
 both sound (higher on average there; ties → declared track order), so a voice that only runs
@@ -112,6 +113,51 @@ chords are not distinguished (a German sixth `Ab-C-Eb-F#` in C is labelled `bVI7
 Italian sixth likewise; a diminished seventh may be applied to a different degree than
 the spelling intends); no automatic key finding or
 modulation tracking (one key per call).
+
+## Post-tonal and non-12 tools (MS-032, #14)
+
+Pure, deterministic functions; the IR entry points gate on tuning/style like `analyze_harmony`.
+
+| Module | Contents |
+|---|---|
+| `theory.pcset` | `normal_form`, `prime_form` (`algorithm="forte"` default, or `"rahn"`), `interval_class_vector`, `forte_number`, `forte_prime_form`, `z_partner`, `transpose`, `invert`, `complement`. Any `modulus` (e.g. 19 for 19-EDO steps); Forte names only for 12 |
+| `theory.serial` | `validate_row`, `row_form(row, "RI4")`, `row_forms` (48 labelled forms), `row_matrix`, `identify_row_form`, `relative_label` |
+| `theory.modes` | `Scale.edo(n, steps)` / `Scale.from_ratios` (exact `Fraction`s) / `Scale.from_cents` / `Scale.from_tuning(ir.tuning)`; `mode(k)` rotations, `steps()`, `contains(pitch, tonic)`; `diatonic_mode_name` (5L 2s step pattern → ionian … locrian, in any EDO or ratio tuning); `diatonic_mode(name, edo, large, small)` |
+| `theory.rhythm` | `augment`, `diminish`, `retrograde`, `rotate`, `is_nonretrogradable`, `added_value` (Messiaen); `isorhythm(color, talea, rests=, talea_factors=)`, `detect_isorhythm`, `talea_period`, `smallest_period` |
+| `theory.posttonal` | `pitch_classes(ir, track)` (12-EDO only), `isorhythm_from_track(ir, track)` (any tuning; refused for declared non-medieval styles), `SERIAL_STYLES`, `MEDIEVAL_STYLES` |
+| `tuning.intervals` | `ratio_to_cents`, `cents_to_ratio`, `nearest_edo_step` (step + error in cents), `octave_reduce`, `reduce_ratio`, `prime_limit`, `odd_limit`, `stack` |
+
+Conventions and limits:
+
+- **Row labels** are by pitch class: `P<n>`/`I<n>` begin on n, `R<n>`/`RI<n>` are their
+  retrogrades (end on n). A row given starting on E is `P4`. `relative_label` converts to the
+  "given row = P0" convention.
+- **Prime forms**: Forte (1973) and Rahn (1980) tie-breaks differ for exactly 5-20, 6-Z29,
+  6-31, 7-Z18, 7-20, 8-26 (checked exhaustively in `tests/test_posttonal.py`). The Forte
+  table for cardinalities 3-6 is typed in from Forte's list; 7-9 are derived by his
+  complement rule; the tests verify it partitions all 224 set classes, that every entry is
+  its own Forte prime form, and that Z-labels are exactly the ICV-sharing classes. The
+  Forte prime forms are those produced by Forte's algorithm as implemented here; the form
+  printed for 7-Z18 (0123589 here; Rahn 0145679) has not been checked against a physical
+  copy of Forte (1973) and should be, as should any entry before it is quoted as "Forte's
+  printed table".
+- **No silent rounding**: pc-set and row functions take integer pitch classes; a fractional
+  value or an off-grid note (> 10 cents) raises `OffGridError`. Non-12 material is analysed
+  with an explicit modulus on integer EDO steps.
+- **Isorhythm detection** only reports non-trivial taleae: period >= 2 with >= 2 distinct
+  (duration, rest) values, stated at least twice. Scaled (diminished/augmented) statements
+  are accepted only for factors 1/3, 1/2, 2/3, 3/2, 2, 3 relative to the first statement,
+  changing only between sections of >= 2 statements, at most 3 sections. So `[1]*8` or
+  value pairs like `[2, 2, 1, 1, 1, 1, 2, 2]` are *not* isorhythmic. These thresholds are
+  heuristics of this implementation. From IR, durations are float seconds converted to the
+  closest fraction with denominator <= 10^6 (recovers 1/3 s exactly; durations within about
+  10^-7 s of a simple ratio are treated as that ratio); tempo changes hide a talea that is
+  constant in beats.
+- **Grid tolerance** (`GRID_TOLERANCE_CENTS = 10`): far above float noise, but below the
+  13.7-cent deviation of a just major third (5/4), so just-intonation or quarter-tone
+  pitches are never read as 12-EDO pitch classes.
+- `diatonic_mode_name` names step patterns (modern rotation names), not medieval modal
+  practice (finals, ambitus, reciting tones are not modelled).
 
 ## CLI
 

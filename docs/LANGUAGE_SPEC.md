@@ -60,7 +60,7 @@ A tempo map converts beats to seconds: constant tempo, or a linear tempo ramp ov
 
 ### Pitch and tuning
 `frequency(name, cents, tuning)` (in `musicascript.tuning`) is the only place where note names become frequencies:
-- `edo(n)`: the 12 spelled names map to the nearest step of n-EDO relative to `a4`.
+- `edo(n)`: the 12 spelled names map to the nearest step of n-EDO relative to `a4`. A name exactly halfway between two steps (e.g. `D#4` in 19-EDO) takes the upper step, so the same spelling is always exactly an octave apart in adjacent octaves.
 - `ratios` / `cents`: one octave starting at C (step 0 = 1/1 or 0 c). Note names require 12 steps; other sizes use `^n`.
 Transformations operate on frequency (`transpose` multiplies by 2^(cents/1200); `invert` reflects geometrically around the axis), so they are tuning-neutral.
 

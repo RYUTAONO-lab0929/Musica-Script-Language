@@ -1,8 +1,11 @@
 # 05 — Row in four voices (twelve-tone chamber piece)
 
 A chamber piece for four synthesised players (FM "violin", odd-partial additive "clarinet",
-filtered-saw "cello", plucked "piano"), standalone runtime. Original row
-P0 = C B D# E G# G A F F# C# D A# (pitch classes 0 11 3 4 8 7 9 5 6 1 2 10).
+filtered-saw "cello", plucked "piano"), standalone runtime. Row
+P0 = C G C# A# E D# A B F D G# F# (pitch classes 0 7 1 10 4 3 9 11 5 2 8 6), written for this
+demo. `tests/test_demos.py` checks that it is none of the 48 forms of nine well-known rows
+(Webern Op.21/24/27/28, Schoenberg Op.25/31/33a, Berg Violin Concerto and Lyric Suite); an
+earlier draft of this demo had, by accident, a transposition of the Op.24 row and was replaced.
 
 Files: `serial.msc` (source), `ir.json`, `validation.json`, `analysis.json`.
 
@@ -42,12 +45,12 @@ succession of complete row forms).
 |---|---|
 | duration | 58.00 s |
 | channels / sample rate | 2 / 48000 Hz |
-| sample peak | -2.82 dBFS |
-| true peak (4x oversampled) | -2.80 dBFS |
+| sample peak | -2.63 dBFS |
+| true peak (4x oversampled) | -2.62 dBFS |
 | integrated loudness (BS.1770) | -14.6 LUFS |
-| loudness range | 10.3 LU |
-| onsets detected | 206 |
-| spectral centroid | 1847 Hz |
+| loudness range | 10.1 LU |
+| onsets detected | 157 |
+| spectral centroid | 1831 Hz |
 | silence ratio | 0.034 |
 | structure boundaries | 2.5, 28.3 s |
 <!-- measured:end -->

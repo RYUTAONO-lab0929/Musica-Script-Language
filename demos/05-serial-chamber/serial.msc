@@ -1,20 +1,20 @@
 // Demo 05 - twelve-tone chamber piece for four synthesised players (original row and material).
-// Row P0 = C B D# E G# G A F F# C# D A#  (pitch classes 0 11 3 4 8 7 9 5 6 1 2 10), written
-// for this demo. Every statement in a part is one complete row form (P, I, R or RI, any
+// Row P0 = C G C# A# E D# A B F D G# F#  (pitch classes 0 7 1 10 4 3 9 11 5 2 8 6), written
+// for this demo and checked not to be any of the 48 forms of well-known rows (tests). Every statement in a part is one complete row form (P, I, R or RI, any
 // transposition) built with transpose / invert / retrograde / augment from one line p0, so
 // rhythm travels with the row (reversed in R and RI). Each part states its forms one after
 // another without overlap, which is what `serial.twelve_tone` checks. Form labels in the
 // comments follow theory.serial (I0 = inversion starting on pitch class 0).
 piece "Row in four voices (demo 05)" {
-  meta { seed: 5, style: "serial", row: [0, 11, 3, 4, 8, 7, 9, 5, 6, 1, 2, 10], profile: "composer.stockhausen.serial" }
+  meta { seed: 5, style: "serial", row: [0, 7, 1, 10, 4, 3, 9, 11, 5, 2, 8, 6], profile: "composer.stockhausen.serial" }
   tempo 72
   tuning edo(12, a4: 440hz)
   length 58s
 
   // P0 in mixed registers and durations (11 beats)
-  let p0 = seq [C5:1b, B4:0.5b, D#5:0.5b, E4:1.5b, G#4:0.5b, G5:1b, rest:0.5b, A4:0.5b,
-                F4:1b, F#5:0.75b, C#5:0.25b, D4:1b, A#4:2b]
-  // I0: the same line mirrored around C5 (pitch classes 0 1 9 8 4 5 3 7 6 11 10 2)
+  let p0 = seq [C5:1b, G4:0.5b, C#5:0.5b, A#4:1.5b, E4:0.5b, D#5:1b, rest:0.5b, A4:0.5b,
+                B4:1b, F5:0.75b, D4:0.25b, G#4:1b, F#5:2b]
+  // I0: the same line mirrored around C5 (pitch classes 0 5 11 2 8 9 3 1 7 10 4 6)
   let i0 = invert(p0, C5)
 
   instrument violin = synth.fm(ratio: 1, index: 1.1, index_decay: 1.2s, attack: 40ms, release: 200ms)

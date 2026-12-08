@@ -170,6 +170,10 @@ def measure(
     from musicascript.analysis.evaluate import evaluate
     from musicascript.runtime.standalone.renderer import export, render
 
+    repo = DEMOS.parent.resolve()
+    target = wav_dir.resolve()
+    if target == repo or repo in target.parents:
+        raise RuntimeError(f"--wav-dir {wav_dir} is inside the repository; use a scratch directory")
     wav_dir.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(wav_dir).free
     if free < min_free:

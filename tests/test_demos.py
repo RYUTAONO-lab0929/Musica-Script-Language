@@ -101,6 +101,48 @@ def test_declared_checks() -> None:
     assert space.speakers.name == "ring8"
 
 
+# Well-known published rows (pitch classes, C = 0); demo 05's row must be none of their 48
+# forms. A demo row must be our own (issue #32); an earlier draft matched Webern's Op.24.
+KNOWN_ROWS = {
+    "Webern Op.21": [9, 6, 7, 8, 4, 5, 11, 10, 2, 1, 0, 3],
+    "Webern Op.24": [11, 10, 2, 3, 7, 6, 8, 4, 5, 0, 1, 9],
+    "Webern Op.27": [3, 11, 10, 2, 1, 0, 6, 4, 7, 5, 9, 8],
+    "Webern Op.28": [10, 9, 0, 11, 3, 4, 1, 2, 6, 5, 8, 7],
+    "Schoenberg Op.25": [4, 5, 7, 1, 6, 3, 8, 2, 11, 0, 9, 10],
+    "Schoenberg Op.31": [10, 4, 6, 3, 5, 9, 2, 1, 7, 8, 11, 0],
+    "Schoenberg Op.33a": [10, 5, 0, 11, 9, 6, 1, 3, 7, 8, 2, 4],
+    "Berg Violin Concerto": [7, 10, 2, 6, 9, 0, 4, 8, 11, 1, 3, 5],
+    "Berg Lyric Suite": [5, 4, 0, 9, 7, 2, 8, 1, 3, 6, 10, 11],
+}
+SERIAL_STATEMENTS = {
+    "violin_part": ["P0", "R5", "I7", "RI0"],
+    "clarinet_part": ["I3", "P8", "R3"],
+    "cello_part": ["I5", "R0", "P5", "RI10"],
+    "piano_part": ["RI5", "P2", "R11", "I0"],
+}
+
+
+def test_serial_row_is_original_and_statements_match_readme() -> None:
+    from musicascript.theory.posttonal import pitch_classes
+    from musicascript.theory.serial import identify_row_form, row_forms
+
+    demo = next(d for d in DEMOS if d.number == 5)
+    ir = build.build_ir(demo)
+    row = [int(x) for x in ir.meta["row"]]
+    forms = {tuple(f) for f in row_forms(row).values()}
+    for name, known in KNOWN_ROWS.items():
+        assert tuple(known) not in forms, f"demo 05 row is a form of {name}"
+    readme = (demo.path / "README.md").read_text(encoding="utf-8")
+    for track, labels in SERIAL_STATEMENTS.items():
+        pcs = pitch_classes(ir, track)
+        assert len(pcs) == 12 * len(labels)
+        found = [identify_row_form(pcs[i : i + 12], row) for i in range(0, len(pcs), 12)]
+        assert found == [[lab] for lab in labels], track
+        part = track.removesuffix("_part")
+        line = next(ln for ln in readme.splitlines() if ln.startswith(f"| {part} |"))
+        assert [c.split(" ")[0] for c in line.split("|")[2].strip().split(", ")] == labels
+
+
 @pytest.mark.parametrize("demo", DEMOS, ids=IDS)
 def test_committed_analysis_meets_claims(demo: Any) -> None:
     a = _json(demo.path / "analysis.json")
@@ -121,6 +163,13 @@ def test_low_rate_render_meets_claims(demo: Any, tmp_path: Path) -> None:
     a = build.measure(ir, tmp_path, sr=22050, min_free=300 * 2**20)
     assert not list(tmp_path.glob("*.wav"))
     assert build.check_claims(demo, ir, a) == []
+
+
+def test_render_refuses_a_wav_dir_inside_the_repository() -> None:
+    target = ROOT / "demos" / "wav-should-not-exist"
+    with pytest.raises(RuntimeError, match="inside the repository"):
+        build.measure(build.build_ir(DEMOS[0]), target, sr=22050)
+    assert not target.exists()
 
 
 @pytest.mark.local_only

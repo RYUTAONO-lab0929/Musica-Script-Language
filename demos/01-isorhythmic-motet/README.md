@@ -39,7 +39,9 @@ the tempo (90 beats/min), the timbres and the reverb. The color is *not* a chant
 ## Checks
 
 `validation.json`: `isorhythm_from_track(ir, "tenor")` reports color period 10, talea period 5
-(four notes + rest), talea factors 1 ×5 then 1/2 ×5 — `isorhythmic: true`. No voice-leading
+(four notes + rest), talea factors 1 ×5 then 1/2 ×5 — `isorhythmic: true`. The file's `passed`
+flag only requires a talea to be found; the color period (10) and the talea factors are asserted
+separately by `test_declared_checks` in `tests/test_demos.py`. No voice-leading
 ruleset applies (the common-practice rulesets refuse the `ars_nova` style by design).
 
 ## Measured (48 kHz render, `python demos/build.py --render`)

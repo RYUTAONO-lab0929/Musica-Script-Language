@@ -47,7 +47,7 @@ every work is re-rendered at 22.05 kHz in CI and checked against the same claims
 | 02 | [Chorale in G (four-part chorale)](02-baroque-chorale/README.md) | `chorale.msc` | 37.0 s | 2 | -2.67 dBFS | -13.2 | 243 | common_practice.chorale - passed |
 | 03 | [Fugue in D minor with inversion (four-voice fugue)](03-four-voice-fugue/README.md) | `generate.py` | 77.4 s | 2 | -1.65 dBFS | -16.3 | 182 | common_practice.chorale - passed |
 | 04 | [Waltz in F (waltz in 3/4)](04-waltz/README.md) | `waltz.msc` | 44.0 s | 2 | -3.60 dBFS | -14.5 | 114 | common_practice.basic - passed |
-| 05 | [Row in four voices (twelve-tone chamber piece)](05-serial-chamber/README.md) | `serial.msc` | 58.0 s | 2 | -2.80 dBFS | -14.6 | 206 | serial.twelve_tone - passed |
+| 05 | [Row in four voices (twelve-tone chamber piece)](05-serial-chamber/README.md) | `serial.msc` | 58.0 s | 2 | -2.62 dBFS | -14.6 | 157 | serial.twelve_tone - passed |
 | 06 | [Moments in a ring (electroacoustic, 8 channels)](06-electroacoustic-space/README.md) | `space.msc` | 63.0 s | 8 | -3.30 dBFS | -15.7 | 255 | - |
 <!-- measured:end -->
 

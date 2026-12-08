@@ -1,26 +1,26 @@
 {
  "analysis": {
   "channel_rms_dbfs": [
-   -18.47913435229235,
-   -16.886634515288293
+   -18.474576186217227,
+   -16.74590271715338
   ],
   "channels": 2,
-  "crest_factor_db": 15.273796937008168,
+  "crest_factor_db": 15.39246639319592,
   "dominant_frequencies_hz": [
-   277.22,
-   293.7,
+   196.01,
    311.1,
-   329.5,
-   349.0,
-   466.0,
-   739.84,
-   783.97
+   349.37,
+   415.19,
+   493.74,
+   622.28,
+   698.55,
+   739.93
   ],
   "duration_s": 58.0,
-  "dynamic_range_db": 10.133952576303003,
+  "dynamic_range_db": 9.951891206542907,
   "eval_version": "2",
   "finite": true,
-  "integrated_lufs": -14.62,
+  "integrated_lufs": -14.58,
   "loudness": {
    "channel_layout": "L/R/C (1.0 each)",
    "channel_weights": [
@@ -28,24 +28,24 @@
     1.0
    ],
    "gated_blocks": 550,
-   "integrated_lufs": -14.62,
-   "loudness_range_lu": 10.27,
-   "momentary_max_lufs": -10.46,
+   "integrated_lufs": -14.58,
+   "loudness_range_lu": 10.08,
+   "momentary_max_lufs": -10.84,
    "note": "",
-   "short_term_max_lufs": -11.34,
+   "short_term_max_lufs": -11.79,
    "total_blocks": 577
   },
-  "loudness_range_lu": 10.27,
-  "momentary_max_lufs": -10.46,
-  "onset_count": 206,
-  "peak_dbfs": -2.8210810437908367,
-  "rms_dbfs": -18.094877980799005,
+  "loudness_range_lu": 10.08,
+  "momentary_max_lufs": -10.84,
+  "onset_count": 157,
+  "peak_dbfs": -2.6275264151273787,
+  "rms_dbfs": -18.0199928083233,
   "sample_rate": 48000,
-  "short_term_max_lufs": -11.34,
+  "short_term_max_lufs": -11.79,
   "silence_ratio": 0.034482758620689655,
-  "spectral_centroid_hz": 1846.8002560106056,
-  "spectral_flux": 0.014576678855040683,
-  "stereo_correlation": 0.8021352896262162,
+  "spectral_centroid_hz": 1831.2667454622303,
+  "spectral_flux": 0.014447451007622358,
+  "stereo_correlation": 0.8000597610182941,
   "structure": {
    "boundaries_s": [
     2.46,
@@ -54,18 +54,18 @@
    "frame_hop_s": 0.1134,
    "frames": 512,
    "kernel_half_width_frames": 18,
-   "mean_self_similarity": 0.8805,
+   "mean_self_similarity": 0.8794,
    "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
    "novelty_peaks": [
-    0.357,
-    0.369
+    0.399,
+    0.477
    ]
   },
   "structure_boundaries_s": [
    2.46,
    28.319
   ],
-  "true_peak_dbfs": -2.797534766901232
+  "true_peak_dbfs": -2.615031980936448
  },
  "render": {
   "audio_events": 0,
@@ -73,8 +73,8 @@
   "duration_s": 58.0,
   "engine": "musicascript-standalone/0.1.0",
   "midi_used": false,
-  "pre_ceiling_peak_dbfs": -2.821080878558231,
-  "render_seconds": 0.476,
+  "pre_ceiling_peak_dbfs": -2.6275267094631327,
+  "render_seconds": 0.492,
   "safety_gain_db": 0.0,
   "sample_rate": 48000,
   "speakers": null,

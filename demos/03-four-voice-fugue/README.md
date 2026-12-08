@@ -2,7 +2,9 @@
 
 A four-voice fugue on an original subject (D A F E D C# D G F E D, 8 beats), built with
 `musicascript.theory.fugue` (issue #15). Three harpsichord-like voices (`synth.pluck`) and an
-organ-like bass (`synth.additive`), standalone runtime.
+organ-like bass (`synth.additive`), standalone runtime. Its opening (D A F … D) resembles the
+opening of the Art of Fugue subject; that is coincidental, the subject is not a quotation, and
+no claim is made about that work.
 
 Source: `generate.py` (a Python generator, `build_ir()`): MusicaScript cannot yet express a
 counterpoint *search* (countersubject, free voices), so this work calls the theory engine and

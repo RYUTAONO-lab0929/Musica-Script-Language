@@ -1,0 +1,81 @@
+# Rāg Bhairav as a work group of culture.hindustani (issue #19). Literature-based.
+# Machine-readable data: musicascript.theory.hindustani.RAGAS["bhairav"].
+format_version: "0.1.0"
+id: culture.hindustani.raga.bhairav
+kind: work-group
+name: Rāg Bhairav
+parent: culture.hindustani
+summary: >-
+  A dawn rāg of Bhairav ṭhāṭ (komal Re and komal Dha), regarded as one of the major rāgs of
+  the repertory; its mood is generally described as serious and devotional.
+scope:
+  tunings: [ratios12, edo12]
+  styles: [hindustani, hindustani_classical, khayal]
+  cultures: [north_indian]
+dimensions:
+  melody:
+    - id: aroh-avroh
+      statement: >-
+        After Bhatkhande: āroh S r G m, P d, N S', avroh S' N d, P m G, r, S (r, d = komal Re,
+        komal Dha); jāti sampūrṇ–sampūrṇ; pakaḍ S, G, m P, d, P.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.1"}, {id: SRC-IGNOU-RAGA-UNIT}]
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+        - {id: theory.hindustani.raga_grammar_from_track, status: implemented}
+    - id: pentatonic-ascent-variant
+      statement: >-
+        In another variant, favoured by some artists of an older generation, only Sā, Ga,
+        Ma, Dha and Ni are used in ascent.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.1"}]
+      status: supported
+      confidence: medium
+    - id: vadi-samvadi
+      statement: >-
+        Sources disagree: the specification after Bhatkhande in Clarke gives vādī Re and
+        saṃvādī Dha, the IGNOU unit gives vādī Dha and saṃvādī Re. Both treat komal Re and
+        komal Dha as the most salient notes. MusicaScript encodes Clarke's version.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.1"}, {id: SRC-IGNOU-RAGA-UNIT}]
+      status: contested
+      confidence: medium
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+  articulation:
+    - id: andolan-and-kan
+      statement: >-
+        Komal Re and komal Dha are often sung with a slow āndolan (oscillation) that touches
+        the note above, and are often decorated by a kaṇ from Ga and Ni respectively; they
+        tend to fall to Sā and Pa respectively, or continue upwards when approached from
+        below. Recorded as data only (not rendered or checked).
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.8, §2.5.1"}]
+      status: supported
+      confidence: medium
+  tuning:
+    - id: inflected-re-dha
+      statement: >-
+        Clarke attributes much of the rāg's character to the microtonal tuning (śruti) of
+        komal Re and komal Dha. No cents values are given there, so MusicaScript encodes no
+        Bhairav-specific tuning; the 5-limit svara model is only a neutral default.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.1"}]
+      status: supported
+      confidence: low
+  historical_context:
+    - id: samay
+      statement: >-
+        By convention performed at dawn or in the early morning (first quarter of the day; the
+        IGNOU unit gives 4-7 a.m.), so it is rarely heard in concerts except at the end of an
+        all-night concert. A performance convention, not a property of the music.
+      sources:
+        - {id: SRC-CLARKE-2024, locator: "§1.6, §2.5.1"}
+        - {id: SRC-IGNOU-RAGA-UNIT}
+      status: supported
+      confidence: medium
+limitations:
+  - >-
+    Supported features: āroh/avroh/pakaḍ, vādī/saṃvādī (Clarke's version) and ornaments as
+    data; pitch-class grammar check and emphasis statistics.
+  - >-
+    The vādī/saṃvādī assignment differs between sources; the emphasis statistics report both
+    shares, so a user can read them against either view. Microtonal inflection, āndolan and
+    kaṇ are not rendered.

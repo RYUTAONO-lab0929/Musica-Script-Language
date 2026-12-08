@@ -37,6 +37,10 @@ _GAP_EPS = 1e-6
 
 
 def check_style_scope(ir: MusicIR, styles: frozenset[str], what: str) -> None:
+    """Refuse a piece whose declared `meta.style` is outside `styles`.
+
+    A piece that declares no `meta.style` is accepted (the caller chose the tool).
+    """
     style = ir.meta.get("style")
     if style is not None and normalize_style(style) not in styles:
         raise RulesetScopeError(

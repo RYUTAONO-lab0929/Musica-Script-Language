@@ -1,0 +1,79 @@
+# Rāg Yaman as a work group of culture.hindustani (issue #19). Literature-based.
+# Machine-readable data: musicascript.theory.hindustani.RAGAS["yaman"] and
+# ["yaman_bhatkhande"] (a test checks that the strings below match that data).
+format_version: "0.1.0"
+id: culture.hindustani.raga.yaman
+kind: work-group
+name: Rāg Yaman
+parent: culture.hindustani
+summary: >-
+  An evening rāg of Kalyan ṭhāṭ (tivra Ma, all other svaras shuddh), commonly among the first
+  rāgs a student learns and widely performed.
+scope:
+  tunings: [ratios12, edo12]
+  styles: [hindustani, hindustani_classical, khayal]
+  cultures: [north_indian]
+dimensions:
+  melody:
+    - id: aroh-avroh
+      statement: >-
+        In the version taught to Vijay Rajput, the ascent omits Sā and Pa: āroh
+        N. R G M D N S', avroh S' N D P M G R S (our notation: M = tivra Ma; '.' and "'"
+        mark the lower and upper octave), giving a ṣāḍav–sampūrṇ jāti.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.9"}]
+      status: supported
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+        - {id: theory.hindustani.raga_grammar_from_track, status: implemented}
+    - id: bhatkhande-version
+      statement: >-
+        Bhatkhande gives a sampūrṇ version: āroh S R G, M P, D, N S', avroh S' N D, P, M G,
+        R S, pakaḍ N. R G R, S, P M G, R, S. Yaman thus exists in more than one version.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.9"}]
+      status: supported
+      confidence: high
+    - id: vadi-samvadi
+      statement: Vādī Ga, saṃvādī Ni; Re and Pa are also prominent, tivra Ma and Dha less so.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.9"}, {id: SRC-IGNOU-RAGA-UNIT}]
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+    - id: pakad
+      statement: >-
+        Pakaḍ N. R G ; P M G R S in Rajput's version. Written forms of the pakaḍ differ in
+        segmentation and octave marks between sources (the IGNOU unit gives
+        "pa re, ga re, ni re sa").
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.9"}, {id: SRC-IGNOU-RAGA-UNIT}]
+      status: supported
+      confidence: medium
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+    - id: thaat
+      statement: Ṭhāṭ Kalyan; tivra Ma, all other svaras shuddh.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.9"}, {id: SRC-IGNOU-RAGA-UNIT}]
+      status: established
+      confidence: high
+  historical_context:
+    - id: samay
+      statement: >-
+        By convention performed in the first quarter (prahar) of the night, i.e. after sunset
+        (Clarke: around 6-8 pm in India). This is a performance convention (see
+        culture.hindustani samay-convention), not a property of the music.
+      sources:
+        - {id: SRC-CLARKE-2024, locator: "§1.6, §2.5.9"}
+        - {id: SRC-IGNOU-RAGA-UNIT}
+      status: supported
+      confidence: medium
+limitations:
+  - >-
+    Supported features: the two versions above as data; āroh/avroh pitch-class check,
+    vādī/saṃvādī share and pakaḍ count via the rāg tools; example examples/raga_yaman.msc.
+  - >-
+    The grammar check does not enforce the omission of Sā in the ascent (the ascent ends on
+    upper Sā, so Sā is an āroh class) and does not model phrase-level usage, ornaments or
+    nyās notes.
+  - >-
+    Only two written versions are encoded; oral transmissions differ further (see
+    bhatkhande-version).

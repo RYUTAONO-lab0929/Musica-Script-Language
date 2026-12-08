@@ -1,0 +1,46 @@
+// Rag Yaman sketch in a 5-limit just-intonation model of the twelve svaras (issue #19).
+// Not 12-EDO: degree pitch ^k is svara class k above Sa (S r R g G m M P d D n N = ^0..^11),
+// tuned to the ratios 1, 16/15, 9/8, 6/5, 5/4, 4/3, 45/32, 3/2, 8/5, 5/3, 9/5, 15/8
+// (written as decimals; the grammar has no fractions). This tuning is a modelling choice,
+// not a claim about how Yaman is intoned in performance (see culture.hindustani).
+// Aroh/avroh and pakad follow the version in Clarke 2024, section 2.5.9:
+//   aroh N. R G M D N S'   avroh S' N D P M G R S   pakad N. R G ; P M G R S
+// Sa = 220 Hz. Beats 0-24: unmetred alap-like opening over the drone; beats 24-56: two
+// cycles of tintal (16 matras = 4+4+4+4, one matra = one beat), with a pulse that marks
+// tali (x, 2, 3) louder than khali (0).
+piece "Rag Yaman sketch (5-limit JI svaras, tintal)" {
+  meta { seed: 19, style: "hindustani", raga: "yaman", tala: "tintal", profile: "culture.hindustani.raga.yaman" }
+  tempo 80
+  tuning ratios([1, 1.0666666666666667, 1.125, 1.2, 1.25, 1.3333333333333333, 1.40625, 1.5, 1.6, 1.6666666666666667, 1.8, 1.875], a4: 440hz, tonic: 220hz)
+  length 45s
+
+  // N. = ^-1, S = ^0, R = ^2, G = ^4, M (tivra) = ^6, P = ^7, D = ^9, N = ^11, S' = ^12
+  let alap = seq [^-1:2b, ^2:1b, ^4:3b, ^2:1b, ^0:3b, ^-1:1b, ^2:1b, ^4:2b, ^6:1b, ^9:2b, ^7:2b, ^6:1b, ^4:1b, ^2:1b, ^0:2b]
+  let cycle1 = seq [^-1:1b, ^2:1b, ^4:2b, ^6:1b, ^9:1b, ^11:2b, ^12:2b, ^11:1b, ^9:1b, ^7:1b, ^6:1b, ^4:1b, ^2:1b]
+  let cycle2 = seq [^4:2b, ^2:1b, ^0:1b, ^-1:1b, ^2:1b, ^4:1b, ^6:1b, ^9:1b, ^7:1b, ^6:1b, ^4:1b, ^2:1b, ^0:3b]
+
+  instrument tanpura = synth.pluck(decay: 6s, brightness: 0.35, release: 2s)
+  instrument voice = synth.additive(partials: [1, 0.45, 0.3, 0.18, 0.1, 0.05], attack: 60ms, release: 300ms)
+  instrument pulse = synth.pluck(decay: 300ms, brightness: 0.7, release: 100ms)
+  bus room = fx.reverb(size: 0.6, mix: 0.25) | fx.gain(level: -4dB)
+
+  // drone cycle P. S S S. (lower Pa, Sa, Sa, lower Sa), one pluck per beat
+  part drone on tanpura -> room {
+    repeat 14 every 4b from 0b: seq [^-5:1b, ^0:1b, ^0:1b, ^-12:1b] vel 0.35
+  }
+
+  part melody on voice -> room {
+    at 0b: alap vel 0.6
+    at 24b: cycle1 vel 0.65
+    at 40b: cycle2 vel 0.65
+    gain: -3dB
+  }
+
+  // one pulse per matra; tali vibhags (x, 2, 3) louder, khali vibhag (0) softer
+  part tal on pulse -> room {
+    repeat 2 every 16b from 24b: seq [^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b] vel 0.5
+    repeat 2 every 16b from 32b: seq [^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b] vel 0.2
+    repeat 2 every 16b from 36b: seq [^-12:1b, ^-12:1b, ^-12:1b, ^-12:1b] vel 0.5
+    gain: -8dB
+  }
+}

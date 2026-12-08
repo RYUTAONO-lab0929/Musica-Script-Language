@@ -25,6 +25,7 @@ from musicascript.theory.harmony import (
     parse_key,
     roman_numeral,
 )
+from musicascript.theory.hindustani import HINDUSTANI_STYLES
 from musicascript.theory.pcset import (
     FORTE_PRIME_FORMS,
     OffGridError,
@@ -48,6 +49,7 @@ __all__ = [
     "COMMON_PRACTICE_STYLES",
     "Chord",
     "FORTE_PRIME_FORMS",
+    "HINDUSTANI_STYLES",
     "HarmonyLabel",
     "Key",
     "Location",

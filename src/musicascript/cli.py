@@ -79,6 +79,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     c.add_argument("--max-iters", type=int, default=3)
 
+    c = sub.add_parser(
+        "compose-team", help="multi-role AI agent (historian ... critic) -> MusicaScript -> WAV"
+    )
+    c.add_argument("prompt")
+    c.add_argument("-o", "--out", required=True, help="output directory")
+    c.add_argument(
+        "--provider",
+        default="scripted-fake",
+        help="claude-code | anthropic | openai | scripted-fake (non-AI dry run, default)",
+    )
+    c.add_argument("--profile", action="append", default=[], help="knowledge profile id")
+    c.add_argument("--max-iters", type=int, default=4, help="program versions (hard max 8)")
+    c.add_argument("--max-calls", type=int, default=12, help="LLM calls (hard max 30)")
+    c.add_argument("--max-wall-s", type=float, default=900.0, help="wall time (hard max 3600)")
+    c.add_argument("--max-est-tokens", type=int, default=400_000)
+    c.add_argument("--review-rounds", type=int, default=1, help="critic -> arranger rounds")
+    c.add_argument("--no-assets", action="store_true", help="do not search the asset registry")
+    c.add_argument("--sample-rate", type=int, default=48000)
+
     c = sub.add_parser("assets", help="local asset registry (read-only scan of allow-listed roots)")
     asub = c.add_subparsers(dest="assets_cmd", required=True)
     s = asub.add_parser("scan", help="scan the roots listed in ~/.musicascript/config.toml")
@@ -212,6 +231,30 @@ def main(argv: list[str] | None = None) -> int:
 
             result = compose(a.prompt, Path(a.out), provider=a.provider, max_iters=a.max_iters)
             print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
+            return 0 if result.get("ok") else 1
+        if a.cmd == "compose-team":
+            from musicascript.agent.team import Budget, compose_team
+
+            budget = Budget(
+                max_iterations=a.max_iters,
+                max_llm_calls=a.max_calls,
+                max_wall_s=a.max_wall_s,
+                max_est_tokens=a.max_est_tokens,
+                review_rounds=a.review_rounds,
+            )
+            result = compose_team(
+                a.prompt,
+                Path(a.out),
+                provider=a.provider,
+                budget=budget,
+                profiles=a.profile,
+                asset_search=not a.no_assets,
+                sr=a.sample_rate,
+            )
+            summary = {k: result[k] for k in ("ok", "provider", "ai_generated", "stop_reason")}
+            summary["usage"] = result["usage"]
+            summary["report"] = str(Path(a.out) / "report.json")
+            print(json.dumps(summary, indent=2, ensure_ascii=False, default=float))
             return 0 if result.get("ok") else 1
         if a.cmd == "assets":
             return _assets(a)

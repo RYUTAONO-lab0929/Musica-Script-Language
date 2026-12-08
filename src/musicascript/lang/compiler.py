@@ -199,6 +199,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
     channels = piece.channels
     if not 1 <= channels <= 16:
         ctx.err("MS204", f"channels must be 1..16, got {channels}")
+    speakers = _speakers(piece, tracks, ctx)
 
     errors = [d for d in ctx.diags if d.severity == "error"]
     if errors:
@@ -218,6 +219,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         seed=seed,
         duration=max(duration, 0.01),
         channels=channels,
+        speakers=speakers,
         meter=piece.meter,
         tempo=tempo.segments(),
         tuning=tuning,
@@ -697,6 +699,43 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
     )
 
 
+def _speakers(piece: A.Piece, tracks: list[IR.Track], ctx: _Ctx) -> IR.SpeakerLayout | None:
+    """Resolve `speakers <layout>` and check the spatial controls against it."""
+    layout = None
+    if piece.speakers is not None:
+        if piece.speakers not in IR.SPEAKER_PRESETS:
+            ctx.err(
+                "MS205",
+                f"unknown speaker layout '{piece.speakers}'",
+                piece.span,
+                "layouts: " + ", ".join(IR.SPEAKER_PRESETS),
+            )
+        else:
+            layout = IR.speaker_layout(piece.speakers)
+            if len(layout.speakers) != piece.channels:
+                ctx.err(
+                    "MS205",
+                    f"speakers {piece.speakers} needs channels {len(layout.speakers)}, "
+                    f"got {piece.channels}",
+                    piece.span,
+                )
+    for t in tracks:
+        targets = {c.target for c in t.controls}
+        if piece.speakers is None and targets & IR.LAYOUT_TARGETS:
+            used = ", ".join(sorted(targets & IR.LAYOUT_TARGETS))
+            ctx.err(
+                "MS206",
+                f"part '{t.id}': {used} need a speaker layout",
+                piece.span,
+                "declare e.g. 'speakers ring8' with 'channels 8'",
+            )
+        if piece.speakers is not None and "pan" in targets:
+            ctx.err(
+                "MS206", f"part '{t.id}': pan is not used with speakers; use azimuth", piece.span
+            )
+    return layout
+
+
 def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve | None:
     spec = TRACK_CONTROLS.get(stmt.target) or DEVICES.get(inst_kind, {}).get(stmt.target)
     if spec is None or spec.type not in ("db", "num", "hz", "time"):
@@ -704,7 +743,8 @@ def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve 
             "MS280",
             f"'{stmt.target}' is not a controllable parameter of this part",
             stmt.span,
-            "track controls: gain, pan, azimuth; or a numeric parameter of the instrument",
+            "track controls: gain, pan, azimuth, elevation, distance; or a numeric parameter "
+            "of the instrument",
         )
         return None
     if stmt.target not in TRACK_CONTROLS and not spec.continuous:

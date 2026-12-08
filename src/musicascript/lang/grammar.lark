@@ -11,6 +11,7 @@ piece: "piece" STRING "{" piece_item* "}"
            | tuning_decl
            | length_decl
            | channels_decl
+           | speakers_decl
            | let_decl
            | instrument_decl
            | bus_decl
@@ -24,6 +25,7 @@ meter_decl: "meter" NUM "/" NUM
 tuning_decl: "tuning" call
 length_decl: "length" time
 channels_decl: "channels" NUM
+speakers_decl: "speakers" NAME
 let_decl: "let" NAME "=" expr
 
 instrument_decl: "instrument" NAME "=" call

@@ -1,6 +1,10 @@
 """Standalone runtime: Music IR -> multichannel audio, using only numpy/scipy DSP.
 
 Signal flow: voice -> track (gain/pan/azimuth curves) -> bus FX chain -> master -> safety ceiling.
+
+Spatial (Music IR 0.3.0): with `MusicIR.speakers` set, each track is panned onto that layout
+by pairwise 2-D VBAP from its `azimuth` curve, attenuated by its `distance` curve (see
+spatial.py). Without a layout the legacy panning below is used unchanged.
 Works without any DAW or commercial plugin.
 
 Continuous parameter control (Music IR 0.2.0): control curves on the parameters listed in
@@ -23,7 +27,7 @@ import soundfile as sf
 
 from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track
 
-from . import dsp
+from . import dsp, spatial
 
 ENGINE_ID = "musicascript-standalone/0.1.0"
 CEILING_DBFS = -1.0
@@ -326,8 +330,14 @@ def _render_track(
         else:
             mono[s:e] += v[: e - s]
     gain = 10 ** (curve_values(ctrl["gain"], n, sr) / 20) if "gain" in ctrl else np.ones(n)
-    pan = curve_values(ctrl["pan"], n, sr) if "pan" in ctrl else np.zeros(n)
     az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
+    if ir.speakers is not None:
+        # layout path: granular stereo voices are folded to mono, then panned like the rest
+        dist = curve_values(ctrl["distance"], n, sr) if "distance" in ctrl else None
+        src = mono + stereo_direct.mean(axis=1) if np.any(stereo_direct) else mono
+        spk = [s.azimuth for s in ir.speakers.speakers]
+        return spatial.spatialize(src * gain, spk, az, dist)
+    pan = curve_values(ctrl["pan"], n, sr) if "pan" in ctrl else np.zeros(n)
     out = _spatialize(mono * gain, ir.channels, pan, az)
     if np.any(stereo_direct):
         if ir.channels == 2:
@@ -462,10 +472,26 @@ def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bo
         "pre_ceiling_peak_dbfs": 20 * np.log10(peak) if peak > 0 else None,
         "safety_gain_db": 20 * np.log10(safety_gain),
         "tracks": [t.id for t in ir.tracks],
+        "speakers": _speaker_report(ir),
         "render_seconds": round(time.monotonic() - t0, 3),
         "midi_used": False,
     }
     return RenderResult(sr, mix, stems, report)
+
+
+def _speaker_report(ir: MusicIR) -> dict[str, object] | None:
+    if ir.speakers is None:
+        return None
+    return {
+        "layout": ir.speakers.name,
+        "azimuths_deg": [sp.azimuth for sp in ir.speakers.speakers],
+        "panning": "vbap-2d-pairwise-constant-power",
+        "distance_law": "inverse-distance, unity within 1 m",
+        # horizontal layouts: elevation is carried in the IR but does not change the gains
+        "elevation_ignored_tracks": [
+            t.id for t in ir.tracks if any(c.target == "elevation" for c in t.controls)
+        ],
+    }
 
 
 def write_wav(path: Path, audio: np.ndarray, sr: int) -> None:

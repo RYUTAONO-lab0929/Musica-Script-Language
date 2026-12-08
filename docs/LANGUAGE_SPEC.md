@@ -33,6 +33,7 @@ piece "<title>" {
   tuning edo(n, a4: <hz>) | ratios([...], a4:, tonic:) | cents([...], a4:, tonic:)
   length <time>
   channels <1..16>
+  speakers stereo | ring8          // optional loudspeaker layout (Music IR 0.3.0)
   let <name> = <expr>
   instrument <name> = <device>(<named args>)
   bus <name> = <fx>(...) | <fx>(...) ... [{ <effect>.<param>: <value> | curve(...) ... }]
@@ -70,8 +71,9 @@ A control is a constant or a `curve(<time>: <value>, ...) [interp linear|exp|ste
 Values use the parameter's unit (`dB`, `hz`/`kHz`, `s`/`ms`/`b`, or a number; `%` = /100 for plain numbers). A value in
 beats is a duration measured from the start of the piece under the tempo map, as for device arguments.
 
-**Part controls** (`<name>: ...` inside `part`): `gain` (dB), `pan` (−1..1, stereo) and `azimuth` (degrees, ring of
-`channels` speakers) exist on every part. Any numeric parameter of the part's instrument may also be controlled by its
+**Part controls** (`<name>: ...` inside `part`): `gain` (dB), `pan` (−1..1, stereo) and `azimuth` (degrees) exist on
+every part; `elevation` (degrees, −90..90) and `distance` (metres, 0..1000) exist when a layout is declared (see
+Space). Any numeric parameter of the part's instrument may also be controlled by its
 bare name (`cutoff: curve(...)`). Parameters marked `continuous` in `stdlib.DEVICES` act **while the sound plays**,
 including inside one long note or `tone`; the others (`attack`, `release`, `decay`, …) are sampled at each note
 onset and the compiler emits warning MS285.
@@ -116,6 +118,34 @@ static filter by at most 0.9 dB, and 20 Hz ↔ 20 kHz jumps every 10 ms at reson
 (tested). The reverb's one-pole damping rebuilds its state from past input/output. A curve that is constant over the
 span renders exactly like the static parameter (tested for every continuous instrument parameter).
 
+### Space
+
+`speakers <layout>` declares a loudspeaker layout; `channels` must equal its speaker count (MS205):
+
+| Layout | Channels | Speaker azimuths (channel order) |
+|---|---|---|
+| `stereo` | 2 | +30°, −30° (L, R) |
+| `ring8` | 8 | 0°, 45°, …, 315° (channel k at k·45°) |
+
+Azimuth is in degrees, 0 = front, positive = counter-clockwise (to the listener's left). With a layout, a part's
+spatial trajectory is the three controls `azimuth`, `elevation` and `distance`; each is a constant or a `curve`,
+like any other control. `pan` is not allowed with a layout, and `elevation`/`distance` are not allowed without one
+(MS206). Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and for `channels > 2` an `azimuth`
+crossfade over `channels` equally spaced speakers.
+
+```
+channels 8
+speakers ring8
+part orbit on drone {
+  at 0s: tone 7s at A2
+  azimuth: curve(0s: 0, 8s: 360)       // one turn, counter-clockwise
+  distance: curve(0s: 1, 8s: 4)        // recedes: -12 dB at 4 m
+}
+```
+
+The standalone runtime pans by pairwise 2-D VBAP with constant power and attenuates by the inverse-distance law
+(unity within 1 m); horizontal layouts ignore `elevation` (details: MUSIC_IR_SPEC "Spatial").
+
 ## 5. Limits (enforced by the compiler)
 
 | Limit | Value |
@@ -135,6 +165,8 @@ span renders exactly like the static parameter (tested for every continuous inst
 | MS001 | source too large |
 | MS100 | syntax error (with expected tokens) |
 | MS201–204 | duplicate / unknown declarations, bad channel count |
+| MS205 | unknown speaker layout, or `channels` differs from its speaker count |
+| MS206 | `elevation`/`distance` without `speakers`, or `pan` with `speakers` |
 | MS210–211 | tuning / tempo errors |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |

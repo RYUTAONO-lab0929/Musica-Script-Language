@@ -221,6 +221,7 @@ class Piece:
     tuning: Call | None = None
     length: Quantity | None = None
     channels: int = 2
+    speakers: str | None = None  # named speaker layout (IR SpeakerLayout preset)
     lets: tuple[LetDecl, ...] = ()
     instruments: tuple[InstrumentDecl, ...] = ()
     buses: tuple[BusDecl, ...] = ()

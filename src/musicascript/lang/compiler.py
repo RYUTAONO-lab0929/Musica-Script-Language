@@ -68,7 +68,9 @@ class TempoMap:
         return f"TempoMap(bpm0={self.bpm0!r}, bpm1={self.bpm1!r}, ramp_beats={self.ramp!r})"
 
     def seconds(self, beat: float) -> float:
-        if self.ramp <= 0:
+        # before beat 0 the initial tempo holds (keeps negative times defined under a ramp,
+        # where the log formula would leave its domain; such positions are reported as MS232)
+        if self.ramp <= 0 or beat < 0:
             return beat * 60.0 / self.bpm0
         k = (self.bpm1 - self.bpm0) / self.ramp
         b = min(beat, self.ramp)
@@ -79,7 +81,7 @@ class TempoMap:
         return t
 
     def beats(self, seconds: float) -> float:
-        if self.ramp <= 0:
+        if self.ramp <= 0 or seconds < 0:
             return seconds * self.bpm0 / 60.0
         k = (self.bpm1 - self.bpm0) / self.ramp
         t_ramp = self.seconds(self.ramp)
@@ -191,6 +193,7 @@ class _Ctx:
     steps: int = 0
     over_duration_reported: bool = False
     param_units: int = 0  # per-note parameter size written to the IR so far
+    reported: set[tuple[str, A.Span]] = field(default_factory=set)  # once-per-location diags
 
     def tick(self, depth: int, span: A.Span) -> None:
         """Count one evaluation step; stop compilation when a limit is exceeded."""
@@ -1694,29 +1697,77 @@ def _place(
         t += dur
 
 
+def _q(q: A.Quantity) -> str:
+    return f"{q.value:g}{q.unit}"
+
+
+def _checked_start(start: float, written: str, span: A.Span, ctx: _Ctx) -> float | None:
+    """MS232: the absolute start of an event must be a finite time, not before 0.
+
+    Positions inside a section are relative to the section instance and may precede it
+    (a pickup into the section), as long as the event still starts at or after the start
+    of the piece. `written` names the position as the user wrote it. A position that is
+    valid as written can still overflow to a non-finite time (a huge beat count at a slow
+    tempo); that is reported here too, before it reaches IR validation. Reported once per
+    source location, so a section played many times by `form` gives one diagnostic.
+    """
+    if math.isfinite(start) and start >= -1e-9:
+        return max(start, 0.0)  # absorb round-off at time 0
+    key = ("MS232", span)
+    if key not in ctx.reported:
+        ctx.reported.add(key)
+        if math.isfinite(start):
+            ctx.err(
+                "MS232",
+                f"position {written} falls at {start:g}s, before the start of the piece",
+                span,
+                "events cannot start before 0s; move the position later",
+            )
+        else:
+            ctx.err(
+                "MS232",
+                f"position {written} is too large to be represented as a time",
+                span,
+                f"events must end within {MAX_DURATION_S:.0f}s; use a smaller position",
+            )
+    return None
+
+
 def _place_items(
     items: tuple[A.PartItem, ...], origin: float, events: Events, inst: IR.DeviceDef, ctx: _Ctx
 ) -> None:
     """Place the `at` / `repeat` statements of `items`, with times relative to `origin`."""
     for item in items:
         if isinstance(item, A.AtStmt):
-            start = _rel_seconds(item.time, origin, ctx, item.span)
-            _place(start, item.event, item.span, events, inst, ctx)
+            q = item.time
+            span = q.span if q.span != (0, 0) else item.span
+            start = _checked_start(
+                _rel_seconds(q, origin, ctx, item.span), f"at {_q(q)}", span, ctx
+            )
+            if start is not None:
+                _place(start, item.event, item.span, events, inst, ctx)
         elif isinstance(item, A.RepeatStmt):
             if not 1 <= item.count <= MAX_REPEAT:
                 ctx.err("MS263", f"repeat count must be 1..{MAX_REPEAT}", item.span)
                 continue
-            q = item.start
+            q, every = item.start, item.every
             cursor = _rel_seconds(q, origin, ctx, item.span)
             for i in range(item.count):
-                if item.every.unit != q.unit:
+                if every.unit != q.unit:
                     # advance in seconds, measuring each step at its own position (tempo ramps)
                     if i > 0:
-                        cursor += _dur_seconds_at(item.every, cursor, ctx)
-                    start = cursor
+                        cursor += _dur_seconds_at(every, cursor, ctx)
+                    raw = cursor
                 else:
-                    pos = A.Quantity(q.value + i * item.every.value, q.unit)
-                    start = _rel_seconds(pos, origin, ctx, item.span)
+                    pos = A.Quantity(q.value + i * every.value, q.unit)
+                    raw = _rel_seconds(pos, origin, ctx, item.span)
+                # point at `from` for the first repetition, at `every` for later ones
+                at = q if i == 0 else every
+                span = at.span if at.span != (0, 0) else item.span
+                written = f"from {_q(q)}" + (f" + {i} * every {_q(every)}" if i else "")
+                start = _checked_start(raw, written, span, ctx)
+                if start is None:
+                    break  # once per statement
                 _place(start, item.event, item.span, events, inst, ctx)
                 if ctx.n_events > MAX_EVENTS or cursor > MAX_DURATION_S:
                     break
@@ -2034,7 +2085,16 @@ def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.Control
             unit = {"db": "dB", "hz": "hz", "time": "s, ms or b", "num": "a number or %"}[spec.type]
             ctx.err("MS282", f"{stmt.target} expects {unit}", span)
             return None
-        pts.append((_to_seconds_abs(tq, ctx, span), v))
+        t = _to_seconds_abs(tq, ctx, span)
+        if not math.isfinite(t):
+            ctx.err(
+                "MS232",
+                "curve point time is too large to be represented as a time",
+                span,
+                f"place curve points within the {MAX_DURATION_S:.0f}s piece limit",
+            )
+            return None
+        pts.append((t, v))
     if [t for t, _ in pts] != sorted(t for t, _ in pts):
         ctx.err("MS283", "curve points must be in ascending time order", stmt.span)
         return None

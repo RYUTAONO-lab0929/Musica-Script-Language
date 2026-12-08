@@ -1,0 +1,15 @@
+// Fixture: 8-channel output with an azimuth trajectory around a speaker ring
+piece "Azimuth ring" {
+  meta { seed: 11 }
+  tempo 120
+  tuning edo(12, a4: 440hz)
+  length 4s
+  channels 8
+
+  instrument pl = synth.pluck(decay: 1s, brightness: 0.6)
+
+  part ring on pl {
+    repeat 8 every 0.5s from 0s: seq [A3:0.25s, E4:0.25s] vel 0.7
+    azimuth: curve(0s: 0, 4s: 360)
+  }
+}

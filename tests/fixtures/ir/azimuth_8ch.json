@@ -1,0 +1,263 @@
+{
+  "schema_version": "0.1.0",
+  "title": "Azimuth ring",
+  "seed": 11,
+  "duration": 4.0,
+  "channels": 8,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 120.0,
+      "bpm_end": 120.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "pl",
+      "kind": "synth.pluck",
+      "params": {
+        "decay": 1.0,
+        "brightness": 0.6,
+        "attack": 0.01,
+        "release": 0.3
+      }
+    }
+  ],
+  "buses": [],
+  "tracks": [
+    {
+      "id": "ring",
+      "instrument": "pl",
+      "bus": null,
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.25,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 0.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.5,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.75,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 1.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.0,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 2.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.25,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 2.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.5,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 3.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.75,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 3.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.0,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 4.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.25,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 4.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.5,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 5.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.75,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 5.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.0,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.25,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 6.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.5,
+          "dur": 0.25,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.75,
+          "dur": 0.25,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 12,
+            "beat": 7.5
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              4.0,
+              360.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null
+        }
+      ]
+    }
+  ],
+  "meta": {},
+  "provenance": {
+    "compiler": "musicascript-compiler/0.1.0",
+    "source_sha256": "a989f0121ec046c2e1b30b656238b00c5f5d2967994b28e63e07bfe645e2dc0a",
+    "profile": null,
+    "notes": []
+  }
+}

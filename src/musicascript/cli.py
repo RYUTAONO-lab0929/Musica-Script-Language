@@ -11,6 +11,7 @@ import soundfile as sf
 
 from musicascript.analysis import analyze
 from musicascript.ir.models import MusicIR
+from musicascript.ir.schema import schema_json
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
 from musicascript.lang.formatter import format_source
@@ -55,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("fmt", help="format a .msc file")
     c.add_argument("file")
     c.add_argument("-w", "--write", action="store_true")
+
+    c = sub.add_parser("schema", help="print or write the Music IR JSON Schema")
+    c.add_argument("-o", "--out", help="write the schema to this file instead of stdout")
 
     c = sub.add_parser("compose", help="natural language -> MusicaScript -> WAV (AI agent)")
     c.add_argument("prompt")
@@ -117,6 +121,13 @@ def main(argv: list[str] | None = None) -> int:
                 Path(a.file).write_text(out, encoding="utf-8")
             else:
                 print(out, end="")
+            return 0
+        if a.cmd == "schema":
+            js = schema_json()
+            if a.out:
+                Path(a.out).write_text(js, encoding="utf-8")
+            else:
+                print(js, end="")
             return 0
         if a.cmd == "compose":
             from musicascript.agent.loop import compose

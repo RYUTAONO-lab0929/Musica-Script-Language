@@ -1,0 +1,302 @@
+{
+  "schema_version": "0.1.0",
+  "title": "Hello, MusicaScript",
+  "seed": 7,
+  "duration": 12.0,
+  "channels": 2,
+  "meter": [
+    3,
+    4
+  ],
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 90.0,
+      "bpm_end": 90.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "bell",
+      "kind": "synth.additive",
+      "params": {
+        "partials": [
+          1.0,
+          0.5,
+          0.25,
+          0.12
+        ],
+        "attack": 0.005,
+        "release": 0.6,
+        "inharmonicity": 0.0,
+        "decay": 0.0
+      }
+    },
+    {
+      "id": "air",
+      "kind": "synth.noise",
+      "params": {
+        "color": "pink",
+        "attack": 0.01,
+        "release": 0.3,
+        "cutoff": 20000.0
+      }
+    }
+  ],
+  "buses": [
+    {
+      "id": "hall",
+      "effects": [
+        {
+          "id": "hall.0",
+          "kind": "fx.reverb",
+          "params": {
+            "size": 0.7,
+            "mix": 0.3,
+            "damp": 0.4
+          }
+        },
+        {
+          "id": "hall.1",
+          "kind": "fx.gain",
+          "params": {
+            "level": -3.0
+          }
+        }
+      ],
+      "gain_db": 0.0
+    }
+  ],
+  "tracks": [
+    {
+      "id": "melody",
+      "instrument": "bell",
+      "bus": "hall",
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.6666666666666666,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.7,
+          "source": {
+            "line": 9,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.6666666666666666,
+          "dur": 0.6666666666666666,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.7,
+          "source": {
+            "line": 9,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.3333333333333333,
+          "dur": 0.6666666666666667,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.7,
+          "source": {
+            "line": 9,
+            "beat": 2.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.0,
+          "dur": 1.3333333333333335,
+          "freq": 452.8929841231365,
+          "label": "A4+50c",
+          "velocity": 0.7,
+          "source": {
+            "line": 9,
+            "beat": 3.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.0,
+          "dur": 0.666666666666667,
+          "freq": 391.99543598174927,
+          "label": null,
+          "velocity": 0.8,
+          "source": {
+            "line": 9,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.666666666666667,
+          "dur": 0.6666666666666661,
+          "freq": 493.8833012561241,
+          "label": null,
+          "velocity": 0.8,
+          "source": {
+            "line": 9,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.333333333333333,
+          "dur": 0.666666666666667,
+          "freq": 587.329535834815,
+          "label": null,
+          "velocity": 0.8,
+          "source": {
+            "line": 9,
+            "beat": 8.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.0,
+          "dur": 1.333333333333333,
+          "freq": 678.572763179494,
+          "label": null,
+          "velocity": 0.8,
+          "source": {
+            "line": 9,
+            "beat": 9.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.0,
+          "dur": 2.0,
+          "freq": 261.6255653005986,
+          "label": null,
+          "velocity": 0.5,
+          "source": {
+            "line": 18,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.0,
+          "dur": 2.0,
+          "freq": 329.6275569128699,
+          "label": null,
+          "velocity": 0.5,
+          "source": {
+            "line": 18,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.0,
+          "dur": 2.0,
+          "freq": 392.0,
+          "label": null,
+          "velocity": 0.5,
+          "source": {
+            "line": 18,
+            "beat": 12.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              -0.5
+            ],
+            [
+              8.0,
+              0.5
+            ]
+          ],
+          "interp": "linear",
+          "unit": null
+        }
+      ]
+    },
+    {
+      "id": "wind",
+      "instrument": "air",
+      "bus": null,
+      "events": [
+        {
+          "kind": "synth",
+          "start": 0.0,
+          "dur": 10.0,
+          "freq": null,
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 23,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -60.0
+            ],
+            [
+              4.0,
+              -24.0
+            ],
+            [
+              10.0,
+              -60.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": "dB"
+        },
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              10.0,
+              -1.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "profile": "none"
+  },
+  "provenance": {
+    "compiler": "musicascript-compiler/0.1.0",
+    "source_sha256": "bae74011a4e07dca31cf89ad3c7d66ae299b40550f6d573d48e0e6212dddde1c",
+    "profile": "none",
+    "notes": []
+  }
+}

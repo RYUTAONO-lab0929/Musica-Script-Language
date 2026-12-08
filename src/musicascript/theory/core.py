@@ -96,6 +96,7 @@ class Rule:
     scope: frozenset[str] = frozenset()  # style/period tags; empty = inherits ruleset scope
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "scope", frozenset(normalize_style(t) for t in self.scope))
         if self.kind not in RULE_KINDS:
             raise TheoryError(f"rule {self.id}: unknown kind {self.kind!r}")
         if not self.id.startswith(self.ruleset + "."):
@@ -122,6 +123,8 @@ class Ruleset:
     notes: tuple[str, ...] = field(default=())
 
     def __post_init__(self) -> None:
+        if self.styles is not None:
+            object.__setattr__(self, "styles", frozenset(normalize_style(t) for t in self.styles))
         if self.uses_12edo and self.tunings != frozenset({"edo12"}):
             raise TheoryError(f"ruleset {self.name}: 12-EDO derived rules need tunings={{edo12}}")
         for r in self.rules:

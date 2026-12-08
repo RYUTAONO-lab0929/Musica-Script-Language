@@ -1,6 +1,6 @@
 """Roman-numeral harmony analysis for tonal, 12-EDO music (common-practice scope only).
 
-Each vertical slice of `ScoreView.grid_slices` (one sonority per onset; each track gives its
+Each vertical slice of `ScoreView.slices` (one sonority per onset; each track gives its
 highest sounding note) is labelled independently:
 
 1. Its pitch-class set is matched against tertian chord templates (triads and seventh
@@ -14,6 +14,12 @@ highest sounding note) is labelled independently:
    (vii°, vii°7, viiø7) of a diatonic major/minor triad are labelled as applied chords
    ("V7/V", "vii°7/ii"); other chromatic roots get a b/# prefix ("bII6", "bVI").
 3. Inversion figures follow the usual figured-bass abbreviations (6, 64; 7, 65, 43, 42).
+
+Symmetric chords (diminished sevenths, augmented triads) have no unique root without pitch
+spelling; the most usual reading is chosen (see `_DIM7_TARGET_ORDER`, `_AUG_ROOT_ORDER`).
+Minor keys also read IV and ii with the raised sixth (melodic minor) as diatonic, and a major
+tonic triad as I (Picardy third). Slices (`ScoreView.slices`) containing a note more than
+10 cents off 12-EDO are never rounded: they get `roman=None` and list the note in `off_grid`.
 
 This is a per-onset labelling, not a reduction: passing tones, suspensions and other
 non-chord tones are *not* filtered out, so such slices may get an unrelated label or none
@@ -40,7 +46,13 @@ COMMON_PRACTICE_STYLES = frozenset({"common_practice", "tonal", "baroque", "clas
 
 _PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _PC_NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
-_KEY_RE = re.compile(r"^\s*([A-Ga-g])([#b]*)\s*(major|minor|maj|min|m)?\s*$")
+_KEY_RE = re.compile(r"^\s*([A-Ga-g])([#b]*)\s*([A-Za-z]+)?\s*$")
+_MODE_WORDS: dict[str, Mode] = {
+    "major": "major",
+    "maj": "major",
+    "minor": "minor",
+    "min": "minor",
+}
 
 _MAJOR_SCALE = frozenset({0, 2, 4, 5, 7, 9, 11})
 # natural minor + raised leading tone (harmonic minor's 7th): both are diatonic in minor.
@@ -103,6 +115,17 @@ _MARK = {
     "diminished7": "°",
     "major7": "M",
 }
+# Symmetric chords (°7, +) have several candidate roots with the same pitch classes. Without
+# pitch spelling the root is chosen by the most usual reading: for a diminished seventh the
+# degree it leads to (tonic first, then the usual tonicized degrees); for an augmented triad
+# the degree of its root.
+_DIM7_TARGET_ORDER: dict[str, tuple[int, ...]] = {
+    "major": (0, 7, 2, 9, 5, 4),
+    "minor": (0, 7, 5, 3, 8, 10),
+}
+_AUG_ROOT_ORDER: dict[str, tuple[int, ...]] = {"major": (0, 7, 5), "minor": (3, 7, 0)}
+# Raised sixth degree of melodic minor: IV and ii (ii7) with it are read as diatonic.
+_MINOR_RAISED_SIX = 9
 _TRIAD_FIG = ("", "6", "64")
 _SEVENTH_FIG = ("7", "65", "43", "42")
 
@@ -139,8 +162,10 @@ def parse_key(value: object) -> Key:
     pc = (_PC[letter.upper()] + accidentals.count("#") - accidentals.count("b")) % 12
     if mode_word is None:
         mode: Mode = "major" if letter.isupper() else "minor"
+    elif mode_word.lower() in _MODE_WORDS:
+        mode = _MODE_WORDS[mode_word.lower()]
     else:
-        mode = "major" if mode_word in ("major", "maj") else "minor"
+        raise TheoryError(f"meta key {value!r}: mode must be major or minor")
     return Key(pc, mode)
 
 
@@ -168,6 +193,7 @@ class HarmonyLabel:
     notes: tuple[NoteView, ...]  # lowest first
     chord: Chord | None
     roman: str | None
+    off_grid: tuple[NoteView, ...] = ()  # sounding notes > 10 cents off 12-EDO: not analysed
 
     @property
     def degree_root(self) -> int | None:
@@ -185,6 +211,10 @@ class HarmonyLabel:
             "bass": None if c is None else _PC_NAMES[c.bass],
             "key": key.name,
             "location": self.notes[0].location().to_dict() if self.notes else None,
+            "off_grid": [
+                {"track": n.track, "freq": round(n.freq, 4), "cents_from_12edo": round(n.cents, 2)}
+                for n in self.off_grid
+            ],
         }
 
 
@@ -202,8 +232,7 @@ def identify_chord(pcs: frozenset[int], bass: int, key: Key | None = None) -> Ch
             rank = (
                 chord.missing,
                 int(seventh),
-                # a fully diminished seventh is symmetric: prefer the key's leading tone
-                int(quality == "diminished7" and key is not None and root != key.leading_tone),
+                _symmetric_priority(quality, root, key),
                 int(key is not None and root not in key.scale),
                 int(root != bass),
             )
@@ -212,12 +241,38 @@ def identify_chord(pcs: frozenset[int], bass: int, key: Key | None = None) -> Ch
     return None if best is None else best[1]
 
 
+def _symmetric_priority(quality: str, root: int, key: Key | None) -> int:
+    """Lower is better; 0 for non-symmetric chords or without a key."""
+    if key is None:
+        return 0
+    if quality == "diminished7":
+        order = _DIM7_TARGET_ORDER[key.mode]
+        target = key.degree(root + 1)
+    elif quality == "augmented":
+        order = _AUG_ROOT_ORDER[key.mode]
+        target = key.degree(root)
+    else:
+        return 0
+    return order.index(target) if target in order else len(order)
+
+
+def _diatonic(chord: Chord, key: Key) -> bool:
+    tones = {key.degree(chord.root + i) for i in _TEMPLATES[chord.quality][0]}
+    scale = {key.degree(p) for p in key.scale}
+    if tones <= scale:
+        return True
+    if key.mode == "minor" and key.degree(chord.root) in (2, 5):
+        # melodic-minor IV and ii (ii7) with the raised sixth degree
+        return tones <= scale | {_MINOR_RAISED_SIX}
+    return False
+
+
 def roman_numeral(chord: Chord, key: Key) -> str:
     """Roman numeral with figure, e.g. "V65", "ii°6", "V7/V", "bII6"."""
     figure = (_SEVENTH_FIG if chord.is_seventh else _TRIAD_FIG)[chord.inversion]
     degree = key.degree(chord.root)
-    tones = {(chord.root + i) % 12 for i in _TEMPLATES[chord.quality][0]}
-    if not tones <= key.scale:
+    picardy = degree == 0 and chord.quality == "major"  # major tonic triad in minor: I
+    if not picardy and not _diatonic(chord, key):
         applied = _applied(chord, key, figure)
         if applied is not None:
             return applied
@@ -247,9 +302,11 @@ def _applied(chord: Chord, key: Key, figure: str) -> str | None:
 
 
 def label_slice(s: Slice, key: Key) -> HarmonyLabel:
+    """Label one slice. A slice with any off-grid note gets no label (`roman=None`)."""
     notes = tuple(sorted(s.notes.values(), key=lambda n: n.midi))
-    if not notes:
-        return HarmonyLabel(s.time, notes, None, None)
+    off = tuple(n for n in notes if not n.on_12edo_grid)
+    if not notes or off:
+        return HarmonyLabel(s.time, notes, None, None, off)
     pcs = frozenset(n.midi % 12 for n in notes)
     chord = identify_chord(pcs, notes[0].midi % 12, key)
     roman = None if chord is None else roman_numeral(chord, key)
@@ -257,8 +314,10 @@ def label_slice(s: Slice, key: Key) -> HarmonyLabel:
 
 
 def analyze_view(view: ScoreView, key: Key) -> list[HarmonyLabel]:
-    """Label every 12-EDO grid slice of `view`. The caller must have checked the scope."""
-    return [label_slice(s, key) for s in view.grid_slices]
+    """Label every slice of `view` (`view.slices`, all notes). Slices containing an off-grid
+    note are not rounded into 12-EDO: they get `roman=None` and list the notes in `off_grid`.
+    The caller must have checked the scope."""
+    return [label_slice(s, key) for s in view.slices]
 
 
 def check_tonal_scope(ir: MusicIR) -> None:

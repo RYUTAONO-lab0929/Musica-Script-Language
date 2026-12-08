@@ -362,3 +362,113 @@ def test_parse_key() -> None:
 def test_analyze_harmony_needs_a_key() -> None:
     with pytest.raises(TheoryError, match="needs a key"):
         analyze_harmony(piece(CLEAN))
+
+
+# ------------------------------------------------------------------ review fixes (PR #50)
+@pytest.mark.parametrize(
+    ("pcs", "bass", "expected"),
+    [
+        # F#-A-C-Eb in C major: vii°7/V in all inversions
+        ({6, 9, 0, 3}, 6, "vii°7/V"),
+        ({6, 9, 0, 3}, 9, "vii°65/V"),
+        ({6, 9, 0, 3}, 0, "vii°43/V"),
+        ({6, 9, 0, 3}, 3, "vii°42/V"),
+        # C#-E-G-Bb in C major: vii°7/ii in all inversions
+        ({1, 4, 7, 10}, 1, "vii°7/ii"),
+        ({1, 4, 7, 10}, 4, "vii°65/ii"),
+        ({1, 4, 7, 10}, 7, "vii°43/ii"),
+        ({1, 4, 7, 10}, 10, "vii°42/ii"),
+        # B-D-F-Ab stays the key's own vii°7
+        ({11, 2, 5, 8}, 2, "vii°65"),
+        ({6, 9, 0}, 6, "vii°/V"),
+    ],
+)
+def test_applied_diminished_sevenths(pcs: set[int], bass: int, expected: str) -> None:
+    c = Key(0, "major")
+    ch = identify_chord(frozenset(pcs), bass, c)
+    assert ch is not None and roman_numeral(ch, c) == expected
+
+
+def test_minor_key_picardy_raised_sixth_and_augmented() -> None:
+    cm = Key(0, "minor")
+
+    def rn(pcs: set[int], bass: int) -> str | None:
+        ch = identify_chord(frozenset(pcs), bass, cm)
+        return None if ch is None else roman_numeral(ch, cm)
+
+    assert rn({0, 4, 7}, 0) == "I"  # Picardy third
+    assert rn({5, 9, 0}, 5) == "IV"  # melodic-minor IV (raised 6)
+    assert rn({2, 5, 9}, 2) == "ii"  # melodic-minor ii
+    assert rn({0, 4, 7, 10}, 0) == "V7/iv"  # with a seventh it is applied
+    assert rn({3, 7, 11}, 7) == "III+6"
+
+
+def test_microtonal_note_breaks_parallel_chain() -> None:
+    # up: C5, D5+49c, D5 over lo: F4, G4, G4. Without the off-grid note this would read
+    # F4/C5 -> G4/D5; the 49-cent note in between must not be bridged.
+    ir = piece(parts(up=["C5", "D5+49c", "D5"], lo=["F4", "G4", "G4"]))
+    for rs in (CH, "common_practice.basic"):
+        rep = validate(ir, rs)
+        assert rep["counts"]["hard"] == 0 and rep["counts"]["not_analysed"] == 1
+    ir = piece(parts(up=["C5", "C5+40c", "D5"], lo=["F4", "F4", "G4"]))
+    assert validate(ir, CH)["violations"] == []
+    # control: the same line without the microtonal note is a real parallel
+    ir = piece(parts(up=["C5", "D5", "D5"], lo=["F4", "G4", "G4"]))
+    assert len(found(validate(ir, CH), "parallel_fifths")) == 1
+
+
+def test_microtonal_note_breaks_overlap_chain() -> None:
+    ir = piece(parts(up=["E4", "E4+45c", "B3"], lo=["D4", "D4", "G3"]))
+    assert not found(validate(ir, CH), "overlap")
+    control = piece(parts(up=["E4", "E4", "B3"], lo=["D4", "D4", "G3"]))
+    assert len(found(validate(control, CH), "overlap")) == 1
+
+
+def test_analysis_does_not_round_off_grid_notes() -> None:
+    ir = piece(parts(s=["Bb4+45c", "C5"], a=["G4", "G4"], t=["E4", "E4"], b=["C3", "C3"]))
+    labels = analyze_harmony(ir, key="C major")
+    assert labels[0]["roman"] is None and labels[0]["quality"] is None
+    assert [o["track"] for o in labels[0]["off_grid"]] == ["s"]
+    assert labels[0]["off_grid"][0]["cents_from_12edo"] == pytest.approx(45.0)
+    assert labels[1]["roman"] == "I" and labels[1]["off_grid"] == []
+
+
+def test_leading_tone_into_applied_chord_not_flagged() -> None:
+    # V -> V7/IV: B4 -> Bb4 is chromatic motion, not a failed resolution
+    ir = piece(satb("B4 D4 G3 G2", "Bb4 E4 G3 C3"), meta='key: "C major"')
+    assert analyze_harmony(ir)[1]["roman"] == "V7/IV"
+    assert not found(validate(ir, CH), "leading_tone")
+
+
+def test_leading_tone_outer_voice_is_global_extreme() -> None:
+    # The soprano rests on the V chord: the alto is then the highest *sounding* voice but an
+    # inner voice of the texture, so its frustrated leading tone is not reported.
+    src = "part soprano on s { at 0b: seq [E5:1b]\nat 2b: seq [E5:1b] }\n" + parts(
+        alto=["G4", "B4", "G4"], tenor=["C4", "D4", "C4"], bass=["C3", "G2", "C3"]
+    )
+    ir = piece(src, meta='key: "C major"')
+    assert [h["roman"] for h in analyze_harmony(ir)] == ["I", "V", "I"]
+    assert not found(validate(ir, CH), "leading_tone")
+
+
+def test_scope_tags_normalised_at_construction() -> None:
+    r = Rule("x.r", "x", "soft", "", lambda v: [], scope=frozenset({"Common-Practice"}))
+    assert r.scope == frozenset({"common_practice"})
+    rs = Ruleset(name="x", description="", rules=(r,), styles=frozenset({"Late Romantic"}))
+    assert rs.styles == frozenset({"late_romantic"})
+    rep = validate(piece(parts(a=["C4"]), meta='style: "late-romantic"'), rs)
+    assert rep["rules"][0]["applied"] is False
+
+
+def test_parse_key_mode_word_case_insensitive() -> None:
+    assert parse_key("C Major") == Key(0, "major")
+    assert parse_key("a MINOR") == Key(9, "minor")
+    assert parse_key("Eb Min") == Key(3, "minor")
+
+
+def test_no_duplicate_overlap_when_voices_cross() -> None:
+    # 'up' drops to D4, below both lo's previous E4 (overlap) and its current G4 (crossing):
+    # reported once, as a crossing
+    rep = validate(piece(parts(up=["C5", "D4"], lo=["E4", "G4"], b=["C3", "C3"])), CH)
+    assert len(found(rep, "voice_crossing")) == 1
+    assert not found(rep, "overlap")

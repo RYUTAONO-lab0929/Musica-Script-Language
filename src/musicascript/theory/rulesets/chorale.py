@@ -18,10 +18,13 @@ intentional exceptions.
 - soft `spacing`: adjacent *upper* voices (all pairs except the one whose lower voice is the
   lowest voice of the texture) more than an octave apart.
 - soft `overlap`: between adjacent voices, a voice moves past the previous note of its
-  neighbour (upper voice below the lower voice's previous note or vice versa).
+  neighbour (upper voice below the lower voice's previous note or vice versa). Not reported
+  where the two voices are crossed (`voice_crossing` covers that). Like the parallels, motion
+  is never compared across an off-grid (microtonal) note.
 - soft `leading_tone`: needs `meta.key`. When a dominant-function chord (V, V7, vii°, vii°7,
-  viiø7 of the key, by `musicascript.theory.harmony`) moves directly to I/i or VI, an *outer*
-  voice (highest or lowest sounding) that has the leading tone must move up a semitone to
+  viiø7 of the key, by `musicascript.theory.harmony`) moves directly to a non-applied I/i or
+  VI, an *outer* voice (the highest / lowest voice of the whole texture by voice order, not
+  merely the highest one sounding at that moment) that has the leading tone must move up to
   the tonic. Inner voices are exempt (the "frustrated" leading tone falling to the fifth is a
   common chorale idiom). A leading tone that is held into the next chord is not checked. Soft
   because the chord labels come from a per-onset analysis that does not filter non-chord
@@ -46,7 +49,12 @@ from musicascript.theory.harmony import (
     analyze_view,
     parse_key,
 )
-from musicascript.theory.rulesets.common_practice import VoiceOrder, crossing, parallels
+from musicascript.theory.rulesets.common_practice import (
+    VoiceOrder,
+    crossing,
+    parallels,
+    split_off_grid,
+)
 from musicascript.theory.view import NoteView, ScoreView, midi_name
 
 NAME = "common_practice.chorale"
@@ -81,10 +89,16 @@ def _crossing(view: ScoreView) -> list[Violation]:
     return crossing(view, f"{NAME}.voice_crossing")
 
 
-def _spacing(view: ScoreView) -> list[Violation]:
+def _voices(view: ScoreView) -> tuple[VoiceOrder, list[str]]:
+    """Voice order from on-grid slices and all analysed voices, highest first."""
     slices = view.grid_slices
     order = VoiceOrder(view, slices)
-    voices = order.sort([t.id for t in view.tracks if any(t.id in s.notes for s in slices)])
+    return order, order.sort([t.id for t in view.tracks if any(t.id in s.notes for s in slices)])
+
+
+def _spacing(view: ScoreView) -> list[Violation]:
+    slices = view.grid_slices
+    order, voices = _voices(view)
     if len(voices) < 3:
         return []
     lowest = voices[-1]
@@ -121,21 +135,20 @@ def _spacing(view: ScoreView) -> list[Violation]:
 
 
 def _overlap(view: ScoreView) -> list[Violation]:
-    slices = view.grid_slices
-    order = VoiceOrder(view, slices)
-    voices = order.sort([t.id for t in view.tracks if any(t.id in s.notes for s in slices)])
+    _, voices = _voices(view)
     pairs = list(zip(voices, voices[1:], strict=False))
     last: dict[tuple[str, str], tuple[NoteView, NoteView]] = {}
     out: list[Violation] = []
-    for s in slices:
+    for s in view.slices:
+        notes = split_off_grid(s, last)
         for upper, lower in pairs:
-            if upper not in s.notes or lower not in s.notes:
+            if upper not in notes or lower not in notes:
                 continue
-            u2, l2 = s.notes[upper], s.notes[lower]
+            u2, l2 = notes[upper], notes[lower]
             prev = last.get((upper, lower))
             last[(upper, lower)] = (u2, l2)
-            if prev is None:
-                continue
+            if prev is None or u2.midi < l2.midi:
+                continue  # first common sonority, or crossed (reported by voice_crossing)
             u1, l1 = prev
             if u2.index != u1.index and u2.midi < l1.midi:
                 moved, mover, other, past = u2, upper, lower, l1
@@ -178,9 +191,9 @@ def _is_dominant(label: HarmonyLabel, key: Key) -> bool:
 
 
 def _is_resolution(label: HarmonyLabel, key: Key) -> bool:
-    c = label.chord
-    if c is None:
-        return False
+    c, roman = label.chord, label.roman
+    if c is None or roman is None or "/" in roman:
+        return False  # applied chords (e.g. V7/IV) are not a resolution of V
     degree = key.degree(c.root)
     submediant = 9 if key.mode == "major" else 8
     return degree in (0, submediant)
@@ -191,17 +204,21 @@ def _leading_tone(view: ScoreView) -> list[Violation]:
     if raw is None:
         return []
     key = parse_key(raw)
-    labels = analyze_view(view, key)
-    slices = view.grid_slices
+    labels = analyze_view(view, key)  # one label per `view.slices` entry
+    slices = view.slices
+    _, voices = _voices(view)
+    if not voices:
+        return []
+    outer = tuple(dict.fromkeys((voices[0], voices[-1])))  # global highest / lowest voice
     out: list[Violation] = []
     for i in range(len(labels) - 1):
         a, b = labels[i], labels[i + 1]
         if not (_is_dominant(a, key) and _is_resolution(b, key)):
             continue
         notes = slices[i].notes
-        top = max(notes, key=lambda t: notes[t].midi)
-        bottom = min(notes, key=lambda t: notes[t].midi)
-        for voice in dict.fromkeys((top, bottom)):
+        for voice in outer:
+            if voice not in notes:
+                continue
             lt = notes[voice]
             nxt = slices[i + 1].notes.get(voice)
             if lt.midi % 12 != key.leading_tone or nxt is None or nxt.index == lt.index:

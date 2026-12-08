@@ -30,7 +30,8 @@ Before any rule runs, `validate()` refuses (raises `RulesetScopeError`) when:
   just-intonation piece), or
 - the ruleset declares `styles`, the piece sets `meta.style`, and that tag is not in scope.
 
-Style tags are normalised before comparison (`"Common-Practice"` → `common_practice`).
+Style tags are normalised before comparison (`"Common-Practice"` → `common_practice`);
+`Rule.scope` and `Ruleset.styles` are normalised the same way at construction.
 This is how "Baroque rules are not applied to modern music" is enforced: a refusal, not a
 silently misleading report. If `meta.style` is absent, only the tuning gate applies.
 
@@ -79,8 +80,8 @@ textbooks differ in detail; they are documented as conventions.
 | `contrary_parallels` | soft | the same perfect fifth / octave / unison (mod octave) reached by contrary motion, e.g. P5 → P12 |
 | `voice_crossing` | soft | adjacent sounding voices inverted |
 | `spacing` | soft | adjacent upper voices > 12 semitones apart (the pair above the lowest voice is exempt) |
-| `overlap` | soft | between voices adjacent in the overall voice order, a voice moves past its neighbour's previous note |
-| `leading_tone` | soft | needs `meta.key`. V / V7 / vii° / vii°7 / viiø7 moving directly to I/i or VI: an *outer* voice holding the leading tone must rise a semitone to the tonic. Inner voices are exempt (frustrated leading tone); a held leading tone is not checked. Without a key the rule reports nothing |
+| `overlap` | soft | between voices adjacent in the overall voice order, a voice moves past its neighbour's previous note (not reported when the two voices are crossed in that sonority; `voice_crossing` reports it) |
+| `leading_tone` | soft | needs `meta.key`. V / V7 / vii° / vii°7 / viiø7 moving directly to I/i or VI: an *outer* voice (the highest / lowest voice of the whole texture by voice order, not merely the highest one currently sounding) holding the leading tone must rise a semitone to the tonic. Applied chords (`V7/IV`, ...) are not resolutions. Inner voices are exempt (frustrated leading tone); a held leading tone is not checked. Without a key the rule reports nothing |
 | `voice_range` | soft | per track: `meta.range_<track>: [lo, hi]` (Hz, e.g. an instrument) if set; else the conventional SATB range of the voice named by `meta.voice_<track>` or the track id (`soprano` C4–G5, `alto` G3–D5, `tenor` C3–G4, `bass` E2–C4). Other tracks are not range-checked |
 
 ### Roman-numeral analysis (`musicascript.theory.harmony`)
@@ -90,14 +91,26 @@ textbooks differ in detail; they are documented as conventions.
 `IM7`, `viiø7`, `V7/V`, `vii°65/ii`, `bII6`). Chords are matched to tertian templates by
 pitch-class set (root and third required; the fifth may be missing unless it defines the
 quality); ties prefer fewer missing tones, triads, diatonic roots, then root in the bass.
-Minor keys accept both the raised and the natural seventh degree. Chromatic dominant and
+Minor keys accept both the raised and the natural seventh degree, and the raised sixth in
+IV and ii (melodic minor); a major tonic triad in minor is `I` (Picardy third), not
+`V/iv`. Symmetric chords have no unique root without spelling: a diminished seventh is
+read as the leading-tone chord of the tonic, else of V, ii, vi, IV, iii (major) /
+V, iv, III, VI, VII (minor), in that order (`F#-A-C-Eb` in C → `vii°7/V`); an augmented
+triad prefers the root I, V, IV (major) / III, V, i (minor). Chromatic dominant and
 leading-tone chords of diatonic major/minor triads are labelled as applied chords.
 Refused (`RulesetScopeError`) on non-12-EDO tunings and for any declared non-common-practice
 style.
 
+Slices that contain an off-grid note (> 10 cents from 12-EDO) are not rounded: they get
+`roman: null` and list those notes under `off_grid`. The same holds for the voice-leading
+rules: a voice sounding an off-grid note breaks the "previous common sonority" chain, so
+parallels/overlap are never computed across it.
+
 Limitations: per-onset labelling, not a harmonic reduction — non-chord tones are not filtered,
 so such slices get a different label or `None`; no pitch spelling in IR, so enharmonic
-chords (augmented sixths vs. V7/bII, etc.) are not distinguished; no automatic key finding or
+chords are not distinguished (a German sixth `Ab-C-Eb-F#` in C is labelled `bVI7`, an
+Italian sixth likewise; a diminished seventh may be applied to a different degree than
+the spelling intends); no automatic key finding or
 modulation tracking (one key per call).
 
 ## CLI

@@ -13,7 +13,8 @@ false crossings from passages where one voice rests.
   fifth (or octave/unison, compound intervals included) apart move in the same direction to
   the same perfect interval at their next common sonority. The comparison is with the last
   slice where both voices sounded, so parallels *across a rest* in one or both voices are
-  flagged too.
+  flagged too. A voice sounding an off-grid (microtonal) note breaks that chain: no motion
+  is compared across a note the 12-EDO rules cannot analyse.
 - soft `common_practice.basic.voice_crossing`: in a slice, a voice sounds below a voice it is
   normally above. Checked between voices adjacent among those *currently sounding*, so a
   resting middle voice does not hide a crossing of the outer voices.
@@ -65,6 +66,19 @@ class VoiceOrder:
         return -1 if self.above(a, b) else 1
 
 
+def split_off_grid(
+    s: Slice, last: dict[tuple[str, str], tuple[NoteView, NoteView]]
+) -> dict[str, NoteView]:
+    """On-grid notes of an all-notes slice. A voice sounding an off-grid note breaks the
+    "last common sonority" chain of every pair it belongs to, so motion is never compared
+    across a note that 12-EDO rules cannot analyse."""
+    off = {t for t, n in s.notes.items() if not n.on_12edo_grid}
+    if off:
+        for pair in [p for p in last if p[0] in off or p[1] in off]:
+            del last[pair]
+    return {t: n for t, n in s.notes.items() if t not in off}
+
+
 def parallels(
     view: ScoreView,
     pc_interval: int,
@@ -78,14 +92,14 @@ def parallels(
     `contrary=False`: both voices move in the same direction (hard "parallels").
     `contrary=True`: both voices move in opposite directions ("by contrary motion", soft).
     """
-    slices = view.grid_slices
-    order = VoiceOrder(view, slices)
+    order = VoiceOrder(view, view.grid_slices)
     out: list[Violation] = []
     last: dict[tuple[str, str], tuple[NoteView, NoteView]] = {}
-    for s in slices:
-        for a, b in combinations(sorted(s.notes), 2):
+    for s in view.slices:
+        notes = split_off_grid(s, last)
+        for a, b in combinations(sorted(notes), 2):
             upper, lower = (a, b) if order.above(a, b) else (b, a)
-            u2, l2 = s.notes[upper], s.notes[lower]
+            u2, l2 = notes[upper], notes[lower]
             prev = last.get((upper, lower))
             last[(upper, lower)] = (u2, l2)
             if prev is None:

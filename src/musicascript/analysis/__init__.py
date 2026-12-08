@@ -19,10 +19,25 @@ def dbfs(v: float) -> float | None:
     return float(20 * np.log10(v)) if v > 0 else None
 
 
-def true_peak(x: np.ndarray, oversample: int = 4) -> float:
-    """4x oversampled peak (approximation of ITU-R BS.1770 true peak)."""
-    y = signal.resample_poly(x, oversample, 1, axis=0)
-    return float(np.max(np.abs(y))) if y.size else 0.0
+def true_peak(x: np.ndarray, oversample: int = 4, block: int = 1 << 18) -> float:
+    """4x oversampled peak (approximation of ITU-R BS.1770 true peak).
+
+    Long signals are oversampled in blocks of `block` input samples with a 64-sample margin on
+    each side (far longer than the polyphase filter's reach), so memory stays bounded and
+    the result matches the one-shot computation."""
+    n = x.shape[0]
+    if n <= block:
+        y = signal.resample_poly(x, oversample, 1, axis=0)
+        return float(np.max(np.abs(y))) if y.size else 0.0
+    margin = 64
+    peak = 0.0
+    for s in range(0, n, block):
+        lo, hi = max(0, s - margin), min(n, s + block + margin)
+        y = signal.resample_poly(x[lo:hi], oversample, 1, axis=0)
+        k0 = (s - lo) * oversample
+        k1 = k0 + min(block, n - s) * oversample
+        peak = max(peak, float(np.max(np.abs(y[k0:k1]))))
+    return peak
 
 
 def spectrum_peaks(x: np.ndarray, sr: int, n_peaks: int = 8, fmin: float = 20.0) -> list[float]:

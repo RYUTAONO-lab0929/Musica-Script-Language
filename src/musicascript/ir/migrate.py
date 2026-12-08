@@ -39,7 +39,15 @@ def _identity(data: RawIR) -> RawIR:
 def _v010_to_v020(data: RawIR) -> RawIR:
     """0.1.0 -> 0.2.0 is purely additive (`Bus.controls`, `ControlCurve.device`, both
     optional), so every 0.1.0 document is already a valid 0.2.0 document: only the version
-    string changes (set by `migrate`)."""
+    string changes (set by `migrate`). A document that claims 0.1.0 but already uses the
+    0.2.0 fields is rejected instead of being silently upgraded."""
+    for b in data.get("buses") or []:
+        if isinstance(b, dict) and "controls" in b:
+            raise MigrationError(f"schema 0.1.0 has no Bus.controls (bus {b.get('id')!r})")
+    for t in data.get("tracks") or []:
+        for c in (t.get("controls") or []) if isinstance(t, dict) else []:
+            if isinstance(c, dict) and "device" in c:
+                raise MigrationError("schema 0.1.0 has no ControlCurve.device")
     return data
 
 

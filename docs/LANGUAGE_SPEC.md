@@ -67,7 +67,8 @@ Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (
 
 ### Controls
 A control is a constant or a `curve(<time>: <value>, ...) [interp linear|exp|step|smooth]` over absolute piece time.
-Values use the parameter's unit (`dB`, `hz`/`kHz`, `s`/`ms`, or a number; `%` = /100 for plain numbers).
+Values use the parameter's unit (`dB`, `hz`/`kHz`, `s`/`ms`/`b`, or a number; `%` = /100 for plain numbers). A value in
+beats is a duration measured from the start of the piece under the tempo map, as for device arguments.
 
 **Part controls** (`<name>: ...` inside `part`): `gain` (dB), `pan` (−1..1, stereo) and `azimuth` (degrees, ring of
 `channels` speakers) exist on every part. Any numeric parameter of the part's instrument may also be controlled by its
@@ -104,12 +105,16 @@ Continuous parameters in v0.1 (same set in `stdlib.DEVICES` and `runtime.standal
 | `fx.lowpass`, `fx.highpass` | `cutoff` | coefficients per 32-sample block |
 | `fx.saturate` | `drive`, `mix` | per sample |
 
-Why two rates: curves are always rendered per sample with vectorised numpy. Values that enter sample-wise arithmetic
-(gains, mixes, FM index, comb feedback) are applied per sample at no extra cost. The coefficients of a recursive (IIR)
-filter cannot change every sample without a per-sample Python loop, so they are recomputed once per 32-sample block
-(1.5 kHz control rate at 48 kHz, 0.67 ms) from the curve value at the block centre, with the filter state carried
-across blocks; runs of identical coefficients are filtered in one call. A constant curve renders identically to the
-static parameter (tested).
+Why two rates: curves for values that enter sample-wise arithmetic (gains, mixes, FM index, comb feedback) are
+rendered per sample with vectorised numpy and applied per sample. The coefficients of a recursive (IIR) filter cannot
+change every sample without a per-sample Python loop, so they are recomputed once per 32-sample block (1.5 kHz control
+rate at 48 kHz, 0.67 ms) from the curve value at the block centre; those curves are evaluated at block centres only
+(no full-length array). Runs of identical coefficients are filtered in one `lfilter` call. At a coefficient change the
+biquad state is carried through the equivalent TPT state-variable filter (its two integrator states are kept and
+re-expressed in the new coefficients), which stays well-behaved under modulation: a cutoff step overshoots the louder
+static filter by at most 0.9 dB, and 20 Hz ↔ 20 kHz jumps every 10 ms at resonance 0.95 peak at 1.31 vs 1.24 static
+(tested). The reverb's one-pole damping rebuilds its state from past input/output. A curve that is constant over the
+span renders exactly like the static parameter (tested for every continuous instrument parameter).
 
 ## 5. Limits (enforced by the compiler)
 
@@ -120,6 +125,7 @@ static parameter (tested).
 | Piece length, and end time of every event | 1200 s |
 | `repeat` / `loop` count | 2 000 |
 | `let` reference depth | 32 (catches recursion) |
+| Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |
 
 ## 6. Diagnostics
@@ -144,6 +150,7 @@ static parameter (tested).
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
 | MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |
+| MS905 | bus has more than 16 effects or 64 controls |
 
 ## 7. Tooling
 

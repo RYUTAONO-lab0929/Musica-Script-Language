@@ -264,3 +264,174 @@ def test_example_renders() -> None:
     assert any(b.controls for b in ir.buses)
     assert np.abs(res.mix).max() <= 10 ** (CEILING_DBFS / 20) + 1e-9
     assert rms_db(res.mix) > -40
+
+
+# ------------------------------------------------------------------ review fixes (PR #43)
+def _saw(n: int, sr: int = 48000) -> np.ndarray:
+    return dsp.oscillator("saw", 110, n, sr)
+
+
+@pytest.mark.parametrize(("lo", "hi"), [(15000, 100), (8000, 200), (100, 15000), (200, 8000)])
+@pytest.mark.parametrize("res", [0.2, 0.95])
+def test_cutoff_step_has_no_transient(lo: int, hi: int, res: float) -> None:
+    """A cutoff step must not overshoot the louder of the two static filters by > 1 dB
+    (carrying the raw lfilter state across the change gave +18.9 dB for 15 kHz -> 100 Hz)."""
+    sr, n = 48000, 48000
+    x = _saw(n, sr)
+    fc = np.where(np.arange(n) < n // 2, float(lo), float(hi))
+    y = dsp.resonant_lowpass(x, sr, fc, res)
+    ref = max(
+        np.abs(dsp.resonant_lowpass(x, sr, float(lo), res)).max(),
+        np.abs(dsp.resonant_lowpass(x, sr, float(hi), res)).max(),
+    )
+    assert 20 * np.log10(np.abs(y).max() / ref) < 1.0
+
+
+def test_extreme_cutoff_jumps_stay_bounded() -> None:
+    sr, n = 48000, 96000
+    x = dsp.oscillator("saw", 55, n, sr)
+    fc = np.where((np.arange(n) // 480) % 2 == 0, 20.0, 20000.0)  # 20 Hz <-> 20 kHz / 10 ms
+    y = dsp.resonant_lowpass(x, sr, fc, 0.95)
+    static = np.abs(dsp.resonant_lowpass(x, sr, 20000.0, 0.95)).max()
+    assert np.abs(y).max() < 1.25 * static  # was 128 with state carry (static 1.24)
+
+
+@pytest.mark.parametrize("kind", ["lowpass", "highpass"])
+def test_tv_biquad_equals_static_filter_when_constant(kind: str) -> None:
+    sr = 48000
+    x = np.random.default_rng(1).standard_normal((4000, 2))
+    y = dsp.butter(x, sr, dsp.BlockCurve(np.full(dsp.n_blocks(4000), 1000.0)), kind)
+    y0 = dsp.butter(x, sr, np.full(4000, 1000.0), kind)  # constant array -> static path
+    ref = dsp.tv_biquad(x, kind, np.full(dsp.n_blocks(4000), 1000.0), 1 / np.sqrt(2), sr)
+    assert np.max(np.abs(y - ref)) < 1e-12 and np.max(np.abs(y0 - ref)) < 1e-9
+
+
+def test_cutoff_step_rms_matches_static_in_part_and_bus() -> None:
+    sr = 22050
+
+    def rms(src: str) -> tuple[float, float]:
+        ir, _ = compile_source(src)
+        res = render(ir, sr=sr)
+        return rms_db(res.mix[2 * sr : 4 * sr]), float(res.report["safety_gain_db"])  # type: ignore[arg-type]
+
+    part = (
+        'piece "x" {{ length 4s instrument s = synth.subtractive(wave: "saw", resonance: 0.2, '
+        "cutoff: 100hz) part p on s {{ at 0s: tone 4s at 110hz {c} }} }}"
+    )
+    st, _ = rms(part.format(c=""))
+    st2, _ = rms(part.format(c="cutoff: curve(0s: 15kHz, 1s: 100hz) interp step"))
+    assert abs(st - st2) < 0.5, (st, st2)
+    bus = (
+        'piece "y" {{ length 4s instrument s = synth.subtractive(wave: "saw", cutoff: 20kHz) '
+        "bus b = fx.lowpass(cutoff: 100hz) {{ {c} }} part p on s -> b {{ at 0s: tone 4s at 110hz }} }}"
+    )
+    b1, g1 = rms(bus.format(c=""))
+    b2, g2 = rms(bus.format(c="lowpass.cutoff: curve(0s: 18kHz, 1s: 100hz) interp step"))
+    assert abs(b1 - b2) < 0.5 and abs(g1 - g2) < 0.5, (b1, b2, g1, g2)
+
+
+def test_bus_chain_and_dsp_loops_honour_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    from musicascript.runtime.standalone import renderer
+
+    past = time.monotonic() - 1.0
+    x = np.random.default_rng(0).standard_normal((48000, 2))
+    with pytest.raises(dsp.DeadlineExceeded):
+        dsp.tv_biquad(
+            x, "lowpass", np.linspace(100, 9000, dsp.n_blocks(48000)), 0.7, 48000, deadline=past
+        )
+    with pytest.raises(dsp.DeadlineExceeded):
+        dsp.reverb(x, 48000, 0.5, 0.5, 0.5, deadline=past)
+    ir, _ = compile_source(BUS_SRC.format(c="reverb.mix: curve(0s: 0, 1s: 1)"))
+    with pytest.raises(dsp.DeadlineExceeded):
+        renderer._bus_chain(x, ir.buses[0], 48000, deadline=past)
+    monkeypatch.setattr(renderer, "MAX_RENDER_SECONDS_WALL", -1.0)
+    with pytest.raises(renderer.RenderError, match="wall-clock"):
+        render(ir, sr=SR)
+
+
+def test_stems_optional_and_single_track_bus_reuses_output() -> None:
+    ir, _ = compile_source(REVERB.format(c="reverb.mix: curve(0s: 0, 8s: 1)"))
+    with_stems = render(ir, sr=SR)
+    without = render(ir, sr=SR, stems=False)
+    assert without.stems == {}
+    assert np.array_equal(with_stems.mix, without.mix)
+    assert np.array_equal(with_stems.stems["p"], with_stems.mix)
+
+
+def test_bus_caps_diagnostic() -> None:
+    chain = " | ".join(["fx.gain()"] * 17)
+    src = (
+        f'piece "c" {{ instrument s = synth.sine() bus b = {chain} '
+        "part p on s -> b { at 0s: tone 1s } }"
+    )
+    assert "MS905" in {d.code for d in check_source(src)}
+
+
+@pytest.mark.parametrize(
+    ("inst", "ctl"),
+    [
+        ("synth.granular(density: 40)", "density: 40"),
+        ("synth.granular(grain: 50ms)", "grain: 50ms"),
+        ("synth.fm(ratio: 1.5)", "ratio: 1.5"),
+        ("synth.fm(index: 3)", "index: 3"),
+        ("synth.noise(cutoff: 900hz)", "cutoff: 900hz"),
+        ("synth.subtractive(resonance: 0.5)", "resonance: 0.5"),
+    ],
+)
+def test_constant_curve_equals_static_for_every_instrument(inst: str, ctl: str) -> None:
+    src = (
+        'piece "a" {{ meta {{ seed: 1 }} instrument s = {i} part p on s {{ '
+        "at 0s: tone 2s at 300hz {c} }} }}"
+    )
+    a = r(src.format(i=inst, c=ctl))[1]
+    b = r(src.format(i=inst, c=""))[1]
+    assert np.max(np.abs(a.mix - b.mix)) < 1e-12
+
+
+def test_block_rate_params_are_not_materialised_per_sample() -> None:
+    from musicascript.ir.models import ControlCurve
+    from musicascript.runtime.standalone.renderer import param_signal
+
+    c = ControlCurve(target="cutoff", points=[(0.0, 100.0), (10.0, 5000.0)])
+    v = param_signal(c, 480000, 48000, 0, block_rate=True)
+    assert isinstance(v, dsp.BlockCurve) and v.values.shape == (480000 // dsp.CONTROL_BLOCK,)
+    assert param_signal(c.model_copy(update={"points": [(0.0, 7.0)]}), 1000, 48000) == 7.0
+
+
+def test_ir_rejects_duplicate_controls_and_future_fields_in_old_docs() -> None:
+    import json
+
+    from musicascript.ir import MigrationError
+
+    ir, _ = compile_source(BUS_SRC.format(c="reverb.mix: 0.5"))
+    data = ir.model_dump(mode="json")
+    data["buses"][0]["controls"].append(dict(data["buses"][0]["controls"][0]))
+    with pytest.raises(ValueError, match="duplicate"):
+        load_ir(json.dumps(data))
+    ir2, _ = compile_source(
+        'piece "t" { instrument s = synth.sine() part p on s { at 0s: tone 1s pan: 0.2 } }'
+    )
+    d2 = ir2.model_dump(mode="json")
+    d2["tracks"][0]["controls"].append(dict(d2["tracks"][0]["controls"][0]))
+    with pytest.raises(ValueError, match="duplicate"):
+        load_ir(json.dumps(d2))
+    old = ir.model_dump(mode="json")
+    old["schema_version"] = "0.1.0"
+    with pytest.raises(MigrationError, match="0.1.0 has no Bus.controls"):
+        load_ir(json.dumps(old))
+    old2 = ir2.model_dump(mode="json")
+    old2["schema_version"] = "0.1.0"
+    old2["buses"] = []
+    with pytest.raises(MigrationError, match="ControlCurve.device"):
+        load_ir(json.dumps(old2))
+
+
+def test_time_controls_accept_beats() -> None:
+    ir, diags = compile_source(
+        'piece "b" { tempo 120 instrument g = synth.granular() part p on g { '
+        "at 0s: tone 2s grain: curve(0s: 0.1b, 1s: 0.5b) } }"
+    )
+    assert not [d for d in diags if d.severity == "error"]
+    assert ir.tracks[0].controls[0].points == [(0.0, 0.05), (1.0, 0.25)]

@@ -109,6 +109,9 @@ class Bus(_Strict):
     @model_validator(mode="after")
     def _control_refs(self) -> Bus:
         fx_ids = {e.id for e in self.effects}
+        keys = [(c.device, c.target) for c in self.controls]
+        if len(keys) != len(set(keys)):
+            raise ValueError(f"bus {self.id}: duplicate (device, target) controls")
         for c in self.controls:
             if c.device is None or c.device not in fx_ids:
                 raise ValueError(
@@ -174,6 +177,8 @@ class MusicIR(_Strict):
                 raise ValueError(f"track {t.id}: unknown instrument {t.instrument}")
             if t.bus is not None and t.bus not in buses:
                 raise ValueError(f"track {t.id}: unknown bus {t.bus}")
+            if len({c.target for c in t.controls}) != len(t.controls):
+                raise ValueError(f"track {t.id}: duplicate control targets")
             for c in t.controls:
                 if c.device is not None and c.device != t.instrument:
                     raise ValueError(

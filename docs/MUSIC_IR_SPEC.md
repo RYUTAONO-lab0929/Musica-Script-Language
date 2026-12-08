@@ -45,6 +45,7 @@ absolute seconds of the piece.
   `device` is null (or the track's instrument id).
 - In `Bus.controls` (0.2.0): `target` is a parameter of the effect whose `DeviceDef.id` is `device`; `device` is
   required and must be an effect of that bus (validated).
+- Each target appears at most once per track, and each `(device, target)` at most once per bus (validated).
 
 Runtimes apply curves on the parameters the language marks `continuous` while sound is playing (see LANGUAGE_SPEC
 "Controls" for which ones and at what rate the standalone runtime evaluates them); other instrument parameters are
@@ -60,7 +61,8 @@ sampled at note onset.
   `version -> Migration(to_version, step)`. `migrate(data)` returns a migrated deep copy, walking steps until a
   terminal entry (`to_version == version`), which must be the current `SCHEMA_VERSION`. Registered: `0.1.0 → 0.2.0`
   (additive: `Bus.controls` and `ControlCurve.device` are new optional fields, so a 0.1.0 document only changes its
-  version string) and the terminal `0.2.0` identity. Versions newer than the build, unknown versions, missing/non-string `schema_version`, non-object input
+  version string; a document declaring 0.1.0 that already contains `Bus.controls` or `ControlCurve.device` is
+  rejected) and the terminal `0.2.0` identity. Versions newer than the build, unknown versions, missing/non-string `schema_version`, non-object input
   and broken or cyclic chains raise `MigrationError`.
 - Fixtures: [`tests/fixtures/ir/`](../tests/fixtures/ir/) stores frozen 0.1.0 documents (`hello`, `tone_only`,
   `azimuth_8ch`, `ratio_tuning`) and 0.2.0 `param_control` (sources and regeneration commands in its README). Tests
@@ -81,3 +83,6 @@ Spatial trajectories as 3-D points, per-event parameter curves, curves on `plugi
 ## Stems (standalone runtime)
 
 A stem is the track rendered alone through its bus chain and bus gain ("solo-through-bus"). For linear bus chains the stems sum exactly to the mix (tested); for non-linear chains (e.g. `fx.saturate`) they do not, by definition.
+Each stem of a track that shares its bus costs one more pass of that bus chain (a track alone on its bus reuses the bus
+output); `render(ir, stems=False)` skips them. Every render stage, including bus chains and stems, is bounded by the
+runtime's wall-clock limit.

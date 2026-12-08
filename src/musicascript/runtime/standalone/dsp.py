@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import time
+from dataclasses import dataclass
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy import signal
@@ -10,23 +13,59 @@ F = NDArray[np.float64]
 # A parameter value: a constant, or one value per output sample (a rendered control curve).
 P = float | F
 
+
+@dataclass(frozen=True)
+class BlockCurve:
+    """A control curve already evaluated once per control block (see CONTROL_BLOCK).
+
+    Used for parameters that only enter filter coefficients, so no full-length per-sample
+    array is materialised for them."""
+
+    values: F
+
+
+# Block-rate parameter: constant, per-sample array, or per-block values.
+PB = float | F | BlockCurve
+
 # Control-rate block for *recursive filter coefficients* (biquads, one-pole damping).
 # Everything else that is modulated (FM index/ratio, mixes, gains, feedback, drive) is applied
 # per sample with vectorized numpy. Coefficients of an IIR filter cannot change per sample
 # without a per-sample Python loop, so they are recomputed once per block (sr/32 = 1.5 kHz at
-# 48 kHz, 0.67 ms) from the curve value at the block centre while the filter state is carried
-# across blocks. Runs of identical coefficients are filtered in a single call.
+# 48 kHz, 0.67 ms) from the curve value at the block centre. Biquads are run with
+# scipy.signal.lfilter, but at each coefficient change the state is carried through the
+# equivalent topology-preserving-transform state-variable filter (TPT SVF): the SVF
+# integrator states are kept and re-expressed as the new coefficients' lfilter state.
+# The SVF is well-behaved under modulation, so even 20 Hz <-> 20 kHz jumps at high Q stay
+# near the static filters' level (carrying the raw lfilter state gave +19 dB transients).
 CONTROL_BLOCK = 32
+_DEADLINE_EVERY = 512  # loop iterations between wall-clock checks
 
 
-def is_varying(v: P) -> bool:
-    """True if `v` is a per-sample array that actually changes."""
-    return isinstance(v, np.ndarray) and v.size > 1 and bool(np.ptp(v) > 0)
+class DeadlineExceeded(RuntimeError):
+    """A DSP loop ran past the caller's wall-clock deadline."""
 
 
-def scalar(v: P) -> float:
+def check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() > deadline:
+        raise DeadlineExceeded("render exceeded wall-clock limit")
+
+
+def _values(v: PB) -> F | None:
+    if isinstance(v, BlockCurve):
+        return v.values
+    return v if isinstance(v, np.ndarray) else None
+
+
+def is_varying(v: PB) -> bool:
+    """True if `v` is an array (per sample or per block) that actually changes."""
+    arr = _values(v)
+    return arr is not None and arr.size > 1 and bool(np.ptp(arr) > 0)
+
+
+def scalar(v: PB) -> float:
     """First value of a parameter (for code paths that only take constants)."""
-    return float(v[0]) if isinstance(v, np.ndarray) else float(v)
+    arr = _values(v)
+    return float(arr[0]) if arr is not None else float(v)  # type: ignore[arg-type]
 
 
 def _col(v: P) -> P:
@@ -34,30 +73,125 @@ def _col(v: P) -> P:
     return v[:, None] if isinstance(v, np.ndarray) else v
 
 
-def block_values(v: F, n: int, block: int = CONTROL_BLOCK) -> F:
-    """One value per control block: the per-sample value at each block's centre."""
-    centres = np.minimum(np.arange(0, n, block) + block // 2, n - 1)
-    return np.asarray(v[centres], dtype=np.float64)
+def n_blocks(n: int, block: int = CONTROL_BLOCK) -> int:
+    return (n + block - 1) // block
 
 
-def tv_filter(x: F, b: F, a: F, block: int = CONTROL_BLOCK) -> F:
-    """IIR filter whose coefficients change per block: b (nb, nb_taps), a (nb, na_taps).
+def block_centres(n: int, block: int = CONTROL_BLOCK) -> NDArray[np.int64]:
+    """Sample index of each control block's centre (clipped to the signal)."""
+    return np.minimum(np.arange(0, n, block) + block // 2, n - 1)
 
-    Filter state (transposed direct form II, as in scipy.signal.lfilter) is carried from block
-    to block. Consecutive blocks with identical coefficients are processed in one call, so a
-    curve that is constant over a region costs one lfilter call for that region.
-    """
+
+def block_values(v: PB, n: int, block: int = CONTROL_BLOCK) -> F:
+    """One value per control block: the value at each block's centre."""
+    if isinstance(v, BlockCurve):
+        return np.asarray(v.values[: n_blocks(n, block)], dtype=np.float64)
+    if isinstance(v, np.ndarray):
+        return np.asarray(v[block_centres(n, block)], dtype=np.float64)
+    return np.full(n_blocks(n, block), float(v))
+
+
+def _state_from_history(b: F, a: F, x: F, y: F, s: int, order: int) -> F:
+    """lfilter (DF2T) state that continues filtering at sample `s` with coefficients (b, a)
+    as if they had always been used on the actual past input x[:s] and output y[:s]
+    (vectorised scipy.signal.lfiltic over channels)."""
+    bb = np.zeros(order + 1)
+    aa = np.zeros(order + 1)
+    bb[: len(b)] = b
+    aa[: len(a)] = a
+    zi = np.zeros((order, *x.shape[1:]))
+    for m in range(order):
+        for k in range(m + 1, order + 1):
+            j = s - (k - m)
+            if j >= 0:
+                zi[m] += bb[k] * x[j] - aa[k] * y[j]
+    return zi
+
+
+def tv_filter(x: F, b: F, a: F, block: int = CONTROL_BLOCK, deadline: float | None = None) -> F:
+    """Generic IIR filter whose coefficients change per block: b (nb, nb_taps), a (nb, na_taps)
+    with a[:, 0] == 1 (used for the reverb's one-pole damping). Consecutive blocks with
+    identical coefficients are processed in one lfilter call; at each change the state is
+    rebuilt from past input/output (direct-form-I semantics). Biquads use `tv_biquad`."""
     n = x.shape[0]
     nb = b.shape[0]
     order = max(b.shape[1], a.shape[1]) - 1
-    zi = np.zeros((order,) + tuple(x.shape[1:]))
     out = np.empty_like(x)
     coeffs = np.concatenate([b, a], axis=1)
     change = np.flatnonzero(np.any(np.diff(coeffs, axis=0) != 0, axis=1)) + 1
     bounds: list[int] = [0, *(int(i) for i in change), nb]
-    for i0, i1 in zip(bounds[:-1], bounds[1:], strict=True):
+    for i, (i0, i1) in enumerate(zip(bounds[:-1], bounds[1:], strict=True)):
+        if i % _DEADLINE_EVERY == 0:
+            check_deadline(deadline)
         s, e = i0 * block, min(i1 * block, n)
-        out[s:e], zi = signal.lfilter(b[i0], a[i0], x[s:e], axis=0, zi=zi)
+        zi = _state_from_history(b[i0], a[i0], x, out, s, order)
+        out[s:e], _ = signal.lfilter(b[i0], a[i0], x[s:e], axis=0, zi=zi)
+    return out
+
+
+def _svf_observability(kind: str, fc: F, q: F, sr: int) -> F:
+    """Stack of [C; C A] (shape (m, 2, 2)) of the TPT SVF (states ic1, ic2) whose low/high-pass
+    output equals the RBJ biquad with the same fc and Q (both: prewarped bilinear transform)."""
+    g = np.tan(np.pi * fc / sr)
+    k = 1.0 / q
+    a1 = 1.0 / (1.0 + g * (g + k))
+    a2 = g * a1
+    a3 = g * a2
+    A = np.stack(
+        [np.stack([2 * a1 - 1, -2 * a2], axis=-1), np.stack([2 * a2, 1 - 2 * a3], axis=-1)],
+        axis=-2,
+    )
+    if kind == "lowpass":  # lp = v2
+        C = np.stack([a2, 1 - a3], axis=-1)
+    else:  # hp = x - k v1 - v2
+        C = np.stack([-k * a1 - a2, k * a2 - (1 - a3)], axis=-1)
+    return np.stack([C, np.einsum("mi,mij->mj", C, A)], axis=-2)
+
+
+def tv_biquad(
+    x: F,
+    kind: str,
+    fc: F,
+    q: F | float,
+    sr: int,
+    block: int = CONTROL_BLOCK,
+    deadline: float | None = None,
+) -> F:
+    """Low/high-pass biquad with per-block cutoff `fc` and Q (one value per block).
+
+    Runs of identical coefficients use one lfilter call. At a change, the lfilter (DF2T)
+    state z is mapped to SVF states s = O_svf^-1 O_df z of the old filter and back with the
+    new filter's matrices, so the SVF's integrator states are continuous across the change.
+    The (2, 2) state maps of all changes are computed in one batched numpy call.
+    """
+    n = x.shape[0]
+    fc = np.clip(fc, 20.0, sr / 2 * 0.95)
+    qs = np.broadcast_to(np.asarray(q, dtype=np.float64), fc.shape)
+    b, a = rbj_biquad(kind, fc, qs, sr)
+    nb = b.shape[0]
+    coeffs = np.concatenate([b, a], axis=1)
+    change = np.flatnonzero(np.any(np.diff(coeffs, axis=0) != 0, axis=1)) + 1
+    starts = np.concatenate([[0], change]).astype(np.int64)
+    bounds: list[int] = [*(int(i) for i in starts), nb]
+    # observability matrices of both realisations at each segment start
+    o_df = np.zeros((len(starts), 2, 2))
+    o_df[:, 0, 0] = 1.0
+    o_df[:, 1, 0] = -a[starts, 1]
+    o_df[:, 1, 1] = 1.0
+    o_svf = _svf_observability(kind, fc[starts], qs[starts], sr)
+    # state map from segment j-1 to segment j: O_df_j^-1 O_svf_j O_svf_{j-1}^-1 O_df_{j-1}
+    to_svf = np.linalg.solve(o_svf, o_df)  # s = to_svf @ z
+    from_svf = np.linalg.solve(o_df, o_svf)  # z = from_svf @ s
+    maps = from_svf[1:] @ to_svf[:-1]
+    out = np.empty_like(x)
+    z = np.zeros((2, *x.shape[1:]))
+    for i, (i0, i1) in enumerate(zip(bounds[:-1], bounds[1:], strict=True)):
+        if i % _DEADLINE_EVERY == 0:
+            check_deadline(deadline)
+        if i > 0:
+            z = (maps[i - 1] @ z.reshape(2, -1)).reshape(z.shape)
+        s, e = i0 * block, min(i1 * block, n)
+        out[s:e], z = signal.lfilter(b[i0], a[i0], x[s:e], axis=0, zi=z)
     return out
 
 
@@ -135,17 +269,15 @@ def oscillator(wave: str, freq: float, n: int, sr: int) -> F:
     return tri / peak
 
 
-def resonant_lowpass(x: F, sr: int, cutoff: P, resonance: P) -> F:
+def resonant_lowpass(x: F, sr: int, cutoff: PB, resonance: PB, deadline: float | None = None) -> F:
     if not (is_varying(cutoff) or is_varying(resonance)):
         fc = float(np.clip(scalar(cutoff), 20.0, sr / 2 * 0.95))
         q = 0.707 + scalar(resonance) * 12.0
         b, a = _rbj_lowpass(fc, q, sr)
         return signal.lfilter(b, a, x)
     n = x.shape[0]
-    fcs = block_values(np.broadcast_to(np.asarray(cutoff, dtype=np.float64), (n,)), n)
-    res = block_values(np.broadcast_to(np.asarray(resonance, dtype=np.float64), (n,)), n)
-    bb, aa = rbj_biquad("lowpass", fcs, 0.707 + res * 12.0, sr)
-    return tv_filter(x, bb, aa)
+    fcs, res = block_values(cutoff, n), block_values(resonance, n)
+    return tv_biquad(x, "lowpass", fcs, 0.707 + res * 12.0, sr, deadline=deadline)
 
 
 def _rbj_lowpass(fc: float, q: float, sr: int) -> tuple[F, F]:
@@ -157,16 +289,15 @@ def _rbj_lowpass(fc: float, q: float, sr: int) -> tuple[F, F]:
     return b / a[0], a / a[0]
 
 
-def butter(x: F, sr: int, cutoff: P, kind: str) -> F:
+def butter(x: F, sr: int, cutoff: PB, kind: str, deadline: float | None = None) -> F:
     """2nd-order Butterworth low/high-pass. A varying cutoff uses the equivalent bilinear
     biquad (RBJ, Q = 1/sqrt(2)) with coefficients updated per control block."""
     if not is_varying(cutoff):
         fc = float(np.clip(scalar(cutoff), 20.0, sr / 2 * 0.95))
         sos = signal.butter(2, fc, btype=kind, fs=sr, output="sos")
         return signal.sosfilt(sos, x, axis=0)
-    assert isinstance(cutoff, np.ndarray)
-    bb, aa = rbj_biquad(kind, block_values(cutoff, x.shape[0]), 1 / np.sqrt(2), sr)
-    return tv_filter(x, bb, aa)
+    fcs = block_values(cutoff, x.shape[0])
+    return tv_biquad(x, kind, fcs, 1 / np.sqrt(2), sr, deadline=deadline)
 
 
 def fm(freq: float, n: int, sr: int, ratio: P, index: P, index_decay: float) -> F:
@@ -242,7 +373,8 @@ def granular(
     peak_density = float(np.max(density))
     count = rng.poisson(max(peak_density * dur, 1.0))
     starts = np.sort(rng.uniform(0, max(n - g_min, 1), count)).astype(int)
-    if isinstance(density, np.ndarray):
+    if is_varying(density):
+        assert isinstance(density, np.ndarray)
         keep = rng.uniform(0, 1, len(starts)) * peak_density < density[starts]
         starts = starts[keep]
     base = freq or 440.0
@@ -264,7 +396,7 @@ def granular(
             f = base * 2 ** (rng.normal(0, jit * 2.0) / 12) if jit else base
             g = np.sin(2 * np.pi * f * np.arange(g_len) / sr + rng.uniform(0, 2 * np.pi))
         # density-independent level
-        g = g * win / np.sqrt(max(at(density, s) * g_len / sr, 1.0))
+        g = g * win / np.sqrt(max(at(density, s) * at(grain, s), 1.0))
         p = np.clip(rng.normal(0, at(spread, s) * 0.6), -1, 1)
         theta = (p + 1) * np.pi / 4
         e = min(s + g_len, n)
@@ -274,14 +406,16 @@ def granular(
 
 
 # ---------------------------------------------------------------- block recursions
-def feedback_comb(x: F, lag: int, g: P) -> F:
+def feedback_comb(x: F, lag: int, g: P, deadline: float | None = None) -> F:
     """y[n] = x[n] + g[n]*y[n-lag], computed block-wise in O(n) numpy (lag >= 1).
 
     `g` may be a per-sample array: the recursion is exact per sample because each block only
     reads outputs that are at least `lag` samples old.
     """
     y = np.array(x, dtype=np.float64, copy=True)
-    for s in range(lag, len(y), lag):
+    for i, s in enumerate(range(lag, len(y), lag)):
+        if i % _DEADLINE_EVERY == 0:
+            check_deadline(deadline)
         e = min(s + lag, len(y))
         gs = g[s:e] if isinstance(g, np.ndarray) else g
         y[s:e] += gs * y[s - lag : e - lag]
@@ -299,7 +433,7 @@ def allpass(x: F, lag: int, g: float) -> F:
 
 
 # ---------------------------------------------------------------- effects (operate on (n, ch))
-def reverb(x: F, sr: int, size: P, damp: P, mix: P) -> F:
+def reverb(x: F, sr: int, size: P, damp: PB, mix: P, deadline: float | None = None) -> F:
     """Schroeder/Freeverb-style: parallel combs + series allpasses, decorrelated per channel.
 
     `size` (comb feedback) and `mix` act per sample; `damp` (a one-pole low-pass in the
@@ -311,7 +445,6 @@ def reverb(x: F, sr: int, size: P, damp: P, mix: P) -> F:
     fb = 0.7 + 0.28 * size
     n = x.shape[0]
     if is_varying(damp):
-        assert isinstance(damp, np.ndarray)
         d = block_values(damp, n) * 0.8
         db, da = (1 - d)[:, None], np.stack([np.ones_like(d), -d], axis=1)
     out = np.zeros_like(x)
@@ -319,9 +452,9 @@ def reverb(x: F, sr: int, size: P, damp: P, mix: P) -> F:
         spread = 23 * ch
         wet: F = np.zeros(n)
         for dl in combs:
-            wet += feedback_comb(x[:, ch], int((dl + spread) * scale), fb)
+            wet += feedback_comb(x[:, ch], int((dl + spread) * scale), fb, deadline)
         if is_varying(damp):
-            wet = tv_filter(wet, db, da) / len(combs)
+            wet = tv_filter(wet, db, da, deadline=deadline) / len(combs)
         else:
             dd = scalar(damp) * 0.8
             wet = signal.lfilter([1 - dd], [1, -dd], wet) / len(combs)
@@ -331,13 +464,13 @@ def reverb(x: F, sr: int, size: P, damp: P, mix: P) -> F:
     return x * (1 - _col(mix)) + out * _col(mix)
 
 
-def delay(x: F, sr: int, time: float, feedback: P, mix: P) -> F:
+def delay(x: F, sr: int, time: float, feedback: P, mix: P, deadline: float | None = None) -> F:
     """Feedback delay; `feedback` and `mix` may vary per sample (`time` is constant)."""
     D = max(1, int(time * sr))
     wet = np.zeros_like(x)
     wet[D:] = x[:-D] if D < len(x) else 0
     for ch in range(x.shape[1]):
-        wet[:, ch] = feedback_comb(wet[:, ch], D, feedback)
+        wet[:, ch] = feedback_comb(wet[:, ch], D, feedback, deadline)
     return x * (1 - _col(mix)) + wet * _col(mix)
 
 

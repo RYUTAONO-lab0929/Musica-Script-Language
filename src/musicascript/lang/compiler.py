@@ -23,6 +23,8 @@ MAX_EVENTS = 50_000
 MAX_DURATION_S = 1200.0
 MAX_REPEAT = 2_000
 MAX_LET_DEPTH = 32
+MAX_FX_PER_BUS = 16  # same caps as the standalone runtime (each curved effect is a full pass)
+MAX_CONTROLS_PER_BUS = 64
 DEFAULT_TAIL_S = 2.0
 
 
@@ -138,6 +140,13 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
             d for i, c in enumerate(bus.chain) if (d := _device(f"{bus.name}.{i}", c, ctx, False))
         ]
         controls = _bus_controls(bus, fx, ctx)
+        if len(bus.chain) > MAX_FX_PER_BUS or len(bus.controls) > MAX_CONTROLS_PER_BUS:
+            ctx.err(
+                "MS905",
+                f"bus '{bus.name}': at most {MAX_FX_PER_BUS} effects and "
+                f"{MAX_CONTROLS_PER_BUS} controls",
+                bus.span,
+            )
         buses.append(IR.Bus(id=bus.name, effects=fx, controls=controls))
     bus_ids = {b.id for b in buses}
 
@@ -769,7 +778,7 @@ def _bus_controls(bus: A.BusDecl, effects: list[IR.DeviceDef], ctx: _Ctx) -> lis
     return out
 
 
-def _scalar(v: A.Value, spec: Param) -> float | None:
+def _scalar(v: A.Value, spec: Param, ctx: _Ctx) -> float | None:
     """Convert a curve/control value to the parameter's unit, or None if the unit is wrong."""
     if isinstance(v, A.Number):
         return v.value
@@ -777,8 +786,9 @@ def _scalar(v: A.Value, spec: Param) -> float | None:
         return None
     if spec.type == "db" and v.unit == "db" or spec.type == "hz" and v.unit == "hz":
         return v.value
-    if spec.type == "time" and v.unit in ("s", "ms"):
-        return v.value / (1000.0 if v.unit == "ms" else 1.0)
+    if spec.type == "time" and v.unit in ("s", "ms", "b"):
+        # like device arguments: a beat duration is measured from the start of the piece
+        return _dur_seconds_at(v, 0.0, ctx)
     if spec.type == "num" and v.unit == "%":
         return v.value / 100.0
     return None
@@ -799,9 +809,9 @@ def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.Control
         ctx.err("MS282", "control value must be a number or curve(...)", stmt.span)
         return None
     for tq, vq, span in raw:
-        v = _scalar(vq, spec)
+        v = _scalar(vq, spec, ctx)
         if v is None:
-            unit = {"db": "dB", "hz": "hz", "time": "s or ms", "num": "a number or %"}[spec.type]
+            unit = {"db": "dB", "hz": "hz", "time": "s, ms or b", "num": "a number or %"}[spec.type]
             ctx.err("MS282", f"{stmt.target} expects {unit}", span)
             return None
         pts.append((_to_seconds_abs(tq, ctx, span), v))

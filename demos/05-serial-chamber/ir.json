@@ -1,0 +1,2555 @@
+{
+  "schema_version": "0.5.0",
+  "title": "Row in four voices (demo 05)",
+  "seed": 5,
+  "duration": 58.0,
+  "channels": 2,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 72.0,
+      "bpm_end": 72.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "violin",
+      "kind": "synth.fm",
+      "params": {
+        "ratio": 1.0,
+        "index": 1.1,
+        "index_decay": 1.2,
+        "attack": 0.04,
+        "release": 0.2
+      }
+    },
+    {
+      "id": "clarinet",
+      "kind": "synth.additive",
+      "params": {
+        "partials": [
+          1.0,
+          0.02,
+          0.45,
+          0.02,
+          0.25,
+          0.02,
+          0.12
+        ],
+        "attack": 0.035,
+        "release": 0.15,
+        "inharmonicity": 0.0,
+        "decay": 0.0
+      }
+    },
+    {
+      "id": "cello",
+      "kind": "synth.subtractive",
+      "params": {
+        "wave": "saw",
+        "cutoff": 1400.0,
+        "resonance": 0.15,
+        "attack": 0.06,
+        "release": 0.3
+      }
+    },
+    {
+      "id": "piano",
+      "kind": "synth.pluck",
+      "params": {
+        "decay": 1.8,
+        "brightness": 0.55,
+        "release": 0.2,
+        "attack": 0.01
+      }
+    }
+  ],
+  "buses": [
+    {
+      "id": "room",
+      "effects": [
+        {
+          "id": "room.0",
+          "kind": "fx.reverb",
+          "params": {
+            "size": 0.5,
+            "damp": 0.4,
+            "mix": 0.2
+          }
+        },
+        {
+          "id": "room.1",
+          "kind": "fx.gain",
+          "params": {
+            "level": -3.0
+          }
+        }
+      ],
+      "gain_db": 0.0,
+      "controls": []
+    }
+  ],
+  "tracks": [
+    {
+      "id": "violin_part",
+      "instrument": "violin",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.8333333333333334,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.8333333333333334,
+          "dur": 0.41666666666666663,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.25,
+          "dur": 0.41666666666666674,
+          "freq": 554.3652619537442,
+          "label": "C#5",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 1.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.6666666666666667,
+          "dur": 1.2499999999999998,
+          "freq": 466.1637615180899,
+          "label": "A#4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 2.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.9166666666666665,
+          "dur": 0.41666666666666696,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 3.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.3333333333333335,
+          "dur": 0.8333333333333335,
+          "freq": 622.2539674441618,
+          "label": "D#5",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 4.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.583333333333333,
+          "dur": 0.41666666666666696,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 5.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.0,
+          "dur": 0.833333333333333,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.833333333333333,
+          "dur": 0.625,
+          "freq": 698.4564628660078,
+          "label": "F5",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.458333333333333,
+          "dur": 0.20833333333333393,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 7.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.666666666666667,
+          "dur": 0.833333333333333,
+          "freq": 415.3046975799451,
+          "label": "G#4",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 8.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.5,
+          "dur": 1.666666666666666,
+          "freq": 739.9888454232688,
+          "label": "F#5",
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 9.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.666666666666666,
+          "dur": 1.6666666666666679,
+          "freq": 987.7666025122483,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 14.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.333333333333334,
+          "dur": 0.8333333333333321,
+          "freq": 554.3652619537442,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 16.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 14.166666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 391.9954359817493,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 17.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 14.375,
+          "dur": 0.625,
+          "freq": 932.3275230361799,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 17.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 0.8333333333333339,
+          "freq": 659.2551138257398,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 18.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.833333333333334,
+          "dur": 0.4166666666666661,
+          "freq": 587.3295358348151,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 19.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.666666666666668,
+          "dur": 0.8333333333333321,
+          "freq": 830.6093951598903,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 20.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.5,
+          "dur": 0.41666666666666785,
+          "freq": 440.0,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 21.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.916666666666668,
+          "dur": 1.25,
+          "freq": 622.2539674441618,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 21.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.166666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 739.9888454232688,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 23.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.583333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 523.2511306011972,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 23.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.0,
+          "dur": 0.8333333333333321,
+          "freq": 698.4564628660078,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 24.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.0,
+          "dur": 0.8333333333333321,
+          "freq": 783.9908719634985,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.833333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 1046.5022612023945,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 26.25,
+          "dur": 0.41666666666666785,
+          "freq": 739.9888454232688,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 31.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 26.666666666666668,
+          "dur": 1.25,
+          "freq": 879.9999999999999,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 32.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.916666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 1244.5079348883235,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 33.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 28.333333333333332,
+          "dur": 0.8333333333333357,
+          "freq": 659.2551138257397,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 34.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 29.583333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 932.3275230361797,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 35.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.0,
+          "dur": 0.8333333333333321,
+          "freq": 830.60939515989,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 36.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.833333333333332,
+          "dur": 0.625,
+          "freq": 587.329535834815,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 37.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.458333333333332,
+          "dur": 0.2083333333333357,
+          "freq": 1396.9129257320153,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 37.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.666666666666668,
+          "dur": 0.8333333333333321,
+          "freq": 987.766602512248,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 38.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.5,
+          "dur": 1.6666666666666643,
+          "freq": 554.3652619537442,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 39.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.333333333333336,
+          "dur": 1.6666666666666643,
+          "freq": 184.99721135581717,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 46.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.0,
+          "dur": 0.8333333333333357,
+          "freq": 329.62755691286986,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 48.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.833333333333336,
+          "dur": 0.2083333333333286,
+          "freq": 466.1637615180898,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 49.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.041666666666664,
+          "dur": 0.625,
+          "freq": 195.9977179908746,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 49.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.666666666666664,
+          "dur": 0.8333333333333357,
+          "freq": 277.182630976872,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 50.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.5,
+          "dur": 0.4166666666666643,
+          "freq": 311.12698372208087,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 51.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.333333333333336,
+          "dur": 0.8333333333333286,
+          "freq": 219.99999999999994,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 52.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.166666666666664,
+          "dur": 0.4166666666666714,
+          "freq": 415.30469757994507,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 53.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.583333333333336,
+          "dur": 1.25,
+          "freq": 293.6647679174075,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 53.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.833333333333336,
+          "dur": 0.4166666666666643,
+          "freq": 246.94165062806204,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 55.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.25,
+          "dur": 0.4166666666666643,
+          "freq": 349.2282314330038,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 55.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.666666666666664,
+          "dur": 0.8333333333333357,
+          "freq": 261.6255653005986,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 56.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.35
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "clarinet_part",
+      "instrument": "clarinet",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 5.0,
+          "dur": 0.833333333333333,
+          "freq": 311.12698372208087,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.833333333333333,
+          "dur": 0.41666666666666696,
+          "freq": 415.30469757994507,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.25,
+          "dur": 0.41666666666666696,
+          "freq": 293.6647679174075,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 7.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.666666666666667,
+          "dur": 1.25,
+          "freq": 349.2282314330038,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 8.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.916666666666667,
+          "dur": 0.41666666666666696,
+          "freq": 493.883301256124,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 9.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.333333333333334,
+          "dur": 0.8333333333333321,
+          "freq": 261.62556530059857,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 10.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.583333333333334,
+          "dur": 0.4166666666666661,
+          "freq": 369.99442271163434,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 11.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.0,
+          "dur": 0.8333333333333339,
+          "freq": 329.6275569128698,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.833333333333334,
+          "dur": 0.625,
+          "freq": 233.0818807590449,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 13.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.458333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 554.365261953744,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 13.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.666666666666666,
+          "dur": 0.8333333333333339,
+          "freq": 391.9954359817492,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 14.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.5,
+          "dur": 1.666666666666666,
+          "freq": 219.99999999999997,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 15.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.333333333333332,
+          "dur": 0.8333333333333357,
+          "freq": 415.3046975799451,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 22.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.166666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 311.1269837220809,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 23.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.583333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 440.0,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 23.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.0,
+          "dur": 1.25,
+          "freq": 369.99442271163446,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 24.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.25,
+          "dur": 0.41666666666666785,
+          "freq": 261.6255653005986,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 25.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.666666666666668,
+          "dur": 0.8333333333333321,
+          "freq": 493.8833012561242,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 26.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.916666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 349.2282314330039,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 27.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.333333333333332,
+          "dur": 0.8333333333333357,
+          "freq": 391.9954359817493,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.166666666666668,
+          "dur": 0.625,
+          "freq": 554.3652619537443,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 29.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.791666666666668,
+          "dur": 0.20833333333333215,
+          "freq": 233.081880759045,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 29.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.0,
+          "dur": 0.8333333333333321,
+          "freq": 329.6275569128699,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.833333333333332,
+          "dur": 1.6666666666666679,
+          "freq": 587.3295358348151,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.333333333333336,
+          "dur": 1.6666666666666643,
+          "freq": 440.0,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.0,
+          "dur": 0.8333333333333357,
+          "freq": 246.94165062806204,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 42.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.833333333333336,
+          "dur": 0.2083333333333286,
+          "freq": 174.61411571650194,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.041666666666664,
+          "dur": 0.625,
+          "freq": 415.3046975799451,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 43.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.666666666666664,
+          "dur": 0.8333333333333357,
+          "freq": 293.6647679174076,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 44.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.5,
+          "dur": 0.4166666666666643,
+          "freq": 261.6255653005986,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 45.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.333333333333336,
+          "dur": 0.8333333333333286,
+          "freq": 369.9944227116344,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 46.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.166666666666664,
+          "dur": 0.4166666666666714,
+          "freq": 195.99771799087463,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 47.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.583333333333336,
+          "dur": 1.25,
+          "freq": 277.1826309768721,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 47.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.833333333333336,
+          "dur": 0.4166666666666643,
+          "freq": 329.6275569128699,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 49.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.25,
+          "dur": 0.4166666666666643,
+          "freq": 233.08188075904494,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 49.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.666666666666664,
+          "dur": 0.8333333333333357,
+          "freq": 311.12698372208087,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 50.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              -0.1
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "cello_part",
+      "instrument": "cello",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 2.5,
+          "dur": 0.8333333333333335,
+          "freq": 174.61411571650194,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 3.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.3333333333333335,
+          "dur": 0.4166666666666665,
+          "freq": 233.0818807590449,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 4.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.75,
+          "dur": 0.41666666666666696,
+          "freq": 164.81377845643496,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 4.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.166666666666667,
+          "dur": 1.25,
+          "freq": 195.9977179908746,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 5.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.416666666666667,
+          "dur": 0.4166666666666661,
+          "freq": 277.1826309768721,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 6.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.833333333333333,
+          "dur": 0.8333333333333339,
+          "freq": 146.83238395870373,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.083333333333333,
+          "dur": 0.41666666666666696,
+          "freq": 207.65234878997254,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 8.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.5,
+          "dur": 0.8333333333333339,
+          "freq": 184.99721135581714,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 9.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.333333333333334,
+          "dur": 0.625,
+          "freq": 130.81278265029928,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 10.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.958333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 311.12698372208087,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 10.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.166666666666666,
+          "dur": 0.8333333333333339,
+          "freq": 219.99999999999994,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 11.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.0,
+          "dur": 1.666666666666666,
+          "freq": 123.470825314031,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 1.6666666666666679,
+          "freq": 184.9972113558172,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 18.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.666666666666668,
+          "dur": 0.8333333333333321,
+          "freq": 103.82617439498628,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 20.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.5,
+          "dur": 0.20833333333333215,
+          "freq": 73.4161919793519,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 21.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.708333333333332,
+          "dur": 0.625,
+          "freq": 174.61411571650194,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 21.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.333333333333332,
+          "dur": 0.8333333333333357,
+          "freq": 123.47082531403103,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 22.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.166666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 110.0,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 23.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.0,
+          "dur": 0.8333333333333321,
+          "freq": 155.56349186104046,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 24.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.833333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 82.40688922821748,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 25.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.25,
+          "dur": 1.25,
+          "freq": 116.54094037952248,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 25.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.5,
+          "dur": 0.41666666666666785,
+          "freq": 138.59131548843604,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 27.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.916666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 97.99885899543732,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 27.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.333333333333332,
+          "dur": 0.8333333333333357,
+          "freq": 130.8127826502993,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 28.333333333333332,
+          "dur": 0.8333333333333357,
+          "freq": 174.61411571650194,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 34.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 29.166666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 130.8127826502993,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 35.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 29.583333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 184.9972113558172,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 35.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.0,
+          "dur": 1.25,
+          "freq": 155.56349186104046,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 36.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.25,
+          "dur": 0.41666666666666785,
+          "freq": 110.0,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 37.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.666666666666668,
+          "dur": 0.8333333333333321,
+          "freq": 207.65234878997256,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 38.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.916666666666664,
+          "dur": 0.4166666666666714,
+          "freq": 146.8323839587038,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 39.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.333333333333336,
+          "dur": 0.8333333333333286,
+          "freq": 164.81377845643496,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.166666666666664,
+          "dur": 0.625,
+          "freq": 233.08188075904496,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 41.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.791666666666664,
+          "dur": 0.2083333333333357,
+          "freq": 97.99885899543733,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 41.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.0,
+          "dur": 0.8333333333333357,
+          "freq": 138.59131548843604,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 42.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.833333333333336,
+          "dur": 1.6666666666666643,
+          "freq": 246.94165062806206,
+          "label": null,
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.666666666666664,
+          "dur": 2.5,
+          "freq": 82.40688922821748,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 50.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.166666666666664,
+          "dur": 1.25,
+          "freq": 146.83238395870376,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 53.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.416666666666664,
+          "dur": 0.3125,
+          "freq": 207.65234878997254,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 54.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.729166666666664,
+          "dur": 0.9375,
+          "freq": 87.30705785825096,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 54.875
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.666666666666664,
+          "dur": 1.25,
+          "freq": 123.470825314031,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 56.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.916666666666664,
+          "dur": 0.625,
+          "freq": 138.59131548843604,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 57.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.166666666666664,
+          "dur": 1.25,
+          "freq": 97.9988589954373,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 59.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 50.416666666666664,
+          "dur": 0.625,
+          "freq": 184.9972113558172,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 60.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.041666666666664,
+          "dur": 1.875,
+          "freq": 130.8127826502993,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 61.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.916666666666664,
+          "dur": 0.625,
+          "freq": 110.0,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 63.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 53.541666666666664,
+          "dur": 0.625,
+          "freq": 155.56349186104043,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 64.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 54.166666666666664,
+          "dur": 1.25,
+          "freq": 116.54094037952248,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 65.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              -0.4
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "piano_part",
+      "instrument": "piano",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 8.333333333333334,
+          "dur": 0.8333333333333321,
+          "freq": 246.941650628062,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 10.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.166666666666666,
+          "dur": 0.41666666666666785,
+          "freq": 439.9999999999999,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 11.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.583333333333334,
+          "dur": 0.10416666666666607,
+          "freq": 622.2539674441617,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 11.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.6875,
+          "dur": 0.3125,
+          "freq": 261.62556530059857,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 11.625
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.0,
+          "dur": 0.4166666666666661,
+          "freq": 369.9944227116343,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.416666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 415.30469757994507,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 12.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.833333333333334,
+          "dur": 0.4166666666666661,
+          "freq": 293.66476791740746,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 13.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.25,
+          "dur": 0.20833333333333393,
+          "freq": 554.3652619537442,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 13.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.458333333333334,
+          "dur": 0.625,
+          "freq": 391.9954359817492,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 13.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.083333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 329.6275569128699,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 14.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.291666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 466.1637615180898,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 14.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.5,
+          "dur": 0.4166666666666661,
+          "freq": 349.2282314330039,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 15.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.5,
+          "dur": 0.41666666666666785,
+          "freq": 587.3295358348151,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 27.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.916666666666668,
+          "dur": 0.20833333333333215,
+          "freq": 440.0,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 27.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.125,
+          "dur": 0.20833333333333215,
+          "freq": 622.2539674441618,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 27.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.333333333333332,
+          "dur": 0.625,
+          "freq": 523.2511306011972,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.958333333333332,
+          "dur": 0.2083333333333357,
+          "freq": 369.9944227116344,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 28.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.166666666666668,
+          "dur": 0.4166666666666643,
+          "freq": 698.4564628660078,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 29.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.791666666666668,
+          "dur": 0.20833333333333215,
+          "freq": 493.8833012561241,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 29.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.0,
+          "dur": 0.41666666666666785,
+          "freq": 554.3652619537443,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.416666666666668,
+          "dur": 0.3125,
+          "freq": 783.9908719634986,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 30.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.729166666666668,
+          "dur": 0.1041666666666643,
+          "freq": 329.62755691287,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 30.875
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.833333333333332,
+          "dur": 0.41666666666666785,
+          "freq": 466.1637615180899,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 26.25,
+          "dur": 0.8333333333333321,
+          "freq": 830.6093951598903,
+          "label": null,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 31.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.833333333333336,
+          "dur": 0.8333333333333286,
+          "freq": 698.4564628660078,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.666666666666664,
+          "dur": 0.4166666666666714,
+          "freq": 391.9954359817493,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 44.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.083333333333336,
+          "dur": 0.1041666666666643,
+          "freq": 277.18263097687213,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 44.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.1875,
+          "dur": 0.3125,
+          "freq": 659.2551138257398,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 44.625
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.5,
+          "dur": 0.4166666666666643,
+          "freq": 466.1637615180899,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 45.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.916666666666664,
+          "dur": 0.2083333333333357,
+          "freq": 415.3046975799451,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 45.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.333333333333336,
+          "dur": 0.4166666666666643,
+          "freq": 587.3295358348151,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 46.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.75,
+          "dur": 0.2083333333333357,
+          "freq": 311.1269837220809,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 46.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.958333333333336,
+          "dur": 0.625,
+          "freq": 440.0,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 46.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.583333333333336,
+          "dur": 0.2083333333333286,
+          "freq": 523.2511306011972,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 47.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.791666666666664,
+          "dur": 0.2083333333333357,
+          "freq": 369.9944227116344,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 47.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.0,
+          "dur": 0.4166666666666643,
+          "freq": 493.8833012561241,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 48.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.833333333333336,
+          "dur": 0.4166666666666643,
+          "freq": 261.6255653005986,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 55.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.25,
+          "dur": 0.2083333333333357,
+          "freq": 349.2282314330038,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 55.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.458333333333336,
+          "dur": 0.2083333333333286,
+          "freq": 246.94165062806204,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 55.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.666666666666664,
+          "dur": 0.625,
+          "freq": 293.6647679174075,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 56.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.291666666666664,
+          "dur": 0.2083333333333357,
+          "freq": 415.30469757994507,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 56.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.5,
+          "dur": 0.4166666666666643,
+          "freq": 219.99999999999994,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 57.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.125,
+          "dur": 0.2083333333333357,
+          "freq": 311.12698372208087,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": 57.75
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.333333333333336,
+          "dur": 0.4166666666666643,
+          "freq": 277.182630976872,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 58.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.75,
+          "dur": 0.3125,
+          "freq": 195.9977179908746,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 58.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.0625,
+          "dur": 0.1041666666666643,
+          "freq": 466.1637615180898,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 58.875
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.166666666666664,
+          "dur": 0.4166666666666714,
+          "freq": 329.62755691286986,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 59.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.583333333333336,
+          "dur": 0.8333333333333286,
+          "freq": 184.99721135581717,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 16,
+            "beat": 59.5
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.15
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    }
+  ],
+  "speakers": null,
+  "form": [],
+  "meta": {
+    "style": "serial",
+    "row": [
+      0.0,
+      7.0,
+      1.0,
+      10.0,
+      4.0,
+      3.0,
+      9.0,
+      11.0,
+      5.0,
+      2.0,
+      8.0,
+      6.0
+    ],
+    "profile": "composer.stockhausen.serial"
+  },
+  "provenance": {
+    "compiler": "musicascript-compiler/0.2.0",
+    "source_sha256": "6bd0d2ac2aa78e6c3accf075432642a238942f1b9caf46b859dde87227e05935",
+    "profile": "composer.stockhausen.serial",
+    "notes": []
+  }
+}

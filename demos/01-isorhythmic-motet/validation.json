@@ -1,0 +1,46 @@
+{
+ "demo": "01-isorhythmic-motet",
+ "isorhythm": {
+  "tenor": {
+   "color": [
+    "-1607.82",
+    "-1698.04",
+    "-1901.96",
+    "-1403.91",
+    "-1200.0",
+    "-1607.82",
+    "-1403.91",
+    "-2105.87",
+    "-1698.04",
+    "-1901.96"
+   ],
+   "color_period": 10,
+   "duration_unit": "seconds",
+   "isorhythmic": true,
+   "pitch_unit": "cents above tuning reference",
+   "talea": [
+    "2",
+    "4/3",
+    "2/3",
+    "2",
+    "2/3"
+   ],
+   "talea_factors": [
+    "1",
+    "1",
+    "1",
+    "1",
+    "1",
+    "1/2",
+    "1/2",
+    "1/2",
+    "1/2",
+    "1/2"
+   ],
+   "talea_period": 5,
+   "track": "tenor"
+  }
+ },
+ "passed": true,
+ "rulesets": {}
+}

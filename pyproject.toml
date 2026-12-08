@@ -71,4 +71,6 @@ disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["local_only: needs local commercial plugins or Ableton (skipped in CI)"]
+markers = [
+  "local_only: needs local commercial plugins or Ableton, or does heavy local work such as full-rate demo renders (skipped in CI)",
+]

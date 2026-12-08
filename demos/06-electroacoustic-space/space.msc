@@ -1,0 +1,98 @@
+// Demo 06 - electroacoustic piece for an 8-loudspeaker ring (original; standalone DSP only).
+// Four self-contained moments, each built on one principle documented in the Stockhausen
+// profiles (claims cited in README.md); the sounds, numbers and order are our own:
+//   continuum - one click train whose rate falls from ~133 Hz (heard as a pitch) to ~3 Hz
+//               (heard as rhythm) while it turns once around the listener;
+//   spectra   - composed sine-tone spectra (inharmonic partial frequencies in Hz) that answer
+//               each other from opposite points of the ring;
+//   rotation  - a filtered noise band in continuous, accelerating rotation, and an FM tone
+//               that jumps between the loudspeakers in a fixed order;
+//   contact   - plucked, instrument-like tones and electronic tones on the same pitches,
+//               the electronic ones approaching from 6 m to 1 m.
+// Azimuth: degrees, 0 = front, counter-clockwise; ring8 speaker k sits at k * 45 degrees.
+piece "Moments in a ring (demo 06)" {
+  meta { seed: 6, style: "electronic", profile: "composer.stockhausen.space-and-moment" }
+  // only the click train counts in beats: one click every 0.125b while the tempo falls
+  // linearly from 1000 to 22 bpm (133 -> 2.9 clicks per second); all other times are seconds
+  tempo 1000 -> 22 over 60b
+  tuning edo(12, a4: 440hz)
+  length 63s
+  channels 8
+  speakers ring8
+
+  instrument click = synth.noise(color: "white", cutoff: 7kHz, attack: 0s, release: 3ms)
+  instrument sine = synth.sine(attack: 1.2s, release: 2.5s)
+  instrument band = synth.noise(color: "pink", cutoff: 900hz, attack: 1.5s, release: 2s)
+  instrument chime = synth.fm(ratio: 3.53, index: 2.2, index_decay: 900ms, attack: 5ms, release: 600ms)
+  instrument string = synth.pluck(decay: 2.2s, brightness: 0.5, release: 300ms)
+  instrument glass = synth.fm(ratio: 1.41, index: 0.8, attack: 400ms, release: 1.2s)
+  bus space = fx.reverb(size: 0.7, damp: 0.35, mix: 0.22) | fx.gain(level: 2dB)
+
+  // --- continuum (0-15 s): one turn, clockwise
+  part train on click -> space {
+    azimuth: curve(0s: 0, 15s: -360)
+    distance: 1.5
+  }
+  // --- spectra (15-30 s): two sources that trade places across the ring
+  part spec_a on sine -> space {
+    azimuth: curve(15s: 0, 22s: 180, 27s: 90) interp step
+    distance: 2
+    gain: -4dB
+  }
+  part spec_b on sine -> space {
+    azimuth: curve(15s: 180, 22s: 0, 27s: 270) interp step
+    distance: 2
+    gain: -4dB
+  }
+  // --- rotation (30-45 s): two turns, slow then fast; fixed-order loudspeaker loop
+  part orbit on band -> space {
+    azimuth: curve(30s: -360, 38s: -90, 44s: 360) interp smooth
+    cutoff: curve(30s: 400hz, 38s: 2500hz, 44s: 700hz) interp exp
+    gain: -3dB
+  }
+  part loop on chime -> space {
+    azimuth: curve(30s: 0, 31.5s: 135, 33s: 270, 34.5s: 45, 36s: 180, 37.5s: 315, 39s: 90, 40.5s: 225, 42s: 0) interp step
+    distance: 2.5
+  }
+  // --- contact (45-60 s): plucks in front, electronic tones approach from behind
+  part plucked on string -> space {
+    azimuth: 0
+    distance: 1.5
+  }
+  part approach on glass -> space {
+    azimuth: curve(45s: 180, 58s: 20) interp smooth
+    distance: curve(45s: 6, 58s: 1) interp smooth
+  }
+
+  section continuum length 15s {
+    train { repeat 480 every 0.125b from 0b: tone 4ms vel 0.9 }
+  }
+  section spectra length 15s {
+    spec_a {
+      at 0s: chord [110hz, 264hz, 429hz, 616hz, 781hz]:5s vel 0.4
+      at 7s: chord [146hz, 311hz, 503hz, 688hz]:4.5s vel 0.4
+      at 12s: chord [97hz, 233hz, 380hz, 520hz, 666hz, 845hz]:3s vel 0.35
+    }
+    spec_b {
+      at 2.5s: chord [130hz, 297hz, 455hz, 748hz]:4.5s vel 0.38
+      at 9s: chord [87hz, 209hz, 341hz, 470hz, 612hz]:4s vel 0.4
+      at 12.5s: chord [164hz, 352hz, 571hz]:2.5s vel 0.35
+    }
+  }
+  section rotation length 15s {
+    orbit { at 0s: tone 14s vel 0.6 }
+    loop {
+      repeat 8 every 1.5s from 0s: seq [E6:0.3s, rest:0.4s, B5:0.25s, rest:0.55s] vel 0.35
+    }
+  }
+  section contact length 15s {
+    plucked {
+      at 0s: seq [A3:1.5s, E4:1s, rest:0.5s, Bb4:1.5s, D#4:1s, rest:1s, A3:1.5s, F#4:1s,
+                  rest:0.5s, C5:2s, B3:3s] vel 0.55
+    }
+    approach {
+      at 1s: seq [E4:3s, D#4:3s, F#4:3s, B3:4.5s] vel 0.4
+    }
+  }
+  form [continuum, spectra, rotation, contact]
+}

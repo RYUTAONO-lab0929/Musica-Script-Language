@@ -1,0 +1,82 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -15.288378814476893,
+   -16.063709925485746
+  ],
+  "channels": 2,
+  "crest_factor_db": 13.51395327550182,
+  "dominant_frequencies_hz": [
+   109.86,
+   146.85,
+   164.7,
+   185.03,
+   196.01,
+   261.75,
+   293.52,
+   439.82
+  ],
+  "duration_s": 37.0,
+  "dynamic_range_db": 4.02227870995305,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -13.17,
+  "loudness": {
+   "channel_layout": "L/R/C (1.0 each)",
+   "channel_weights": [
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 344,
+   "integrated_lufs": -13.17,
+   "loudness_range_lu": 1.59,
+   "momentary_max_lufs": -11.27,
+   "note": "",
+   "short_term_max_lufs": -12.17,
+   "total_blocks": 367
+  },
+  "loudness_range_lu": 1.59,
+  "momentary_max_lufs": -11.27,
+  "onset_count": 243,
+  "peak_dbfs": -2.674275589456582,
+  "rms_dbfs": -16.1882288649584,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -12.17,
+  "silence_ratio": 0.03513513513513514,
+  "spectral_centroid_hz": 539.9999648417839,
+  "spectral_flux": 0.02068552855025715,
+  "stereo_correlation": 0.7735213051763545,
+  "structure": {
+   "boundaries_s": [],
+   "frame_hop_s": 0.1,
+   "frames": 370,
+   "kernel_half_width_frames": 20,
+   "mean_self_similarity": 0.9671,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": []
+  },
+  "structure_boundaries_s": [],
+  "true_peak_dbfs": -2.668748214425512
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 2,
+  "duration_s": 37.0,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -2.6742751451186124,
+  "render_seconds": 0.387,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": null,
+  "tracks": [
+   "soprano",
+   "alto",
+   "tenor",
+   "bass"
+  ]
+ },
+ "render_wall_s": 0.4,
+ "sample_rate": 48000,
+ "wav_bytes": 10656044
+}

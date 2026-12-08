@@ -1,0 +1,5 @@
+number = 4
+slug = "waltz"
+title = "Waltz in F (waltz in 3/4)"
+source = "waltz.msc"
+rulesets = ["common_practice.basic"]

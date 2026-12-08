@@ -1,0 +1,5 @@
+number = 3
+slug = "four-voice-fugue"
+title = "Fugue in D minor with inversion (four-voice fugue)"
+source = "generate.py"
+rulesets = ["common_practice.chorale"]

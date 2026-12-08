@@ -181,7 +181,7 @@ def _validate(file: str, ruleset: str, as_json: bool) -> int:
         print(
             f"{report['ruleset']}: {verdict} (hard {c['hard']}, soft {c['soft']}, "
             f"statistical {c['statistical']}, aesthetic {c['aesthetic']}, "
-            f"excepted {c['excepted']})"
+            f"excepted {c['excepted']}, not analysed {c['not_analysed']})"
         )
     return 0 if report["passed"] else 1
 

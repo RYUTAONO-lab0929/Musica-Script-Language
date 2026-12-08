@@ -36,18 +36,33 @@ silently misleading report. If `meta.style` is absent, only the tuning gate appl
 ## ScoreView
 
 Built from Music IR: per track, note events sorted by onset; pitch as frequency (Hz) plus a
-*derived* nearest 12-EDO MIDI number and its cents deviation. The 12-EDO derivations may only
-be used by rulesets with `uses_12edo=True`, which must declare `tunings={"edo12"}` (checked at
-construction), so a non-12 pitch system is never rounded into 12-EDO by accident.
+*derived* nearest 12-EDO step (MIDI numbering, computed relative to the piece's own
+`tuning.reference_hz`, so `edo(12, a4: 415hz)` still names its A4 as 69) and its cents
+deviation. The 12-EDO derivations may only be used by rulesets with `uses_12edo=True`, which
+must declare `tunings={"edo12"}` (checked at construction).
+
+Inside a 12-EDO piece, notes more than **10 cents** off the grid (`C5+49c`, `530hz`, ...) are
+never rounded into 12-EDO: `ScoreView.grid_slices` excludes them, and the report lists them
+under `not_analysed` (severity `info`, with location and cents deviation).
+
 Vertical slices are the onset-synchronous sonorities across tracks; each track contributes its
-highest sounding note (a track = one voice). `SynthEvent`/`AudioEvent` are not part of the view.
+highest sounding note (a track = one voice). They are built in one sweep over sorted onsets
+with a per-track pointer and a max-heap of active notes (O(N log N)); measured: 50,000 notes
+in 4 tracks validate in ~0.29 s (`common_practice.basic`) and ~0.08 s (`generic.ranges`).
+`SynthEvent`/`AudioEvent` are not part of the view.
 
 ## Built-in rulesets
 
 | Ruleset | Scope | Rules |
 |---|---|---|
 | `generic.ranges` | any tuning, any style | hard `out_of_range`: note Hz within `meta.range_<track>: [lo, hi]`, else `meta.range`, else 20 Hz–20 kHz. soft `extreme_leap`: > 2 octaves between consecutive notes of a track's melodic line (frequency ratio, tuning-neutral) |
-| `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison) between any two voices in consecutive slices, both voices moving in the same direction. soft `voice_crossing` between adjacent voices ordered by mean pitch |
+| `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison): two voices move in the same direction from one perfect interval to the same one at their next common sonority. soft `voice_crossing` between voices adjacent among those currently sounding |
+
+In `common_practice.basic`, which of two voices is "upper" is decided from the slices where
+both sound (higher on average there; ties → declared track order), so a voice that only runs
+high while the other rests does not create false crossings. Parallels compare each pair of
+voices with the *last slice where both sounded*, so **parallels across a rest (in one or both
+voices) are flagged**; use `meta { allow: ... }` if that is intended.
 
 Full counterpoint (species rules, hidden parallels, dissonance treatment) is issue #13.
 
@@ -64,12 +79,15 @@ Exit codes: `0` passed, `1` unexcepted hard violations, `2` unknown ruleset / ou
 
 `report_version`, `piece`, `ruleset`, `scope`, `tuning`, `passed`, `counts`
 (`hard`/`soft`/`statistical`/`aesthetic` = unexcepted, plus `excepted`), `rules`, `allow`,
-`violations[]` (sorted by time, then track, then rule).
+`violations[]` (sorted by time, then track, then rule), `not_analysed[]` (12-EDO rulesets
+only: off-grid notes that were skipped; also counted in `counts.not_analysed`).
 
 ## Limitations
 
 - Polyphonic tracks are reduced to the highest note per slice; inner notes of a chord track
   are not checked for parallels.
+- Off-grid notes are skipped, not analysed microtonally; a voice whose note is off-grid is
+  absent from that slice for 12-EDO rules.
 - Range meta values must be in Hz (note names inside meta lists are not compiled to Hz).
 - Validation reports rule conformance only; it does not and cannot certify artistic value or
   what a historical composer "would" have accepted.

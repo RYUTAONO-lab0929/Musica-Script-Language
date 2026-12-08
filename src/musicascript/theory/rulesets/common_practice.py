@@ -1,43 +1,83 @@
 """`common_practice.basic`: a minimal common-practice (tonal, 12-EDO) voice-leading check.
 
 Scope: 12-EDO only; styles tagged common-practice/tonal. Each track is one voice; a track
-with simultaneous notes is reduced to its highest sounding note in each vertical slice.
+with simultaneous notes is reduced to its highest sounding note in each vertical slice. Only
+notes within 10 cents of the 12-EDO grid are analysed (`ScoreView.grid_slices`); others are
+listed by the engine as "not analysed".
 
-- hard `common_practice.basic.parallel_fifths` / `.parallel_octaves`: two voices that are a
-  perfect fifth (or octave/unison, compound intervals included) apart in one slice move in the
-  same direction to the same perfect interval in the next slice.
-- soft `common_practice.basic.voice_crossing`: tracks are ordered by mean pitch; in a slice,
-  the nominally lower of two adjacent voices sounds above the higher one.
+Voice order is decided per pair of voices from the slices where *both* sound: the voice that
+is higher on average there is the upper one (ties: declared track order). This avoids
+false crossings from passages where one voice rests.
+
+- hard `common_practice.basic.parallel_fifths` / `.parallel_octaves`: two voices a perfect
+  fifth (or octave/unison, compound intervals included) apart move in the same direction to
+  the same perfect interval at their next common sonority. The comparison is with the last
+  slice where both voices sounded, so parallels *across a rest* in one or both voices are
+  flagged too.
+- soft `common_practice.basic.voice_crossing`: in a slice, a voice sounds below a voice it is
+  normally above. Checked between voices adjacent among those *currently sounding*, so a
+  resting middle voice does not hide a crossing of the outer voices.
 
 Full species counterpoint is out of scope here (issue #13).
 """
 
 from __future__ import annotations
 
+from functools import cmp_to_key
 from itertools import combinations
 
 from musicascript.theory.core import Rule, Ruleset, Violation
-from musicascript.theory.view import NoteView, ScoreView, midi_name
+from musicascript.theory.view import NoteView, ScoreView, Slice, midi_name
 
 NAME = "common_practice.basic"
 STYLES = frozenset({"common_practice", "tonal", "baroque", "classical", "romantic"})
 
 
-def _voice_order(view: ScoreView) -> list[str]:
-    """Track ids ordered from highest to lowest mean pitch (tracks without notes dropped)."""
-    means = [(t.mean_freq_log2(), t.id) for t in view.tracks]
-    return [tid for m, tid in sorted((m, tid) for m, tid in means if m is not None)][::-1]
+class _VoiceOrder:
+    """Pairwise upper/lower relation from co-sounding slices."""
+
+    def __init__(self, view: ScoreView, slices: list[Slice]) -> None:
+        self._rank = {t.id: i for i, t in enumerate(view.tracks)}  # declared order
+        self._diff: dict[tuple[str, str], int] = {}
+        for s in slices:
+            for a, b in combinations(sorted(s.notes, key=self._rank.__getitem__), 2):
+                key = (a, b)
+                self._diff[key] = self._diff.get(key, 0) + s.notes[a].midi - s.notes[b].midi
+
+    def above(self, a: str, b: str) -> bool:
+        """True if voice `a` is normally above voice `b`."""
+        if a == b:
+            return False
+        if self._rank[a] < self._rank[b]:
+            d = self._diff.get((a, b), 0)
+            return d >= 0
+        return not self.above(b, a)
+
+    def sort(self, voices: list[str]) -> list[str]:
+        """Highest first (pairwise relation; declared order resolves inconsistencies)."""
+        ordered = sorted(voices, key=self._rank.__getitem__)
+        return sorted(ordered, key=cmp_to_key(self._cmp))
+
+    def _cmp(self, a: str, b: str) -> int:
+        if a == b:
+            return 0
+        return -1 if self.above(a, b) else 1
 
 
 def _parallels(view: ScoreView, pc_interval: int, label: str, rule_id: str) -> list[Violation]:
-    order = _voice_order(view)
+    slices = view.grid_slices
+    order = _VoiceOrder(view, slices)
     out: list[Violation] = []
-    slices = view.slices
-    for s1, s2 in zip(slices, slices[1:], strict=False):
-        for upper, lower in combinations(order, 2):
-            if not all(v in s.notes for v in (upper, lower) for s in (s1, s2)):
+    last: dict[tuple[str, str], tuple[NoteView, NoteView]] = {}
+    for s in slices:
+        for a, b in combinations(sorted(s.notes), 2):
+            upper, lower = (a, b) if order.above(a, b) else (b, a)
+            u2, l2 = s.notes[upper], s.notes[lower]
+            prev = last.get((upper, lower))
+            last[(upper, lower)] = (u2, l2)
+            if prev is None:
                 continue
-            u1, l1, u2, l2 = s1.notes[upper], s1.notes[lower], s2.notes[upper], s2.notes[lower]
+            u1, l1 = prev
             du, dl = u2.midi - u1.midi, l2.midi - l1.midi
             if du == 0 or dl == 0 or (du > 0) != (dl > 0):
                 continue  # oblique, static or contrary motion
@@ -81,15 +121,20 @@ def _check_octaves(view: ScoreView) -> list[Violation]:
 
 
 def _check_crossing(view: ScoreView) -> list[Violation]:
-    order = _voice_order(view)
+    slices = view.grid_slices
+    order = _VoiceOrder(view, slices)
     out: list[Violation] = []
-    for s in view.slices:
-        for upper, lower in zip(order, order[1:], strict=False):
-            u, lo = s.notes.get(upper), s.notes.get(lower)
-            if u is None or lo is None or u.midi >= lo.midi:
+    seen: set[tuple[str, int, str, int]] = set()
+    for s in slices:
+        sounding = order.sort(list(s.notes))
+        for upper, lower in zip(sounding, sounding[1:], strict=False):
+            u, lo = s.notes[upper], s.notes[lower]
+            if u.midi >= lo.midi:
                 continue
-            if max(u.start, lo.start) < s.time - 1e-9:
-                continue  # crossing already reported at the slice where it began
+            key = (upper, u.index, lower, lo.index)
+            if key in seen:
+                continue  # this pair of notes is already reported
+            seen.add(key)
             out.append(
                 Violation(
                     rule=f"{NAME}.voice_crossing",

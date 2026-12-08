@@ -14,7 +14,7 @@ from musicascript.theory.core import (
     is_allowed,
     parse_allow,
 )
-from musicascript.theory.view import ScoreView, tuning_key
+from musicascript.theory.view import GRID_TOLERANCE_CENTS, ScoreView, tuning_key
 
 REPORT_VERSION = "0.1.0"
 
@@ -60,6 +60,8 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
     counts["excepted"] = 0
     for v in found:
         counts["excepted" if v.excepted else v.kind] += 1
+    not_analysed = _not_analysed(view) if rs.uses_12edo else []
+    counts["not_analysed"] = len(not_analysed)
     return {
         "report_version": REPORT_VERSION,
         "piece": ir.title,
@@ -71,4 +73,22 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
         "rules": [{"id": r.id, "kind": r.kind, "description": r.description} for r in rs.rules],
         "allow": sorted(allow),
         "violations": [v.to_dict() for v in found],
+        "not_analysed": not_analysed,
     }
+
+
+def _not_analysed(view: ScoreView) -> list[dict[str, Any]]:
+    """Info entries for notes a 12-EDO ruleset skipped because they are off the grid."""
+    return [
+        {
+            "severity": "info",
+            "location": n.location().to_dict(),
+            "freq": round(n.freq, 4),
+            "cents_from_12edo": round(n.cents, 2),
+            "reason": (
+                f"{n.freq:.2f} Hz is {n.cents:+.1f} cents from the nearest 12-EDO step "
+                f"(tolerance {GRID_TOLERANCE_CENTS:g}); not analysed by this 12-EDO ruleset"
+            ),
+        }
+        for n in view.off_grid_notes()
+    ]

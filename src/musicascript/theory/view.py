@@ -4,22 +4,29 @@
 slices* (onset-synchronous sonorities) across tracks.
 
 Pitch is kept as frequency (Hz), which is tuning-neutral. Each note also carries a *derived*
-nearest 12-EDO MIDI number and its deviation in cents. These derivations exist only for
-rulesets whose scope declares 12-EDO (`Ruleset.uses_12edo`); the engine refuses such rulesets
-on any other tuning, so the rounding never silently reinterprets a non-12 pitch system.
+nearest 12-EDO step number (MIDI numbering, computed relative to the piece's own reference
+pitch, so `edo(12, a4: 415hz)` still names A4 as 69) and its deviation in cents. These
+derivations are only meaningful for rulesets whose scope declares 12-EDO
+(`Ruleset.uses_12edo`); the engine refuses such rulesets on any other tuning. Even inside a
+12-EDO piece, notes more than `GRID_TOLERANCE_CENTS` away from the grid (e.g. `C5+49c`,
+`530hz`) are *not* rounded into 12-EDO: they are excluded from `grid_slices` and reported as
+"not analysed" by the engine.
 """
 
 from __future__ import annotations
 
+import heapq
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from musicascript.ir.models import MusicIR, NoteEvent, Tuning
 from musicascript.theory.core import Location
-from musicascript.tuning import hz_to_midi
 
 _NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 _TIME_DECIMALS = 9  # onsets closer than 1 ns are treated as simultaneous
+_EPS = 10.0**-_TIME_DECIMALS
+GRID_TOLERANCE_CENTS = 10.0
 
 
 def tuning_key(t: Tuning) -> str:
@@ -30,7 +37,7 @@ def tuning_key(t: Tuning) -> str:
 
 
 def midi_name(midi: int) -> str:
-    """Spelling-neutral name of a 12-EDO MIDI number (sharps/flats chosen arbitrarily)."""
+    """Spelling-neutral name of a 12-EDO step number (sharps/flats chosen arbitrarily)."""
     return f"{_NAMES[midi % 12]}{midi // 12 - 1}"
 
 
@@ -41,7 +48,7 @@ class NoteView:
     start: float
     dur: float
     freq: float
-    midi: int  # nearest 12-EDO MIDI number (derived; 12-EDO rulesets only)
+    midi: int  # nearest 12-EDO step, MIDI numbering, A4 = tuning reference (derived)
     cents: float  # deviation of freq from `midi` in cents (derived)
     beat: float | None
     line: int | None
@@ -49,6 +56,10 @@ class NoteView:
     @property
     def end(self) -> float:
         return self.start + self.dur
+
+    @property
+    def on_12edo_grid(self) -> bool:
+        return abs(self.cents) <= GRID_TOLERANCE_CENTS
 
     def location(self) -> Location:
         return Location(self.track, self.index, self.start, self.beat, self.line)
@@ -79,26 +90,25 @@ class TrackView:
                 by_onset[k] = n
         return [by_onset[k] for k in sorted(by_onset)]
 
-    def mean_freq_log2(self) -> float | None:
-        if not self.notes:
-            return None
-        return sum(math.log2(n.freq) for n in self.notes) / len(self.notes)
-
 
 class ScoreView:
     def __init__(self, ir: MusicIR) -> None:
         self.ir = ir
         self.tuning_key = tuning_key(ir.tuning)
         self.meta = ir.meta
+        ref = ir.tuning.reference_hz
         tracks: list[TrackView] = []
         for t in ir.tracks:
             notes = [
-                _note_view(t.id, i, e) for i, e in enumerate(t.events) if isinstance(e, NoteEvent)
+                _note_view(t.id, i, e, ref)
+                for i, e in enumerate(t.events)
+                if isinstance(e, NoteEvent)
             ]
             notes.sort(key=lambda n: (n.start, n.freq, n.index))
             tracks.append(TrackView(t.id, tuple(notes)))
         self.tracks: tuple[TrackView, ...] = tuple(tracks)
         self._slices: list[Slice] | None = None
+        self._grid_slices: list[Slice] | None = None
 
     def track(self, track_id: str) -> TrackView:
         for t in self.tracks:
@@ -108,30 +118,50 @@ class ScoreView:
 
     @property
     def slices(self) -> list[Slice]:
+        """Vertical slices over all notes."""
         if self._slices is None:
-            self._slices = self._build_slices()
+            self._slices = self._build_slices(lambda n: True)
         return self._slices
 
-    def _build_slices(self) -> list[Slice]:
-        onsets = sorted({round(n.start, _TIME_DECIMALS) for t in self.tracks for n in t.notes})
+    @property
+    def grid_slices(self) -> list[Slice]:
+        """Vertical slices over notes within `GRID_TOLERANCE_CENTS` of 12-EDO only."""
+        if self._grid_slices is None:
+            self._grid_slices = self._build_slices(lambda n: n.on_12edo_grid)
+        return self._grid_slices
+
+    def off_grid_notes(self) -> list[NoteView]:
+        return [n for t in self.tracks for n in t.notes if not n.on_12edo_grid]
+
+    def _build_slices(self, keep: Callable[[NoteView], bool]) -> list[Slice]:
+        """Single sweep over sorted onsets: per-track pointer + max-heap of active notes.
+
+        O(N log N). Expired notes are dropped lazily from the heap top; since time only
+        increases, an expired note never becomes active again.
+        """
+        tracks = [(t.id, [n for n in t.notes if keep(n)]) for t in self.tracks]
+        onsets = sorted({round(n.start, _TIME_DECIMALS) for _, ns in tracks for n in ns})
+        ptr = [0] * len(tracks)
+        heaps: list[list[tuple[float, int, NoteView]]] = [[] for _ in tracks]
         out: list[Slice] = []
         for time in onsets:
             sounding: dict[str, NoteView] = {}
-            for t in self.tracks:
-                best: NoteView | None = None
-                for n in t.notes:
-                    if n.start > time + 10**-_TIME_DECIMALS:
-                        break
-                    if n.end > time + 10**-_TIME_DECIMALS and (best is None or n.freq > best.freq):
-                        best = n
-                if best is not None:
-                    sounding[t.id] = best
+            for k, (tid, ns) in enumerate(tracks):
+                heap = heaps[k]
+                while ptr[k] < len(ns) and ns[ptr[k]].start <= time + _EPS:
+                    n = ns[ptr[k]]
+                    heapq.heappush(heap, (-n.freq, ptr[k], n))
+                    ptr[k] += 1
+                while heap and heap[0][2].end <= time + _EPS:
+                    heapq.heappop(heap)
+                if heap:
+                    sounding[tid] = heap[0][2]
             out.append(Slice(time, sounding))
         return out
 
 
-def _note_view(track: str, index: int, e: NoteEvent) -> NoteView:
-    m = hz_to_midi(e.freq)
+def _note_view(track: str, index: int, e: NoteEvent, reference_hz: float) -> NoteView:
+    m = 69 + 12 * math.log2(e.freq / reference_hz)
     midi = round(m)
     return NoteView(
         track=track,

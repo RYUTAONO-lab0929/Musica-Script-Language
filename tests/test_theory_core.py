@@ -1,11 +1,12 @@
 import ast
 import json
+import time
 from pathlib import Path
 
 import pytest
 
 from musicascript.cli import main
-from musicascript.ir.models import MusicIR
+from musicascript.ir.models import MusicIR, NoteEvent, Track
 from musicascript.lang.compiler import compile_source
 from musicascript.theory import (
     Rule,
@@ -66,7 +67,14 @@ def test_contrary_motion_passes_even_into_fifths() -> None:
     )
     rep = validate(ir, CP)
     assert rep["passed"] is True
-    assert rep["counts"] == {"hard": 0, "soft": 0, "statistical": 0, "aesthetic": 0, "excepted": 0}
+    assert rep["counts"] == {
+        "hard": 0,
+        "soft": 0,
+        "statistical": 0,
+        "aesthetic": 0,
+        "excepted": 0,
+        "not_analysed": 0,
+    }
 
 
 def test_oblique_and_static_motion_not_parallel() -> None:
@@ -233,15 +241,128 @@ def test_cli_validate_exit_codes(tmp_path: Path, capsys) -> None:  # type: ignor
     assert main(["validate", str(ok), "--ruleset", "missing.ruleset"]) == 2
 
 
+def _imported_modules(f: Path, root: Path) -> list[str]:
+    """Absolute module names imported by `f`, resolving relative and `from pkg import mod`."""
+    pkg = ["musicascript", *f.relative_to(root).with_suffix("").parts[:-1]]
+    if f.name == "__init__.py":
+        pkg = ["musicascript", *f.relative_to(root).parts[:-1]]
+    mods: list[str] = []
+    for node in ast.walk(ast.parse(f.read_text())):
+        if isinstance(node, ast.Import):
+            mods += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = pkg[: len(pkg) - (node.level - 1)]
+                module = ".".join(base + ([node.module] if node.module else []))
+            else:
+                module = node.module or ""
+            mods.append(module)
+            mods += [f"{module}.{a.name}" for a in node.names]  # `from musicascript import lang`
+    return mods
+
+
 def test_theory_does_not_import_lang_or_runtime() -> None:
-    root = Path(__file__).resolve().parents[1] / "src" / "musicascript" / "theory"
-    for f in root.rglob("*.py"):
-        for node in ast.walk(ast.parse(f.read_text())):
-            mods: list[str] = []
-            if isinstance(node, ast.ImportFrom) and node.module:
-                mods = [node.module]
-            elif isinstance(node, ast.Import):
-                mods = [a.name for a in node.names]
-            for m in mods:
-                if m.startswith("musicascript."):
-                    assert m.split(".")[1] in {"ir", "tuning", "theory"}, f"{f.name} imports {m}"
+    src = Path(__file__).resolve().parents[1] / "src" / "musicascript"
+    files = list((src / "theory").rglob("*.py"))
+    assert files
+    for f in files:
+        for m in _imported_modules(f, src):
+            parts = m.split(".")
+            if parts[0] == "musicascript" and len(parts) > 1:
+                assert parts[1] in {"ir", "tuning", "theory"}, f"{f.name} imports {m}"
+
+
+def test_layering_checker_catches_indirect_forms(tmp_path: Path) -> None:
+    pkg = tmp_path / "theory"
+    pkg.mkdir()
+    bad = pkg / "x.py"
+    bad.write_text(
+        "from musicascript import lang\nfrom .. import runtime\nfrom ..lang import parser\n"
+    )
+    mods = _imported_modules(bad, tmp_path)
+    assert {"musicascript.lang", "musicascript.runtime", "musicascript.lang.parser"} <= set(mods)
+
+
+# ---------------------------------------------------------------- review fixes (PR #37)
+
+
+def test_microtonal_notes_not_rounded_into_12edo() -> None:
+    for up in ("C5+49c:1b, D5+49c:1b", "530hz:1b, 595hz:1b"):
+        ir = piece(
+            f"part up on s {{ at 0b: seq [{up}] }}\npart lo on s {{ at 0b: seq [F4:1b, G4:1b] }}"
+        )
+        rep = validate(ir, CP)
+        assert rep["passed"] is True, up
+        assert not violations(rep, P5)
+        assert rep["counts"]["not_analysed"] == 2
+        na = rep["not_analysed"][0]
+        assert na["severity"] == "info" and na["location"]["track"] == "up"
+        assert abs(na["cents_from_12edo"]) > 10
+    # small deviations (<= 10 cents) are still on the grid
+    ir = piece(
+        "part up on s { at 0b: seq [C5+5c:1b, D5+5c:1b] }\npart lo on s { at 0b: seq [F4:1b, G4:1b] }"
+    )
+    rep = validate(ir, CP)
+    assert len(violations(rep, P5)) == 1 and rep["counts"]["not_analysed"] == 0
+
+
+def test_midi_relative_to_tuning_reference() -> None:
+    ir = piece(FIFTHS, decl="tempo 60 tuning edo(12, a4: 415hz)")
+    view = ScoreView(ir)
+    assert [n.midi for n in view.track("up").notes] == [72, 74]
+    assert all(abs(n.cents) < 1e-6 for t in view.tracks for n in t.notes)
+    (v,) = violations(validate(ir, CP), P5)
+    assert "F4/C5 -> G4/D5" in v["reason"]
+
+
+def test_no_false_crossing_when_other_voice_rests() -> None:
+    ir = piece(
+        "part sop on s { at 0b: seq [E4:1b, F4:1b] }\n"
+        "part alto on s { at 0b: seq [C4:1b, D4:1b, G5:1b, A5:1b, C6:1b, E6:1b] }"
+    )
+    rep = validate(ir, CP)
+    assert not violations(rep, f"{CP}.voice_crossing")
+
+
+def test_crossing_detected_past_resting_middle_voice() -> None:
+    ir = piece(
+        "part s1 on s { at 0b: seq [C6:1b, C3:1b, C6:1b] }\n"
+        "part a on s { at 0b: seq [G4:1b, rest:1b, G4:1b] }\n"
+        "part b on s { at 0b: seq [C4:1b, C4:1b, C4:1b] }"
+    )
+    rep = validate(ir, CP)
+    (v,) = violations(rep, f"{CP}.voice_crossing")
+    assert v["location"]["track"] == "s1" and v["location"]["time"] == pytest.approx(1.0)
+
+
+def test_parallels_across_a_rest_are_flagged() -> None:
+    ir = piece(
+        "part up on s { at 0b: seq [C5:1b, rest:1b, D5:1b] }\npart lo on s { at 0b: seq [F4:1b, rest:1b, G4:1b] }"
+    )
+    (v,) = violations(validate(ir, CP), P5)
+    assert v["location"]["time"] == pytest.approx(2.0)
+
+
+def _big_ir(n_events: int, n_tracks: int = 4) -> MusicIR:
+    base = piece("part t0 on s { at 0b: seq [C4:1b] }")
+    per = n_events // n_tracks
+    tracks = []
+    for k in range(n_tracks):
+        evs = [
+            NoteEvent(
+                start=i * 0.05, dur=0.05, freq=130.81 * 2 ** (((i * (k + 3)) % 24 + 12 * k) / 12)
+            )
+            for i in range(per)
+        ]
+        tracks.append(Track(id=f"t{k}", instrument="s", events=evs))
+    return base.model_copy(update={"tracks": tracks, "duration": per * 0.05 + 1})
+
+
+def test_validate_scales_to_compiler_event_limit() -> None:
+    ir = _big_ir(50_000)
+    t0 = time.perf_counter()
+    validate(ir, CP)
+    validate(ir, "generic.ranges")
+    elapsed = time.perf_counter() - t0
+    # Measured ~0.37 s locally (common_practice 0.29 s + generic 0.08 s); ~5x CI headroom.
+    assert elapsed < 2, elapsed

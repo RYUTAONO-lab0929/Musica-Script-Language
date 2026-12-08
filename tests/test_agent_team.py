@@ -289,3 +289,13 @@ def test_cli_compose_team(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert rc == 0
     s = json.loads(capsys.readouterr().out)
     assert s["ok"] and s["ai_generated"] is False and s["usage"]["llm_calls"] == 8
+
+
+def test_descriptive_fields_accept_long_text() -> None:
+    # The real run (docs/evidence/26-multi-role-compose.md) lost an orchestration hand-off
+    # because a 100-char limit on `pitch_register` was too tight for a descriptive field.
+    long = "MIDI 60-88, preferred 57-81 (A3-A5). " * 4
+    plan, err = parse_output(
+        "orchestrator", _j({"parts": [{"name": "k", "pitch_register": long, "function": long}]})
+    )
+    assert err is None and plan is not None

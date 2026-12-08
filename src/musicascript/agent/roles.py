@@ -66,9 +66,9 @@ class TheoryPlan(_Handoff):
 # -------------------------------------------------------------------------- orchestrator
 class PartPlan(_Handoff):
     name: str = Field(max_length=40)
-    function: str = Field(default="", max_length=300)
-    pitch_register: str = Field(default="", max_length=100)
-    instrument_family: str = Field(default="", max_length=100)
+    function: str = Field(default="", max_length=_MAX_TEXT)
+    pitch_register: str = Field(default="", max_length=_MAX_TEXT)
+    instrument_family: str = Field(default="", max_length=_MAX_TEXT)
 
 
 class OrchestrationPlan(_Handoff):

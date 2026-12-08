@@ -26,3 +26,49 @@ jobs:
           git status --porcelain -- schemas/
           test -z "$(git status --porcelain -- schemas/)" || { echo "::error::$f is stale or missing; run: uv run musica schema -o $f"; exit 1; }
       - run: uv run pytest -q -m "not local_only"
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+  ui-e2e:
+    # Real backend (`musica serve`, temp MUSICASCRIPT_HOME, rule-based provider: no LLM calls)
+    # + built UI + Playwright Chromium.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.9.22"
+      - run: sudo apt-get update && sudo apt-get install -y libsndfile1
+      - run: uv sync --frozen
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: ui
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: ui
+      - run: pnpm e2e
+        working-directory: ui

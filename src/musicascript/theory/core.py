@@ -1,0 +1,153 @@
+"""Rule model for the theory engine: rules, violations, rulesets and scope.
+
+A *rule* checks a `ScoreView` and returns `Violation`s. Rules are grouped into *rulesets*
+that declare their scope (which tunings and which style tags they are valid for). The engine
+refuses to apply a ruleset outside its declared scope instead of producing misleading
+reports (e.g. common-practice voice-leading rules on a 19-EDO piece).
+
+Rule kinds (PRODUCT_SPEC §D):
+- hard: a violation fails validation unless intentionally excepted.
+- soft: a warning; never fails validation.
+- statistical: a tendency measured over the piece (informational).
+- aesthetic: a preference (informational).
+Intentional exceptions are declared in the piece (`meta { allow: "rule.id,..." }`) and turn
+matching violations into `excepted` entries.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from musicascript.theory.view import ScoreView
+
+RuleKind = Literal["hard", "soft", "statistical", "aesthetic"]
+RULE_KINDS: tuple[RuleKind, ...] = ("hard", "soft", "statistical", "aesthetic")
+_SEVERITY: dict[str, str] = {
+    "hard": "error",
+    "soft": "warning",
+    "statistical": "info",
+    "aesthetic": "info",
+}
+
+
+class TheoryError(ValueError):
+    """Base error of the theory engine (unknown ruleset, bad configuration)."""
+
+
+class RulesetScopeError(TheoryError):
+    """The ruleset's declared scope does not cover this piece; it must not be applied."""
+
+
+@dataclass(frozen=True)
+class Location:
+    track: str
+    event_index: int  # index into the IR track's `events` list
+    time: float  # seconds
+    beat: float | None = None
+    line: int | None = None  # source line (from NoteEvent.source), None if unknown
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "track": self.track,
+            "event_index": self.event_index,
+            "time": round(self.time, 6),
+            "beat": self.beat,
+            "line": self.line,
+        }
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule: str
+    kind: RuleKind
+    location: Location
+    reason: str
+    fix_candidates: tuple[str, ...] = ()
+    related: tuple[Location, ...] = ()  # other events involved (e.g. the second voice)
+    excepted: bool = False
+
+    @property
+    def severity(self) -> str:
+        return "excepted" if self.excepted else _SEVERITY[self.kind]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule": self.rule,
+            "kind": self.kind,
+            "severity": self.severity,
+            "excepted": self.excepted,
+            "location": self.location.to_dict(),
+            "related": [r.to_dict() for r in self.related],
+            "reason": self.reason,
+            "fix_candidates": list(self.fix_candidates),
+        }
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    ruleset: str
+    kind: RuleKind
+    description: str
+    check: Callable[[ScoreView], list[Violation]]
+    scope: frozenset[str] = frozenset()  # style/period tags; empty = inherits ruleset scope
+
+    def __post_init__(self) -> None:
+        if self.kind not in RULE_KINDS:
+            raise TheoryError(f"rule {self.id}: unknown kind {self.kind!r}")
+        if not self.id.startswith(self.ruleset + "."):
+            raise TheoryError(f"rule id {self.id!r} must be namespaced by ruleset {self.ruleset!r}")
+
+
+@dataclass(frozen=True)
+class Ruleset:
+    """A named, scoped collection of rules.
+
+    `tunings`: tuning keys the ruleset is valid for (see `tuning_key`), None = any tuning.
+    `styles`: style/period tags it is valid for, None = any style. A piece's `meta.style`
+    must be one of these tags when both are set.
+    `uses_12edo`: the rules read the derived nearest-12-EDO MIDI numbers. Such a ruleset must
+    restrict `tunings` to {"edo12"}; this is checked at construction.
+    """
+
+    name: str
+    description: str
+    rules: tuple[Rule, ...]
+    tunings: frozenset[str] | None = None
+    styles: frozenset[str] | None = None
+    uses_12edo: bool = False
+    notes: tuple[str, ...] = field(default=())
+
+    def __post_init__(self) -> None:
+        if self.uses_12edo and self.tunings != frozenset({"edo12"}):
+            raise TheoryError(f"ruleset {self.name}: 12-EDO derived rules need tunings={{edo12}}")
+        for r in self.rules:
+            if r.ruleset != self.name:
+                raise TheoryError(f"rule {r.id} belongs to {r.ruleset}, not {self.name}")
+
+    def scope_dict(self) -> dict[str, Any]:
+        return {
+            "tunings": sorted(self.tunings) if self.tunings is not None else "any",
+            "styles": sorted(self.styles) if self.styles is not None else "any",
+            "uses_12edo": self.uses_12edo,
+        }
+
+
+def severity_of(kind: RuleKind) -> str:
+    return _SEVERITY[kind]
+
+
+def parse_allow(value: object) -> frozenset[str]:
+    """Parse `meta.allow` ("a.b, c.*") into a set of rule ids / `prefix.*` patterns."""
+    if not isinstance(value, str):
+        return frozenset()
+    return frozenset(p.strip() for p in value.split(",") if p.strip())
+
+
+def is_allowed(rule_id: str, allow: frozenset[str]) -> bool:
+    if rule_id in allow:
+        return True
+    return any(p.endswith(".*") and rule_id.startswith(p[:-1]) for p in allow)

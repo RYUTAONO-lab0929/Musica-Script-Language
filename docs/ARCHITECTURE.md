@@ -40,7 +40,7 @@
 | `assets/` | ローカル資産レジストリ（`~/.musicascript/registry.sqlite`）。`analysis.py` がサンプル記述子を測定し同レジストリの `sample_analysis` に保存、`search.py` が明示的な語彙表で自然言語検索（docs/SAMPLE_ANALYSIS.md, ADR-0006） |
 | `analysis/` | 音響特徴量と評価レポート |
 | `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ |
-| `export/` | MIDI / MusicXML / MEI / ステム / レポート |
+| `export/` | IR だけを入力に MIDI / MusicXML / MEI / PDF（インストール済みの彫版ソフトがあれば）/ 出典レポート。下記「Export」参照。WAV・ステムは runtime 側 |
 | `cli.py` | `musica` コマンド |
 | `api/` | ローカル専用 HTTP API（FastAPI、UI 用）。下記「Backend API」参照 |
 
@@ -50,6 +50,49 @@ UI は `ui/`（Nuxt 3 + TypeScript）。
 
 IR 内の全イベント時刻は **秒（絶対時間）** で保持し、元の記述（拍・秒・自由時間）を `source_time` に残す。
 拍→秒の変換はテンポマップ（区分的一定 / 線形変化）で決定論的に行う。
+
+## Export（`musicascript.export`, #31）
+
+```bash
+uv run musica export examples/hello.msc --format midi,musicxml,mei,pdf,report -o out/hello
+uv run musica export piece.ir.json -o out/piece          # 既定は全形式。IR は load_ir（移行込み）で読む
+```
+
+- 入力は Music IR だけ（`lang` / `runtime` を import しない。テストで検査）。終了コード 0 = 各形式が書けたか意図的に
+  スキップ、2 = 失敗または不正な指定。
+- 楽曲に応じて出す: `note` イベントの無い電子音響作品（synth / audio イベントと制御曲線だけ）は MIDI・MusicXML・MEI・PDF を
+  理由付きでスキップし、空や偽の楽譜を作らない。混在作品では note 以外（synth / audio イベント、制御曲線、note の無い
+  トラック）を各形式の警告とレポートに「表現しなかったもの」として残す。
+- 時間: 秒 → 拍を IR のテンポマップ（`export/timing.py`、コンパイラと同じ閉形式）で逆算。1 拍 = 4 分音符と仮定し、
+  レポートに明記。
+- MIDI（SMF format 1, 480 tick/4 分）: テンポ一定区間は Set Tempo 1 個、線形ランプは 1/8 拍ごとの段階テンポ（各段の
+  長さが真のランプと一致する値）。次の区間の開始より先まで定義されたランプは、その傾きのまま次の区間の開始で打ち切る
+  （警告）。オンセット誤差の実測最大値をレポートに出し、1 ms を超えたら警告する（区間の `start_time` が bpm 曲線と
+  食い違う IR など、MIDI で表せない場合）。微分音は「最寄りキー + ノートごとの
+  14 bit ピッチベンド（RPN 0 で ±2 半音、1 段 ≈ 0.024 cent）」。ベンドはチャンネル単位なので、同時に鳴る異なる
+  ベンドはトラックごとのチャンネルプール（必要数を実測して 15ch を配分、ch10 は打楽器用に避ける）へ振り分ける。
+  プールが足りないときは最も近いベンドのチャンネルに置き、何 cent ずれたかを警告する（黙って丸めない）。
+  プログラムチェンジは書かない（IR の楽器は GM 音色ではない）。
+- MusicXML 4.0 partwise: 32 分音符グリッドに量子化（グリッド外のオンセット/長さは数と最大ずれを警告。連符は書かない）、
+  同じ開始・終了の音は和音、重なる音は別 voice、小節線でタイ分割。拍子が無ければ 4/4 を記譜上の枠として使い報告。
+  微分音は小数の `<alter>`（1 cent 単位、A4 = 440 Hz の 12 半音格子からの偏差）。ランプは開始テンポ + accel./rit.。
+- MEI 5.0: 12 半音格子上（±0.5 cent 以内）の音だけの曲で出力し、微分音を含む曲は理由付きでスキップ（丸めない）。
+  タイの続きの音は臨時記号を `accid.ges`（鳴り方のみ）で書く。検査は整形式 XML まで（MEI RelaxNG スキーマ検証はしない）。
+- 音価の分割は貪欲法（大きい音価から）で、拍子の拍のまとまり（6/8 の付点 4 分 2 つなど）は考慮しない。
+- PDF: PATH 上の MuseScore（`mscore` など）または LilyPond（`musicxml2ly` + `lilypond`）を、シェル無し・タイムアウト付き・
+  一時ディレクトリで、独立したプロセスグループとして実行（タイムアウト時はグループごと SIGKILL）。無ければ理由付きで
+  スキップ。ソフトのインストールは一切しない。macOS の MuseScore 4 は PDF を書いた後の終了処理でシグナルにより異常終了
+  することがあり（実測）、シグナル終了（負の終了コードまたは 128 以上）で、かつ PDF が完全（`%PDF-`、`startxref`、
+  `%%EOF`）な場合だけ PDF を保持して終了コードを警告に残す。通常のエラー終了は失敗。エラー出力中のホーム・一時
+  ディレクトリ・絶対パス（空白を含むものも行末/区切り文字まで）は `<home>` / `<tmp>` / `<path>` に置換。
+  テストは PATH 上の偽の engraver スクリプトだけを使う（実物は HOME 下に設定を書くため CI/テストでは起動しない）。
+- 書き込み: 出力ディレクトリ内の一時ファイル + `os.replace`。既存のシンボリックリンクや通常ファイル以外は上書きせず、
+  その形式を failed にする（リンク先を書き換えない）。`-o` が既存のファイルなら `ExportError`（CLI 終了コード 2）。
+- レポート（`<stem>.export-report.json` / `.md`）: ソース名（ベース名のみ）と sha256、IR 版、seed、コンパイラ、知識
+  プロファイル・音声資産 id・プラグインデバイス、内容の集計（IR 0.4.0 の音声処理 slice / loop / reverse / stretch /
+  pitch / rate を使うイベント数を含む。記号形式では表さないので「表現しなかったもの」に列挙）、仮定、形式ごとの written/skipped/failed・理由・警告・実測値。
+  絶対パスは含めない。
+- music21 は必須依存にしない。インストールされていれば MusicXML の music21 解析テストが走る（無ければ skip）。
 
 ## 安全性
 

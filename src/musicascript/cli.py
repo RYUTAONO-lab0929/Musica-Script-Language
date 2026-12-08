@@ -61,6 +61,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--ruleset", required=True, help="ruleset name, e.g. generic.ranges")
     c.add_argument("--json", action="store_true", help="print the full JSON report")
 
+    c = sub.add_parser(
+        "export", help="export .msc or .ir.json to MIDI / MusicXML / MEI / PDF + report"
+    )
+    c.add_argument("file")
+    c.add_argument(
+        "--format",
+        default="midi,musicxml,mei,pdf,report",
+        help="comma-separated: midi, musicxml, mei, pdf, report (default: all)",
+    )
+    c.add_argument("-o", "--out", required=True, help="output directory")
+
     c = sub.add_parser("analyze", help="analyze a WAV file")
     c.add_argument("wav")
 
@@ -189,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "validate":
             return _validate(a.file, a.ruleset, a.json)
+        if a.cmd == "export":
+            return _export(a.file, a.format, a.out)
         if a.cmd == "analyze":
             x, sr = sf.read(a.wav, always_2d=True)
             print(json.dumps(analyze(x, sr), indent=2))
@@ -254,6 +267,47 @@ def main(argv: list[str] | None = None) -> int:
         print(f"render error: {e}", file=sys.stderr)
         return 2
     return 0
+
+
+def _export(file: str, formats: str, out: str) -> int:
+    """Exit 0 = every requested format written or deliberately skipped, 2 = a format failed
+    or the request was invalid."""
+    from musicascript.export import ExportError, export_ir, parse_formats
+    from musicascript.ir import MigrationError, load_ir
+
+    try:
+        fmts = parse_formats(formats)
+    except ExportError as e:
+        print(f"export error: {e}", file=sys.stderr)
+        return 2
+    if file.endswith(".json"):
+        try:
+            ir = load_ir(_read(file))
+        except (MigrationError, ValueError) as e:
+            print(f"export error: invalid Music IR: {e}", file=sys.stderr)
+            return 2
+        kind = "ir"
+    else:
+        ir, diags = compile_source(_read(file))
+        _print_diags(diags, file, False)
+        kind = "msc"
+    name = None if file == "-" else Path(file).name
+    try:
+        outcome = export_ir(ir, Path(out), fmts, source_name=name, source_kind=kind)
+    except ExportError as e:
+        print(f"export error: {e}", file=sys.stderr)
+        return 2
+    for r in outcome.results:
+        line = f"{r.format}: {r.status}"
+        if r.files:
+            line += " -> " + ", ".join(r.files)
+        if r.reason:
+            line += f" ({r.reason})"
+        print(line, file=sys.stderr)
+        for w in r.warnings:
+            print(f"  warning: {w}", file=sys.stderr)
+    print(json.dumps([r.to_dict() for r in outcome.results], indent=2, ensure_ascii=False))
+    return 0 if outcome.ok else 2
 
 
 def _validate(file: str, ruleset: str, as_json: bool) -> int:

@@ -521,22 +521,23 @@ def test_refused_submit_never_prunes(tmp_path: Path, home: Path) -> None:
 def test_trash_dir_removed_between_create_and_rename(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`.trash` disappearing right after `_private_dir` (another thread or a user removing it)
+    """`.trash` disappearing right after it is created (another thread or a user removing it)
     must not make retention skip the job: it is recreated and the move retried."""
     m = _manager(tmp_path, max_retained_jobs=0)
     try:
         old = _seed(tmp_path, 1)  # written after the startup pass
         trash_dir = _jobs_dir(tmp_path) / ".trash"
-        real = jobs_mod._private_dir
+        real = m._real_trash_dir
         removed: list[Path] = []
 
-        def private_then_rmdir(p: Path) -> None:
-            real(p)
-            if p == trash_dir and not removed:
+        def create_then_rmdir() -> Path | None:
+            p = real()
+            if p is not None and not removed:
                 p.rmdir()  # the interleaving: gone before the rename
                 removed.append(p)
+            return p
 
-        monkeypatch.setattr(jobs_mod, "_private_dir", private_then_rmdir)
+        monkeypatch.setattr(m, "_real_trash_dir", create_then_rmdir)
         with m._lock:
             trash = m._prune()
         assert removed == [trash_dir]
@@ -551,6 +552,69 @@ def test_trash_dir_removed_between_create_and_rename(
         m.shutdown()
     _manager(tmp_path).shutdown()  # startup removes the empty trash dir
     assert not trash_dir.exists()
+
+
+def _outside_dir(tmp_path: Path) -> Path:
+    outside = tmp_path / "outside"
+    (outside / "sub").mkdir(parents=True)
+    (outside / "precious.txt").write_text("keep")
+    (outside / "sub" / "x.txt").write_text("keep")
+    outside.chmod(0o755)
+    return outside
+
+
+def _snapshot(d: Path) -> tuple[int, list[str]]:
+    return d.stat().st_mode & 0o777, sorted(p.relative_to(d).as_posix() for p in d.rglob("*"))
+
+
+def test_trash_symlink_at_startup_never_followed(tmp_path: Path, home: Path) -> None:
+    outside = _outside_dir(tmp_path)
+    before = _snapshot(outside)
+    jobs_dir = _jobs_dir(tmp_path)
+    jobs_dir.mkdir(parents=True)
+    (jobs_dir / ".trash").symlink_to(outside, target_is_directory=True)
+    old = _seed(tmp_path, 1)
+    _manager(tmp_path, max_retained_jobs=0).shutdown()  # startup empties trash and prunes
+    assert _snapshot(outside) == before
+    assert (outside / "precious.txt").read_text() == "keep"
+    assert not (jobs_dir / ".trash").is_symlink()
+    assert not (jobs_dir / old).exists()
+    assert [r["status"] for r in _db_rows(tmp_path)] == ["expired"]
+
+
+def test_trash_symlink_while_running_never_followed(tmp_path: Path, home: Path) -> None:
+    outside = _outside_dir(tmp_path)
+    before = _snapshot(outside)
+    jobs_dir = _jobs_dir(tmp_path)
+    trash_dir = jobs_dir / ".trash"
+    m = _manager(tmp_path, max_retained_jobs=0)
+    try:
+        old = _seed(tmp_path, 1)
+        if trash_dir.exists():
+            trash_dir.rmdir()
+        trash_dir.symlink_to(outside, target_is_directory=True)
+        with m._lock:
+            trash = m._prune()
+        # moved into a real .trash in the jobs root, never into the link's target
+        assert len(trash) == 1 and trash[0].parent == trash_dir
+        assert not trash_dir.is_symlink() and trash_dir.is_dir()
+        assert trash_dir.stat().st_mode & 0o777 == 0o700
+        assert trash[0].resolve().parent == trash_dir.resolve()
+        assert _snapshot(outside) == before
+        assert not (jobs_dir / old).exists()
+        assert [r["status"] for r in _db_rows(tmp_path)] == ["expired"]
+
+        # .trash swapped for a symlink between the move and the delete: nothing outside goes
+        (outside / trash[0].name).mkdir()
+        (outside / trash[0].name / "keep.txt").write_text("keep")
+        moved_away = tmp_path / "moved-trash"
+        trash_dir.rename(moved_away)
+        trash_dir.symlink_to(outside, target_is_directory=True)
+        m._empty_trash(trash)
+        assert (outside / trash[0].name / "keep.txt").read_text() == "keep"
+        assert (outside / "precious.txt").read_text() == "keep"
+    finally:
+        m.shutdown()
 
 
 def test_history_files_are_private(tmp_path: Path, home: Path, hello_src: str) -> None:

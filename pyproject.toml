@@ -13,6 +13,7 @@ dependencies = [
   "soundfile==0.13.1",
   "fastapi==0.115.12",
   "uvicorn==0.34.2",
+  "pyyaml==6.0.3",
 ]
 
 [project.optional-dependencies]
@@ -27,6 +28,7 @@ dev = [
     "hypothesis==6.127.4",
     "ruff==0.9.9",
     "mypy==1.15.0",
+    "types-pyyaml==6.0.12.20250915",
     "httpx==0.28.1",
 ]
 

@@ -54,13 +54,9 @@ listed there.
 | Ableton Live | 12.4.16 (build 2026-10-30), universal `x86_64 arm64` | `Info.plist` `CFBundleShortVersionString`; `lipo -archs` on the app binary |
 | Max bundled in Live | 9.1.5, universal | `Info.plist` of the Max.app inside Live's `App-Resources/Max/` |
 | Standalone Max.app | 9.1.4, universal | `Info.plist`, `lipo` |
-| Built-in MIDI Remote Scripts | 150 entries (Ableton-supplied; not listed) | directory count inside the app bundle |
-| User Library Remote Scripts | `LivePilot` (reports `__version__ = "1.28.0"`, default TCP 127.0.0.1:9878), `Producer_Pal`, `SMYLZ_Producer`, `nanoKONTROL2_Field` | `ls ~/Music/Ableton/User Library/Remote Scripts` |
-| Per-version "User Remote Scripts" (prefs) | `AbletonMCP` (DEFAULT_PORT 9877) present for Live 12.2.5 … 12.4.16; `nanoKONTROL2_Field` in 12.4.5+ | `ls ~/Library/Preferences/Ableton/Live */User Remote Scripts` |
-| Max for Live devices in User Library (names) | `Producer_Pal.amxd`, `LiveUdpBridge.amxd`, `LivePilot_Analyzer.amxd`, `AI Sequence Lab.amxd`, `Trill OSC to MIDI 30ch.amxd` | `find … -name "*.amxd"` |
-| Claude Code MCP servers (names only) | Ableton-related: `livepilot` (project-scoped, `npx -y livepilot`), `smylz-producer` (global), `ableton-js-mcp` (`~/.claude/settings.json`); Max-related: `MaxMSPMCP`, `max-mcp-server` | `jq` keys of `~/.claude.json` and `~/.claude/settings*.json` (no env/tokens read out) |
-| npx cache | `livepilot` 1.31.1 (license field `BSL-1.1`), `producer-pal` 2.6.1 (MIT) | `package.json` in `~/.npm/_npx` |
-| Live running? | **No.** No listener on 9877/9878/11000/11001 | `pgrep -x Live`; `lsof -iTCP -sTCP:LISTEN` |
+| Third-party Remote Scripts | present (names intentionally not recorded) | directory listing of the User Library `Remote Scripts` folder |
+| Ports to avoid for our bridge | 9877, 9878 (defaults in locally installed third-party bridge code); 11000/11001 (AbletonOSC, documented in its README) | reading the scripts' port constants; AbletonOSC README |
+| Live running? | **No**; none of the ports above was listening | `pgrep -x Live`; `lsof -iTCP -sTCP:LISTEN` |
 
 Consequence: **no control path was exercised against Live.** The capability comparison in
 ADR-0004 is documentation-based; the live smoke test is step 1 of #25 and needs the user.
@@ -75,9 +71,9 @@ ADR-0004 is documentation-based; the live smoke test is step 1 of #25 and needs 
   `TuningSystem.note_tunings` / `reference_pitch`.
 - The LOM has **no** Browser class, **no** Set save and **no** audio export/render. Clip
   automation: only clearing is documented on the Clip page; writing envelopes **[unverified]**.
-- Ableton does not publish a reference for the Python Remote Script API; Remote-Script based
-  tools (AbletonMCP, LivePilot, Producer Pal's remote script) use it anyway → stability across
-  Live updates **[unverified]**.
+- We found no Ableton-published reference for the Python Remote Script API **[unverified]**;
+  Remote-Script based tools (ableton-mcp, LivePilot, Producer Pal's remote script) describe
+  using one anyway → stability across Live updates **[unverified]**.
 - AbletonOSC (MIT, Live 11+): tracks, clips, notes, parameters, routing, record; arrangement is
   read-only; no device loading, automation, render or save in its README.
 - LivePilot (BSL 1.1, v1.31.1, Live 12): Remote Script over local TCP + MCP server; device
@@ -85,10 +81,12 @@ ADR-0004 is documentation-based; the live smoke test is step 1 of #25 and needs 
   source license (changes to MIT on 2030-04-13).
 - Producer Pal (MIT, Live 12.3+ with Max for Live, Node 20+): tracks, session/arrangement
   clips, audio clips, native devices, Drum Rack/Simpler from samples, clip automation, routing,
-  browser search; REST API. Render/save not mentioned; cannot group tracks.
+  browser search; REST API. Render/save not mentioned; "cannot group tracks" is listed as a
+  limitation on https://producer-pal.org/features (accessed 2026-12-08).
 
 ### 4.3 Still open
 
-- Live smoke test in a dedicated empty test Set (ADR-0004 "Verification plan").
+- Live smoke test in the dedicated test Set, incl. token and Test Set guard refusal checks
+  (ADR-0004 "Verification plan").
 - Whether envelope writing and browser loading work from our own Remote Script **[unverified]**.
 - Whether third-party plug-ins follow Live's tuning system **[unverified]**.

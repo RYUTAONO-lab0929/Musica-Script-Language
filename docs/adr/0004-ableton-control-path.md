@@ -5,7 +5,9 @@ Date: 2026-12-08 · Status: proposed (to be confirmed by the live smoke test in 
 ## Context
 
 MS-052 (#25) builds `musicascript.runtime.ableton`, which must turn a Music IR document into
-tracks, clips, devices and automation in Ableton Live 12 Suite on the development Mac. The
+tracks, clips, devices and automation in Ableton Live 12 on the development Mac (the installed
+app is named `Ableton Live 12 Suite.app`; the edition is inferred from the app name only
+**[unverified]**). The
 adapter sits on the runtime side of the `lang → IR ← runtime` boundary (ADR-0001): it reads IR
 only, never the language.
 
@@ -14,13 +16,11 @@ Inventory measured on this machine on 2026-12-08 (read-only; details and method 
 
 - Ableton Live **12.4.16** (build 2026-10-30), universal binary (`x86_64 arm64`).
 - Max for Live runtime present: Live bundles Max **9.1.5** (universal); a separate Max.app
-  **9.1.4** is also installed. (That Suite includes Max for Live is Ableton's statement [10];
+  **9.1.4** is also installed. (That Suite includes Max for Live is **[unverified]** — see [10];
   the bundled Max inside the app was measured.)
-- Third-party control surface scripts already installed (names only): `LivePilot` (Remote Script
-  reports v1.28.0), `Producer_Pal`, `SMYLZ_Producer`, `nanoKONTROL2_Field` in the User Library;
-  `AbletonMCP` in the per-version "User Remote Scripts" folders.
-- Claude Code MCP servers configured for Ableton (names only): `livepilot`, `smylz-producer`,
-  `ableton-js-mcp`. Max-related: `MaxMSPMCP`, `max-mcp-server`.
+- Third-party Remote Scripts (control surface scripts) are already installed. Their names are
+  not recorded here; what matters for this decision is that some listen on local TCP/UDP ports
+  that our bridge must not reuse (see Decision 1).
 - **Live was not running** during this research, and no bridge port was listening. Therefore
   **no capability below has been exercised against Live on this machine yet.** Everything in the
   capability table comes from primary documentation and is marked as such. Running the live
@@ -47,36 +47,49 @@ primary source or not measured; **—** = not mentioned in the primary source.
 | Save the Set | **none** (`Song.file_path` is get-only) [1] | none known [unverified] | — | — | — |
 | Undo | doc (`Song.undo`/`redo`) [1] | same [unverified] | — | doc (`undo` tool) [6] | — |
 | License | Ableton/Cycling '74 runtime, our code under our license | our code; Ableton's Remote Script API is undocumented | MIT [5] | **BSL 1.1** (not open source; MIT on change date 2030-04-13) [6][6a] | MIT; name is a trademark [8] |
-| User install steps | load an .amxd device into the Set (per Set) | copy script folder once + select it as Control Surface | copy script + select Control Surface [5] | `npx livepilot --setup` (Node 18+, Python 3.12+) [6] | drag `Producer_Pal.amxd` into Set; Node 20+; Live 12.3+ [8] |
-| Apple Silicon | runs inside Live/Max (both universal, measured) | runs inside Live (universal, measured) | runs inside Live | not stated [6] | not stated [8] |
+| User install steps | load an .amxd device into each Set [unverified — design assumption, not from a cited page] | copy script folder once + select it as Control Surface (same procedure documented for AbletonOSC [5] and ableton-mcp [7]) | copy script + select Control Surface [5] | `npx livepilot --setup` (Node 18+, Python 3.12+) [6] | drag `Producer_Pal.amxd` into Set; Node 20+; Live 12.3+ [8] |
+| Apple Silicon | Live and bundled Max are universal binaries (measured); device runs natively on arm64 [unverified] | Live is universal (measured); script runs in Live's embedded Python [unverified] | not stated [5] | not stated [6] | not stated [8] |
 
 Notes:
-- Paths B–E all ultimately drive the same Live Object Model; the LOM reference [1]–[4], [9] is
-  Ableton/Cycling '74's only public API documentation. Ableton does not publish a reference for
-  the Python Remote Script API (treated as **[unverified]** stability).
+- Paths C–E describe themselves as a Remote Script and/or Max for Live device [5][6][8]; that
+  they expose the same object model and semantics as the LOM reference [1]–[4], [9] is
+  **[unverified]**. We found no Ableton-published reference for the Python Remote Script API
+  (absence not proven → **[unverified]**), so its stability across Live updates is unknown.
 - No path offers audio export or Set save. Render and save remain user actions (or the
   standalone runtime renders, ADR-0002).
-- LivePilot's installed Remote Script (v1.28.0) and the version cached by `npx` (v1.31.1) differ
-  (measured). Whether that mismatch matters is **[unverified]**.
 
 ## Decision
 
 1. **Primary path — own minimal Python Remote Script ("MusicaScript bridge") + localhost
    socket.** A small Remote Script, kept in this repo under `integrations/ableton/` (in #25),
    installed into `~/Music/Ableton/User Library/Remote Scripts/MusicaScript/`. It listens on
-   `127.0.0.1` only, on a configurable port distinct from the ones already in use by installed
-   bridges (AbletonMCP 9877, LivePilot 9878 by its default code, AbletonOSC 11000/11001). It
-   accepts newline-delimited JSON commands from a **fixed allow-list** (no `eval`, no arbitrary
-   LOM path calls), executes them on Live's main thread, and returns results with LOM ids.
+   `127.0.0.1` only, on a configurable port that avoids ports used by other bridges: 11000/11001
+   (AbletonOSC [5]) and 9877/9878 (defaults seen in locally installed third-party bridge code,
+   measured 2026-12-08). It accepts newline-delimited JSON commands from a **fixed allow-list**
+   (no `eval`, no arbitrary LOM path calls), executes them on Live's main thread, and returns
+   results with LOM ids.
+
+   - **Per-session auth token (required).** On start the bridge generates a random token
+     (≥ 32 bytes from a CSPRNG) and writes it to `~/.musicascript/ableton/session-token` with
+     file mode `0600` (outside git). Every request must carry it; the bridge compares in constant
+     time and closes the connection on a missing or wrong token before executing anything. The
+     token changes whenever Live/the script restarts. Whether a Remote Script can write that file
+     is **[unverified]** and is checked in the smoke test; if not, the adapter generates the token
+     and the user pastes it once per session into a bridge-side config (decided in #25).
+   - **Dedicated test Set only.** The bridge and the adapter refuse every write unless the open
+     Set is the configured MusicaScript test Set (see "Test Set guard" below).
    Reasons: one-time setup that works for any Set; arrangement placement, native device insert,
    parameters and routing use LOM calls documented in [1]–[3]; no Node runtime; no license
    constraint (unlike BSL LivePilot); no third-party protocol we do not control; deterministic
    and testable via a fake backend in CI.
 
-2. **Fallback — Producer Pal REST API** (MIT, Max for Live, Live 12.3+; `Producer_Pal.amxd`
-   already in the User Library). Used if the bridge script cannot do something reliably
-   (notably automation writing and browser/plug-in loading, which Producer Pal documents [8]).
-   Implemented as a second `LiveBackend`; it is not required for v1.
+2. **Fallback — Producer Pal REST API** (MIT, Max for Live, Live 12.3+ [8]). Used if the
+   bridge script cannot do something reliably (notably automation writing and browser/plug-in
+   loading, which Producer Pal documents [8]). Implemented as a second `LiveBackend`; it is not
+   required for v1. It must pass the same Test Set guard; whether Producer Pal's API can report
+   the Set name/path or track names is **[unverified]** — if it cannot, this backend refuses to
+   run. Whether its REST API supports authentication is **[unverified]**; if it does not, it is
+   used only with explicit per-session user opt-in.
 
 3. **Zero-install degradation — file hand-off.** When no backend is reachable, the adapter
    exports MIDI (via `export/`) and WAV stems (standalone runtime) plus a placement report the
@@ -99,6 +112,19 @@ track with the standalone runtime and place it as an arrangement audio clip
 (`Track.create_audio_clip`) [2]. Per-note pitch bend / MPE through the API is **[unverified]**
 and not relied on.
 
+### Test Set guard
+
+`connect()` must verify, before any write, that the open Set is the configured test Set, and
+fail closed (raise `NotTestSetError`, perform no write) otherwise. Both checks must pass:
+
+1. **File marker:** `Song.file_path` (get-only in the LOM [1]) is non-empty and its file name
+   equals the configured test Set name from `~/.musicascript/config` (e.g.
+   `MusicaScript-Test.als`). An unsaved/untitled Set fails.
+2. **Sentinel track:** a track named exactly `__MUSICASCRIPT_TEST_SET__` exists at index 0.
+
+The guard is re-checked at the start of every write batch (the user may switch Sets between
+calls). The bridge enforces the same check server-side, so a client bug cannot bypass it.
+
 ### Minimal adapter interface (for #25)
 
 Two layers, keeping the mapping pure and testable:
@@ -112,7 +138,10 @@ def plan_from_ir(ir: MusicIR, caps: Capabilities) -> LivePlan: ...
 
 # runtime/ableton/backend.py — one implementation per control path
 class LiveBackend(Protocol):
-    def connect(self) -> LiveInfo: ...            # Live version, tempo, track count
+    def connect(self, token: str, test_set: TestSetMarker) -> LiveInfo: ...
+        # authenticates with the per-session token, then runs the Test Set guard
+        # (file name + sentinel track); raises AuthError / NotTestSetError, never writes
+    def verify_test_set(self) -> None: ...        # re-run guard; called before each write batch
     def capabilities(self) -> Capabilities: ...   # probed, not assumed
     def set_tempo(self, bpm: float) -> None: ...
     def set_signature(self, num: int, den: int) -> None: ...
@@ -128,14 +157,16 @@ class LiveBackend(Protocol):
     def undo(self) -> None: ...
 ```
 
-Rules: seconds → beats via the IR tempo map; `asset_path` is resolved by the asset registry
+Rules: no method other than `connect`/`verify_test_set`/`capabilities` may run before a
+successful guard; seconds → beats via the IR tempo map; `asset_path` is resolved by the asset registry
 from an allow-list (IR never carries paths); `set_param` only accepts parameter names that
 `list_params` returned from the real device (no invented plug-in parameters); every
 unsupported capability becomes a recorded `Degradation`, never a silent skip.
 
 ## Consequences
 
-- One user action per machine (install + select the Control Surface) instead of one per Set.
+- One-time install per machine (install + select the Control Surface), plus preparing one
+  dedicated test Set with the sentinel track; the adapter refuses to touch any other Set.
 - We own a small Python component that depends on Ableton's undocumented Remote Script API;
   a Live update can break it. Mitigation: `capabilities()` probe + smoke test per Live version.
 - Render and save stay manual (or standalone render). The adapter documents this in its output.
@@ -144,8 +175,9 @@ unsupported capability becomes a recorded `Degradation`, never a silent skip.
 
 ## Verification plan (first step of #25, needs the user)
 
-In a **dedicated, empty test Set** (never a real project): start Live, select the bridge as
-Control Surface, and run a scripted smoke test that creates 1 MIDI + 1 audio track, places one
+In the **dedicated test Set** (saved as the configured name, sentinel track at index 0; never a
+real project): start Live, select the bridge as Control Surface, confirm that a request without
+the token and a request against a non-test Set are both refused, and run a scripted smoke test that creates 1 MIDI + 1 audio track, places one
 arrangement MIDI clip with 4 notes at beat 8, inserts one native device (e.g. Operator), sets
 one parameter and reads it back, sets output routing, then undoes. Record the measured results
 in `docs/RESEARCH.md` §4 and flip this ADR to "accepted" or revise it.
@@ -163,3 +195,4 @@ in `docs/RESEARCH.md` §4 and flip this ADR to "accepted" or revise it.
 - [9] LOM `TuningSystem`: https://docs.cycling74.com/apiref/lom/tuningsystem/
 - Ableton Help, third-party Remote Scripts: https://help.ableton.com/hc/en-us/articles/209072009-Installing-third-party-remote-scripts (returned HTTP 403 to automated fetch; not read)
 - [10] Ableton Help, Max for Live bundled in Live: https://help.ableton.com/hc/en-us/articles/360000036850-Max-for-Live-bundled-in-Live (title found via Ableton's knowledge search; article body not read → edition statement **[unverified]**)
+- [11] Producer Pal features (limitations incl. "cannot group tracks"): https://producer-pal.org/features

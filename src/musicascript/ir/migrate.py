@@ -1,0 +1,102 @@
+"""Schema migrations for serialised Music IR.
+
+`migrate(data)` upgrades a raw IR dict (as parsed from JSON) from its `schema_version` to
+`SCHEMA_VERSION` by walking `MIGRATIONS`, a registry mapping a version to the step that
+upgrades it. A step whose target equals its source is terminal (only allowed for the
+current version). `load_ir(text)` migrates and then validates with `MusicIR`.
+
+When the schema changes (see docs/MUSIC_IR_SPEC.md "Versioning"), add a step
+`"<old>": Migration("<new>", fn)`, make the new version terminal, and keep the old
+fixtures in tests/fixtures/ir/ so they keep loading.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Callable
+from typing import Any, NamedTuple
+
+from .models import SCHEMA_VERSION, MusicIR
+
+RawIR = dict[str, Any]
+Step = Callable[[RawIR], RawIR]
+
+
+class MigrationError(ValueError):
+    """The data cannot be migrated to the current schema version."""
+
+
+class Migration(NamedTuple):
+    to_version: str
+    step: Step
+
+
+def _identity(data: RawIR) -> RawIR:
+    return data
+
+
+MIGRATIONS: dict[str, Migration] = {
+    "0.1.0": Migration("0.1.0", _identity),
+}
+
+
+def _semver(v: str) -> tuple[int, int, int] | None:
+    parts = v.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+
+def migrate(data: RawIR) -> RawIR:
+    """Return a migrated deep copy of `data` whose `schema_version` is `SCHEMA_VERSION`.
+
+    Raises MigrationError for non-objects, missing/non-string versions, versions newer than
+    this build supports, versions with no registered migration, and broken step chains.
+    The input is never mutated. Validation of the result is left to `MusicIR`.
+    """
+    if not isinstance(data, dict):
+        raise MigrationError(f"Music IR must be a JSON object, got {type(data).__name__}")
+    version = data.get("schema_version")
+    if not isinstance(version, str):
+        raise MigrationError("Music IR has no string 'schema_version'")
+    parsed, current = _semver(version), _semver(SCHEMA_VERSION)
+    if parsed is not None and current is not None and parsed > current:
+        raise MigrationError(
+            f"Music IR schema_version {version} is newer than this build supports "
+            f"({SCHEMA_VERSION}); upgrade musicascript"
+        )
+    if version not in MIGRATIONS:
+        known = ", ".join(sorted(MIGRATIONS))
+        raise MigrationError(
+            f"unknown Music IR schema_version {version!r} (known: {known}; current: "
+            f"{SCHEMA_VERSION})"
+        )
+    out = copy.deepcopy(data)
+    seen: set[str] = set()
+    while True:
+        if version in seen:
+            raise MigrationError(f"migration cycle at schema_version {version}")
+        seen.add(version)
+        mig = MIGRATIONS.get(version)
+        if mig is None:
+            raise MigrationError(f"no migration registered from schema_version {version}")
+        out = mig.step(out)
+        out["schema_version"] = mig.to_version
+        if mig.to_version == version:
+            break
+        version = mig.to_version
+    if version != SCHEMA_VERSION:
+        raise MigrationError(
+            f"migration chain ended at {version}, expected current version {SCHEMA_VERSION}"
+        )
+    return out
+
+
+def load_ir(text: str) -> MusicIR:
+    """Parse Music IR JSON of any supported schema version, migrate it, then validate."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise MigrationError(f"Music IR is not valid JSON: {e}") from e
+    return MusicIR.model_validate(migrate(data))

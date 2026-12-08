@@ -1,7 +1,10 @@
 # Music IR Specification — schema 0.1.0
 
 Implementation: [`src/musicascript/ir/models.py`](../src/musicascript/ir/models.py) (Pydantic v2, `extra="forbid"`, frozen).
-JSON Schema: `MusicIR.model_json_schema()`; exported to `schemas/music-ir-0.1.0.json` (planned in the IR tooling issue).
+JSON Schema: [`schemas/music-ir-0.1.0.json`](../schemas/music-ir-0.1.0.json), generated from `MusicIR.model_json_schema()` by
+[`ir/schema.py`](../src/musicascript/ir/schema.py) (sorted keys, 2-space indent, plus `$schema` = JSON Schema 2020-12 and
+`x-schema-version`). Regenerate with `uv run musica schema -o schemas/music-ir-0.1.0.json`; `musica schema` without `-o`
+prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file differs from the generated schema.
 
 ## Principles
 
@@ -41,7 +44,18 @@ JSON Schema: `MusicIR.model_json_schema()`; exported to `schemas/music-ir-0.1.0.
 
 - Additive, optional fields → minor bump; removals/renames/semantic changes → major bump with a migration function in `ir/migrate.py` and fixtures in `tests/fixtures/ir/`.
 - Validation rejects unknown fields and dangling references (unknown instrument/bus).
-- Compatibility tests load every stored fixture of earlier versions (introduced with the first schema change).
+- Loading: `musicascript.ir.load_ir(text)` parses JSON, runs `migrate()` and validates with `MusicIR`. Use it for any
+  stored or externally supplied IR; `MusicIR.from_json` validates only the current version.
+- Migration: [`ir/migrate.py`](../src/musicascript/ir/migrate.py) holds `MIGRATIONS`, a registry
+  `version -> Migration(to_version, step)`. `migrate(data)` returns a migrated deep copy, walking steps until a
+  terminal entry (`to_version == version`), which must be the current `SCHEMA_VERSION`. In 0.1.0 the only entry is the
+  0.1.0 identity. Versions newer than the build, unknown versions, missing/non-string `schema_version`, non-object input
+  and broken or cyclic chains raise `MigrationError`.
+- Fixtures: [`tests/fixtures/ir/`](../tests/fixtures/ir/) stores frozen 0.1.0 documents (`hello`, `tone_only`,
+  `azimuth_8ch`, `ratio_tuning`; sources and regeneration commands in its README). Tests load every fixture through
+  `load_ir`, check round-trip equality, check that no string looks like a filesystem path, and render each with the
+  standalone runtime at 22050 Hz, requiring non-silent output within -1 dBFS. On a schema change keep the old fixtures
+  (they become the compatibility set) and add fixtures for the new version.
 
 ## Planned (tracked in Issues)
 

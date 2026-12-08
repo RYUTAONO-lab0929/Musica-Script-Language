@@ -1,0 +1,163 @@
+{
+  "schema_version": "0.1.0",
+  "title": "Ratio tuning",
+  "seed": 5,
+  "duration": 4.0,
+  "channels": 2,
+  "meter": [
+    7,
+    8
+  ],
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 100.0,
+      "bpm_end": 100.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "ratios",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": null,
+    "steps": [
+      1.0,
+      1.125,
+      1.25,
+      1.375,
+      1.5,
+      1.625,
+      1.75
+    ],
+    "tonic_hz": 220.0
+  },
+  "instruments": [
+    {
+      "id": "tri",
+      "kind": "synth.subtractive",
+      "params": {
+        "wave": "triangle",
+        "cutoff": 1800.0,
+        "attack": 0.01,
+        "release": 0.2,
+        "resonance": 0.2
+      }
+    }
+  ],
+  "buses": [],
+  "tracks": [
+    {
+      "id": "line",
+      "instrument": "tri",
+      "bus": null,
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "^0",
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.3,
+          "dur": 0.3,
+          "freq": 275.0,
+          "label": "^2",
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 0.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.6,
+          "dur": 0.30000000000000004,
+          "freq": 302.5,
+          "label": "^3",
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.9,
+          "dur": 0.29999999999999993,
+          "freq": 330.0,
+          "label": "^4",
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 1.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.2,
+          "dur": 0.6000000000000001,
+          "freq": 385.0,
+          "label": "^6",
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 2.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.8,
+          "dur": 1.2,
+          "freq": 220.0,
+          "label": null,
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 3.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.8,
+          "dur": 1.2,
+          "freq": 275.0,
+          "label": null,
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 3.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.8,
+          "dur": 1.2,
+          "freq": 330.0,
+          "label": null,
+          "velocity": 0.6,
+          "source": {
+            "line": 12,
+            "beat": 3.0
+          }
+        }
+      ],
+      "controls": []
+    }
+  ],
+  "meta": {},
+  "provenance": {
+    "compiler": "musicascript-compiler/0.1.0",
+    "source_sha256": "360984e9ccf92d1a02a3ca6e3627228c2feca5bfc6c6d8547065d422503858cd",
+    "profile": null,
+    "notes": []
+  }
+}

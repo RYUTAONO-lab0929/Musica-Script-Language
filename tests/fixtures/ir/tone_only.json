@@ -1,0 +1,118 @@
+{
+  "schema_version": "0.1.0",
+  "title": "Tone only",
+  "seed": 3,
+  "duration": 4.0,
+  "channels": 2,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 60.0,
+      "bpm_end": 60.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "drone",
+      "kind": "synth.fm",
+      "params": {
+        "ratio": 1.5,
+        "index": 3.0,
+        "attack": 0.2,
+        "release": 0.5,
+        "index_decay": 0.0
+      }
+    },
+    {
+      "id": "hiss",
+      "kind": "synth.noise",
+      "params": {
+        "color": "brown",
+        "cutoff": 3000.0,
+        "attack": 0.01,
+        "release": 0.3
+      }
+    }
+  ],
+  "buses": [],
+  "tracks": [
+    {
+      "id": "low",
+      "instrument": "drone",
+      "bus": null,
+      "events": [
+        {
+          "kind": "synth",
+          "start": 0.0,
+          "dur": 3.0,
+          "freq": 110.0,
+          "velocity": 0.6,
+          "params": {},
+          "source": {
+            "line": 11,
+            "beat": null
+          }
+        }
+      ],
+      "controls": []
+    },
+    {
+      "id": "air",
+      "instrument": "hiss",
+      "bus": null,
+      "events": [
+        {
+          "kind": "synth",
+          "start": 0.5,
+          "dur": 3.0,
+          "freq": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 15,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -40.0
+            ],
+            [
+              2.0,
+              -12.0
+            ],
+            [
+              4.0,
+              -40.0
+            ]
+          ],
+          "interp": "smooth",
+          "unit": "dB"
+        }
+      ]
+    }
+  ],
+  "meta": {},
+  "provenance": {
+    "compiler": "musicascript-compiler/0.1.0",
+    "source_sha256": "fd9530136c0ca12b04fc44f6f6148aea7d958fe8fc0260daf5c7a0116fc33a3a",
+    "profile": null,
+    "notes": []
+  }
+}

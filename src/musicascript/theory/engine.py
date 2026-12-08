@@ -1,0 +1,74 @@
+"""Apply a ruleset to a Music IR and produce a JSON-serialisable report."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from musicascript.ir.models import MusicIR
+from musicascript.theory import rulesets
+from musicascript.theory.core import (
+    RULE_KINDS,
+    Ruleset,
+    RulesetScopeError,
+    Violation,
+    is_allowed,
+    parse_allow,
+)
+from musicascript.theory.view import ScoreView, tuning_key
+
+REPORT_VERSION = "0.1.0"
+
+
+def check_scope(ir: MusicIR, ruleset: Ruleset) -> None:
+    """Raise `RulesetScopeError` if `ruleset` must not be applied to `ir`."""
+    key = tuning_key(ir.tuning)
+    if ruleset.tunings is not None and key not in ruleset.tunings:
+        raise RulesetScopeError(
+            f"ruleset {ruleset.name!r} is scoped to tunings {sorted(ruleset.tunings)}, "
+            f"but the piece uses {key}; choose a ruleset declared for this tuning"
+        )
+    style = ir.meta.get("style")
+    if ruleset.styles is not None and style is not None:
+        tag = str(style).strip().lower()
+        if tag not in ruleset.styles:
+            raise RulesetScopeError(
+                f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
+                f"but the piece declares style {style!r}"
+            )
+
+
+def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
+    """Validate `ir` against `ruleset` (name or object). Raises on scope mismatch.
+
+    The report's `passed` is True iff there is no hard violation that was not intentionally
+    excepted via `meta { allow: "rule.id,..." }`.
+    """
+    rs = rulesets.get(ruleset) if isinstance(ruleset, str) else ruleset
+    check_scope(ir, rs)
+    view = ScoreView(ir)
+    allow = parse_allow(ir.meta.get("allow"))
+    found: list[Violation] = []
+    for rule in rs.rules:
+        for v in rule.check(view):
+            if is_allowed(v.rule, allow):
+                v = Violation(
+                    v.rule, v.kind, v.location, v.reason, v.fix_candidates, v.related, True
+                )
+            found.append(v)
+    found.sort(key=lambda v: (v.location.time, v.location.track, v.rule))
+    counts: dict[str, int] = {k: 0 for k in RULE_KINDS}
+    counts["excepted"] = 0
+    for v in found:
+        counts["excepted" if v.excepted else v.kind] += 1
+    return {
+        "report_version": REPORT_VERSION,
+        "piece": ir.title,
+        "ruleset": rs.name,
+        "scope": rs.scope_dict(),
+        "tuning": tuning_key(ir.tuning),
+        "passed": counts["hard"] == 0,
+        "counts": counts,
+        "rules": [{"id": r.id, "kind": r.kind, "description": r.description} for r in rs.rules],
+        "allow": sorted(allow),
+        "violations": [v.to_dict() for v in found],
+    }

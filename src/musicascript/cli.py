@@ -49,6 +49,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--ir-out", help="also write the Music IR here")
     c.add_argument("--report", help="write render+analysis report JSON here")
 
+    c = sub.add_parser("validate", help="check .msc or .ir.json against a theory ruleset")
+    c.add_argument("file")
+    c.add_argument("--ruleset", required=True, help="ruleset name, e.g. generic.ranges")
+    c.add_argument("--json", action="store_true", help="print the full JSON report")
+
     c = sub.add_parser("analyze", help="analyze a WAV file")
     c.add_argument("wav")
 
@@ -96,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
             print(json.dumps({"written": [str(f) for f in files], **rep}, indent=2, default=float))
             return 0
+        if a.cmd == "validate":
+            return _validate(a.file, a.ruleset, a.json)
         if a.cmd == "analyze":
             x, sr = sf.read(a.wav, always_2d=True)
             print(json.dumps(analyze(x, sr), indent=2))
@@ -120,6 +127,39 @@ def main(argv: list[str] | None = None) -> int:
         print(f"render error: {e}", file=sys.stderr)
         return 2
     return 0
+
+
+def _validate(file: str, ruleset: str, as_json: bool) -> int:
+    """Exit 0 = passed, 1 = unexcepted hard violations, 2 = ruleset unknown / out of scope."""
+    from musicascript.theory import TheoryError, validate
+
+    if file.endswith(".json"):
+        ir = MusicIR.from_json(_read(file))
+    else:
+        ir, diags = compile_source(_read(file))
+        _print_diags(diags, file, False)
+    try:
+        report = validate(ir, ruleset)
+    except TheoryError as e:
+        if as_json:
+            print(json.dumps({"error": str(e), "ruleset": ruleset}, indent=2))
+        print(f"validate error: {e}", file=sys.stderr)
+        return 2
+    if as_json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        for v in report["violations"]:
+            loc = v["location"]
+            line = loc["line"] if loc["line"] is not None else "?"
+            print(f"{file}:{line}: {v['severity']} [{v['rule']}] {v['reason']}")
+        c = report["counts"]
+        verdict = "passed" if report["passed"] else "FAILED"
+        print(
+            f"{report['ruleset']}: {verdict} (hard {c['hard']}, soft {c['soft']}, "
+            f"statistical {c['statistical']}, aesthetic {c['aesthetic']}, "
+            f"excepted {c['excepted']})"
+        )
+    return 0 if report["passed"] else 1
 
 
 def _asset_loader():  # type: ignore[no-untyped-def]

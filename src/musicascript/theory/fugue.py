@@ -229,26 +229,50 @@ def _from_degree(degree: int, alteration: int, key: Key, scale: tuple[int, ...])
     return key.tonic + 12 * octave + scale[idx] + alteration
 
 
-def diatonic_shift(
-    pitch: int, steps: int, key: str | Key, variant: ScaleVariant = "harmonic"
-) -> int:
-    """Move `pitch` by `steps` scale degrees (a chromatic note keeps its alteration)."""
-    _int("steps", steps, -MAX_STEPS, MAX_STEPS)
-    k = _key(key)
+def _midi_out(pitch: int, what: str) -> int:
+    """`pitch` unchanged if it is a MIDI number 0-127, else TheoryError naming `what`."""
+    if not 0 <= pitch <= 127:
+        raise TheoryError(f"{what} leaves the MIDI range 0-127 (pitch {pitch})")
+    return pitch
+
+
+def _shift(pitch: int, steps: int, k: Key, variant: ScaleVariant) -> int:
+    """`diatonic_shift` without range checks (callers check the final pitch)."""
     sc = scale_of(k, variant)
     deg, alt = _degree(pitch, k, sc)
     return _from_degree(deg + steps, alt, k, sc)
 
 
-def diatonic_invert(
-    pitch: int, axis: int, key: str | Key, variant: ScaleVariant = "harmonic"
-) -> int:
-    """Mirror `pitch` around the scale degree of `axis` (diatonic inversion)."""
-    k = _key(key)
+def _invert(pitch: int, axis: int, k: Key, variant: ScaleVariant) -> int:
+    """`diatonic_invert` without range checks (callers check the final pitch)."""
     sc = scale_of(k, variant)
     deg, alt = _degree(pitch, k, sc)
     adeg, _ = _degree(axis, k, sc)
     return _from_degree(2 * adeg - deg, -alt, k, sc)
+
+
+def diatonic_shift(
+    pitch: int, steps: int, key: str | Key, variant: ScaleVariant = "harmonic"
+) -> int:
+    """Move `pitch` by `steps` scale degrees (a chromatic note keeps its alteration).
+
+    `pitch` and the result must be MIDI numbers 0-127 (`TheoryError` otherwise)."""
+    _int("pitch (MIDI number)", pitch, 0, 127)
+    _int("steps", steps, -MAX_STEPS, MAX_STEPS)
+    out = _shift(pitch, steps, _key(key), variant)
+    return _midi_out(out, f"diatonic_shift({pitch}, {steps})")
+
+
+def diatonic_invert(
+    pitch: int, axis: int, key: str | Key, variant: ScaleVariant = "harmonic"
+) -> int:
+    """Mirror `pitch` around the scale degree of `axis` (diatonic inversion).
+
+    `pitch`, `axis` and the result must be MIDI numbers 0-127 (`TheoryError` otherwise)."""
+    _int("pitch (MIDI number)", pitch, 0, 127)
+    _int("axis (MIDI number)", axis, 0, 127)
+    out = _invert(pitch, axis, _key(key), variant)
+    return _midi_out(out, f"diatonic_invert({pitch}, axis {axis})")
 
 
 # ------------------------------------------------------------------------ answers
@@ -322,7 +346,9 @@ def sequence(
     style: object = "baroque",
     tuning: str = "edo12",
 ) -> Line:
-    """Diatonic sequence: `fragment` and `repeats - 1` copies, each `step` degrees further."""
+    """Diatonic sequence: `fragment` and `repeats - 1` copies, each `step` degrees further.
+
+    Every pitch of the result must be a MIDI number 0-127 (`TheoryError` otherwise)."""
     check_scope(style, tuning)
     _int("repeats", repeats, 1, 16)
     _int("step", step, -MAX_SEQUENCE_STEP, MAX_SEQUENCE_STEP)
@@ -330,7 +356,12 @@ def sequence(
     out: list[Tone] = []
     for r in range(repeats):
         for t in fragment:
-            p = None if t.pitch is None else diatonic_shift(t.pitch, r * step, k, variant)
+            p = None
+            if t.pitch is not None:
+                p = _midi_out(
+                    _shift(t.pitch, r * step, k, variant),
+                    f"sequence (repeat {r + 1} of {repeats}, step {step})",
+                )
             out.append(Tone(p, t.beats))
     return tuple(out)
 
@@ -712,9 +743,14 @@ def exposition(
     if episode_repeats:
         t0 = n * length
         lead = entries[0]
-        seq = sequence(
-            _transpose(frag, lead.transposition), k, repeats=episode_repeats, step=episode_step
-        )
+        try:
+            seq = sequence(
+                _transpose(frag, lead.transposition), k, repeats=episode_repeats, step=episode_step
+            )
+        except TheoryError as e:
+            raise TheoryError(
+                f"the episode {e}; use fewer episode_repeats or a smaller episode_step"
+            ) from None
         tex.place(lead.voice, t0, seq, "episode")
         for j in range(1, n):
             v = entries[j].voice
@@ -961,8 +997,8 @@ class CanonResult:
 
 def _canon_transform(k: Key, steps: int, inversion: bool, axis: int | None) -> Callable[[int], int]:
     def f(p: int) -> int:
-        q = diatonic_invert(p, axis, k, "natural") if inversion and axis is not None else p
-        return diatonic_shift(q, steps, k, "natural")
+        q = _invert(p, axis, k, "natural") if inversion and axis is not None else p
+        return _shift(q, steps, k, "natural")
 
     return f
 

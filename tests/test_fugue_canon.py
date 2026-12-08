@@ -468,6 +468,34 @@ def test_bad_pitches_steps_and_limits_are_rejected() -> None:
             SearchLimits(**bad)  # type: ignore[arg-type]
 
 
+def test_issue_85_shift_invert_and_sequence_stay_in_midi_range() -> None:
+    with pytest.raises(TheoryError, match="MIDI range 0-127"):
+        F.diatonic_shift(120, 70, "C major")  # used to return 240
+    assert F.diatonic_shift(125, 1, "C major") == 127  # F9 -> G9: the top is fine
+    with pytest.raises(TheoryError, match=r"pitch 128\)"):
+        F.diatonic_shift(126, 1, "C major")  # F#9 -> G#9 = 128
+    with pytest.raises(TheoryError, match=r"pitch -1\)"):
+        F.diatonic_shift(0, -1, "C major")  # C-1 -> B-2
+    for bad in (128, -1, True):
+        with pytest.raises(TheoryError):
+            F.diatonic_shift(bad, 0, "C major")
+    assert F.diatonic_invert(127, 127, "C major") == 127
+    with pytest.raises(TheoryError, match="MIDI range 0-127"):
+        F.diatonic_invert(0, 120, "C major")
+    with pytest.raises(TheoryError):
+        F.diatonic_invert(60, 128, "C major")
+    top = F.sequence(F.make_line([(125, 1)]), "C major", repeats=2, step=1)
+    assert [t.pitch for t in top] == [125, 127]
+    with pytest.raises(TheoryError, match=r"repeat 2 of 2.*pitch 128\)"):
+        F.sequence(F.make_line([(126, 1)]), "C major", repeats=2, step=1)
+
+
+def test_issue_85_episode_out_of_range_raises_theory_error() -> None:
+    subject = [("C5", 1), ("D5", 1), ("E5", 1), ("C5", 1)]
+    with pytest.raises(TheoryError, match="episode.*MIDI range 0-127"):
+        F.exposition(subject, "C major", episode_repeats=8, episode_step=7)
+
+
 def test_canon_from_leader_keeps_chromatic_notes_in_minor() -> None:
     # C minor: A natural and B natural (raised 6th/7th) stay raised an octave below
     c = F.canon_from_leader([("C4", 1), ("A4", 1), ("B4", 1)], "C minor", interval_steps=-7)

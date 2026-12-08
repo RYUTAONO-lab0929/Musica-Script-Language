@@ -1,0 +1,59 @@
+# Bach's fugues as a work group (issue #17). Literature-based; no corpus statistics.
+format_version: "0.1.0"
+id: composer.bach.fugue
+kind: work-group
+name: J. S. Bach — fugues
+parent: composer.bach
+summary: >-
+  Keyboard and other fugues, centred on the two books of The Well-Tempered Clavier and The
+  Art of Fugue. Descriptive profile; no fugue analysis tool exists yet.
+scope:
+  styles: [baroque]
+  period: {start: 1685, end: 1750, label: "late Baroque"}
+dimensions:
+  form:
+    - id: well-tempered-clavier
+      statement: >-
+        The Well-Tempered Clavier comprises two books, each of twenty-four preludes and
+        fugues, one pair in each major and minor key.
+      sources: [{id: SRC-LEDBETTER-2002}]
+      status: established
+      confidence: high
+    - id: exposition-and-episodes
+      statement: >-
+        A fugue opens with an exposition in which each voice enters in turn with the subject
+        or its answer (at the fifth, either exact or adjusted as a tonal answer); later
+        entries alternate with episodes, often sequential, that modulate between keys.
+      sources: [{id: SRC-LEDBETTER-2002}]
+      status: established
+      confidence: medium
+  counterpoint:
+    - id: invertible-counterpoint
+      statement: >-
+        Subjects are combined with countersubjects written in invertible counterpoint, so
+        either line can be the upper one; stretto (overlapping entries) appears in many fugues.
+      sources: [{id: SRC-LEDBETTER-2002}]
+      status: established
+      confidence: medium
+  motif_development:
+    - id: subject-transformations
+      statement: >-
+        Subjects are transformed by inversion, augmentation and diminution; The Art of Fugue
+        develops one subject through such transformations across the whole collection.
+      sources: [{id: SRC-WOLFF-2000}, {id: SRC-LEDBETTER-2002}]
+      status: established
+      confidence: medium
+      algorithms:
+        - {id: theory.rhythm.augment, status: implemented}
+        - {id: theory.rhythm.diminish, status: implemented}
+limitations:
+  - >-
+    Literature-based; sources identified by bibliographic record only, claims general and
+    unquoted. No openly licensed fugue corpus was processed, so no statistic is given.
+  - >-
+    Supported features: rhythmic augmentation/diminution of duration lists
+    (theory.rhythm). Not supported yet: subject/answer detection, tonal-answer adjustment,
+    stretto detection, fugue generation.
+  - >-
+    No voice-leading ruleset is bound: the chorale rules assume four vocal voices and are not
+    validated against fugal textures.

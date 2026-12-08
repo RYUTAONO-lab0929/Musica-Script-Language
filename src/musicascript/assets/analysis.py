@@ -218,6 +218,91 @@ def _tempo(strength: Array, fps: float) -> tuple[float, float | None]:
     return conf, 60.0 * fps / lag
 
 
+def _onset_energy_db(mono: Array) -> Array:
+    """dB energy of the 1024/256 onset frames of `mono` preceded by one frame of silence.
+    Computed in chunks of frames so memory stays bounded for long material (each row's mean
+    is independent of the chunking, so the values do not depend on it)."""
+    xp = np.concatenate([np.zeros(ONSET_FRAME), mono])
+    frames = _frames(xp, ONSET_FRAME, ONSET_HOP)
+    step = 4096
+    e = np.concatenate(
+        [np.mean(frames[i : i + step] ** 2, axis=1) for i in range(0, len(frames), step)]
+    )
+    return np.asarray(_db(e), dtype=np.float64)
+
+
+def _onset_frames(mono: Array, sr: float) -> tuple[list[int], Array, Array]:
+    """Onset frame indices (see `_onsets_and_tempo`), the frame energies in dB and the mask of
+    frames within ONSET_FLOOR_DB of the loudest. Frame i covers mono[i*HOP - FRAME : i*HOP]."""
+    lookback = max(1, int(round(ONSET_MIN_GAP_S * sr / ONSET_HOP)))
+    e_db = _onset_energy_db(mono)
+    loud = e_db >= e_db.max() - ONSET_FLOOR_DB
+    onsets: list[int] = []
+    rising_prev = False
+    for i in range(1, len(e_db)):
+        prev_min = e_db[max(0, i - lookback) : i].min()
+        rising = bool(loud[i] and e_db[i] - prev_min >= ONSET_RISE_DB)
+        # only the first frame of a rise counts (a slow attack is one onset, not several)
+        if rising and not rising_prev and (not onsets or (i - onsets[-1]) >= lookback):
+            onsets.append(i)
+        rising_prev = rising
+    return onsets, e_db, loud
+
+
+# sample-accurate refinement of an onset frame (used for slicing, not for the descriptors)
+REFINE_FRAME = 32
+REFINE_HOP = 8
+
+
+def _refine_onset(mono: Array, frame: int, lo: int, floor_db: float) -> int:
+    """Sample position of the rise inside onset frame `frame` (which covers
+    mono[frame*HOP - FRAME : frame*HOP]): the start of the first 32-sample sub-frame (hop 8)
+    whose energy is >= ONSET_RISE_DB above the lowest sub-frame energy before it in that
+    window and within ONSET_FLOOR_DB of the loudest onset frame. Sub-frames start no earlier
+    than `lo` (the previous onset). Falls back to the frame centre if no sub-frame rises."""
+    end = frame * ONSET_HOP
+    a = max(lo, end - ONSET_FRAME - REFINE_FRAME)
+    seg = mono[a:end]
+    if len(seg) < 2 * REFINE_FRAME:
+        return max(lo, end - ONSET_FRAME // 2)
+    sub = _frames(seg, REFINE_FRAME, REFINE_HOP)
+    e = _db(np.mean(sub**2, axis=1))
+    run_min = np.minimum.accumulate(e)
+    ok = np.flatnonzero((e[1:] - run_min[:-1] >= ONSET_RISE_DB) & (e[1:] >= floor_db)) + 1
+    if len(ok) == 0:
+        return max(lo, end - ONSET_FRAME // 2)
+    return int(a + ok[0] * REFINE_HOP)
+
+
+def detect_onsets(mono: Array, sr: float) -> npt.NDArray[np.int64]:
+    """Onset positions (sample indices at `sr`, ascending) of a mono signal.
+
+    Uses exactly the onset detector of the `onset_count` descriptor (1024/256 frames rising
+    >= 9 dB above the minimum of the previous 50 ms, within 50 dB of the loudest frame,
+    >= 50 ms apart, signal preceded by silence; DC removed; rates above 48 kHz are analysed
+    at ~48 kHz), then refines each onset frame to the sample where the energy rise starts
+    (`_refine_onset`; tested on synthetic bursts to within 1 ms). Deterministic."""
+    _check_rate(sr)
+    x = np.asarray(mono, dtype=np.float64)
+    if len(x) == 0 or not np.all(np.isfinite(x)):
+        return np.zeros(0, dtype=np.int64)
+    xa, asr = _to_analysis_rate(x, sr)
+    xa = xa - float(xa.mean())
+    if float(np.max(np.abs(xa))) <= SILENCE_PEAK:
+        return np.zeros(0, dtype=np.int64)
+    frames, e_db, _ = _onset_frames(xa, asr)
+    floor_db = float(e_db.max()) - ONSET_FLOOR_DB
+    out: list[int] = []
+    lo = 0
+    for f in frames:
+        pos = _refine_onset(xa, f, lo, floor_db)
+        out.append(pos)
+        lo = pos + 1
+    scale = sr / asr
+    res = np.unique(np.clip(np.round(np.array(out, dtype=np.float64) * scale), 0, len(x) - 1))
+    return res.astype(np.int64)
+
+
 def _onsets_and_tempo(mono: Array, sr: float, duration: float) -> dict[str, Any]:
     """Onsets: frames (1024/256) whose energy rises >= 9 dB above the minimum of the previous
     50 ms and are within 50 dB of the loudest frame; only the first frame of each such rise
@@ -231,19 +316,7 @@ def _onsets_and_tempo(mono: Array, sr: float, duration: float) -> dict[str, Any]
     tempo_confidence is the autocorrelation at that lag divided by the zero-lag value (in
     [0, 1]); tempo_bpm is only reported when there are >= 4 onsets and the confidence is
     >= 0.3 (i.e. the material is rhythmic)."""
-    lookback = max(1, int(round(ONSET_MIN_GAP_S * sr / ONSET_HOP)))
-    xp = np.concatenate([np.zeros(ONSET_FRAME), mono])
-    e_db = _db(np.mean(_frames(xp, ONSET_FRAME, ONSET_HOP) ** 2, axis=1))
-    loud = e_db >= e_db.max() - ONSET_FLOOR_DB
-    onsets: list[int] = []
-    rising_prev = False
-    for i in range(1, len(e_db)):
-        prev_min = e_db[max(0, i - lookback) : i].min()
-        rising = bool(loud[i] and e_db[i] - prev_min >= ONSET_RISE_DB)
-        # only the first frame of a rise counts (a slow attack is one onset, not several)
-        if rising and not rising_prev and (not onsets or (i - onsets[-1]) >= lookback):
-            onsets.append(i)
-        rising_prev = rising
+    onsets, e_db, loud = _onset_frames(mono, sr)
     rate = len(onsets) / duration if duration > 0 else 0.0
 
     fps = sr / ONSET_HOP

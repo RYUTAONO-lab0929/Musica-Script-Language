@@ -3,7 +3,13 @@
 The IR refers to assets by registry id only; paths never leave the local registry.
 """
 
-from .analysis import analyze_file, analyze_registry, analyze_signal, get_analysis
+from .analysis import (
+    analyze_file,
+    analyze_registry,
+    analyze_signal,
+    detect_onsets,
+    get_analysis,
+)
 from .config import AssetConfigError, Root, config_path, home_dir, load_roots, registry_path
 from .loader import AssetError, load_asset, resolve_path
 from .registry import (
@@ -25,6 +31,7 @@ __all__ = [
     "analyze_file",
     "analyze_registry",
     "analyze_signal",
+    "detect_onsets",
     "get_analysis",
     "parse_query",
     "search_samples",

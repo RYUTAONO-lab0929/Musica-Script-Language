@@ -1,0 +1,25 @@
+{
+  "source": "synthetic test fixture (not a real chorale)",
+  "pieces": [
+    {
+      "id": "synthetic-clean",
+      "key": "C major",
+      "voices": [
+        [{"onset": 0, "dur": 1, "midi": 72}, {"onset": 1, "dur": 1, "midi": 72}, {"onset": 2, "dur": 1, "midi": 71}, {"onset": 3, "dur": 1, "midi": 72, "fermata": true}],
+        [{"onset": 0, "dur": 1, "midi": 64}, {"onset": 1, "dur": 1, "midi": 65}, {"onset": 2, "dur": 1, "midi": 62}, {"onset": 3, "dur": 1, "midi": 64}],
+        [{"onset": 0, "dur": 1, "midi": 55}, {"onset": 1, "dur": 1, "midi": 57}, {"onset": 2, "dur": 1, "midi": 55}, {"onset": 3, "dur": 1, "midi": 55}],
+        [{"onset": 0, "dur": 1, "midi": 48}, {"onset": 1, "dur": 1, "midi": 53}, {"onset": 2, "dur": 1, "midi": 43}, {"onset": 3, "dur": 1, "midi": 48}]
+      ]
+    },
+    {
+      "id": "synthetic-parallels",
+      "key": "C major",
+      "voices": [
+        [{"onset": 0, "dur": 1, "midi": 72}, {"onset": 1, "dur": 1, "midi": 74, "fermata": true}],
+        [{"onset": 0, "dur": 1, "midi": 64}, {"onset": 1, "dur": 1, "midi": 65}],
+        [{"onset": 0, "dur": 1, "midi": 55}, {"onset": 1, "dur": 1, "midi": 57}],
+        [{"onset": 0, "dur": 1, "midi": 48}, {"onset": 1, "dur": 1, "midi": 50}]
+      ]
+    }
+  ]
+}

@@ -17,7 +17,7 @@ import json
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from .models import LAYOUT_TARGETS, SCHEMA_VERSION, MusicIR
+from .models import AUDIO_FIELDS_040, LAYOUT_TARGETS, SCHEMA_VERSION, MusicIR
 
 RawIR = dict[str, Any]
 Step = Callable[[RawIR], RawIR]
@@ -82,10 +82,30 @@ def _v020_to_v030(data: RawIR) -> RawIR:
     return data
 
 
+def _v030_to_v040(data: RawIR) -> RawIR:
+    """0.3.0 -> 0.4.0 adds optional fields to `AudioEvent` (region `length`, `slice`,
+    `reverse`, `loop`, `loop_xfade`, `stretch`, `pitch`, `gain_db`, `fade_in`, `fade_out`,
+    `fade_shape`) and restricts `asset` to registry-id characters (no paths). Their defaults
+    describe plain playback from `offset`, so the document content is unchanged; only the
+    version string changes. (No 0.3.0 runtime played the asset of an audio event: the
+    standalone renderer sounded the track instrument instead. From 0.4.0 the asset plays.)
+    A document claiming 0.3.0 that already uses a 0.4.0 field is rejected."""
+    tracks = data.get("tracks")
+    for t in tracks if isinstance(tracks, list) else []:
+        events = t.get("events") if isinstance(t, dict) else None
+        for e in events if isinstance(events, list) else []:
+            if isinstance(e, dict) and e.get("kind") == "audio":
+                extra = sorted(AUDIO_FIELDS_040 & set(e))
+                if extra:
+                    raise MigrationError(f"schema 0.3.0 AudioEvent has no {', '.join(extra)}")
+    return data
+
+
 MIGRATIONS: dict[str, Migration] = {
     "0.1.0": Migration("0.2.0", _v010_to_v020),
     "0.2.0": Migration("0.3.0", _v020_to_v030),
-    "0.3.0": Migration("0.3.0", _identity),
+    "0.3.0": Migration("0.4.0", _v030_to_v040),
+    "0.4.0": Migration("0.4.0", _identity),
 }
 
 

@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 02:10 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 01:23 JST (earlier entries were stamped with a wrong, later time) by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -17,17 +17,19 @@ _Last updated: 2026-12-09 02:10 JST by the orchestrator (Claude Code session, /l
 - PR #50: common-practice chorale ruleset + roman-numeral analysis (#13). Off-grid notes are never rounded.
 - PR #51: spatial audio (#11): IR 0.3.0 speakers (stereo, ring8), 2-D VBAP, 1/r distance, 30° gap crossfade, plugin tracks spatialized. Follow-up #57.
 - PR #53: sample analysis + natural-language asset search (#21), numpy/scipy only (ADR-0006).
+- PR #55: post-tonal tools (#14): pcset, serial, modes, isorhythm, tuning intervals. Follow-up #59.
+- PR #56: persistent job history (#44): server lock, retention, redaction. Follow-up #61.
 
 ## In flight (4 agents, each in its own worktree)
-- #14 post-tonal tools (PR #55): fixing review — isorhythm false positives, serial rule P→R elision; Forte table verified correct.
-- #44 job history (PR #56): fixing review — single-server lock, failed final persist, prune outside lock, redaction gaps.
 - #6 Hypothesis property tests (test/6-property-tests).
-- #22 audio material processing F2 (feat/22-audio-material): registry-only sample refs, stretch/pitch-shift/slicing.
+- #22 audio material processing F2 (feat/22-audio-material).
+- #17 Machaut/Bach profiles (feat/17-machaut-bach-profiles): check citations and corpus licenses carefully in review.
+- #7 language v0.2 (feat/7-language-v0.2): sections, seeded choose, pure def with limits, per-note params.
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.
 - robots.txt disallows `/images/`, `/wiki/File:`, `Special:` etc.; only `/api.php` metadata is collected. File bodies: manual download + `import-file`.
-- Collection resumed with merged code after PR #54 (~8,200 files still lacking size/sha1 at 02:10 JST). Command: `uv run python -m musicascript.datasets.imslp --root <SSD>/MusicaScript-Datasets/IMSLP collect --composer "Bach, Johann Sebastian" --composer "Machaut, Guillaume de" --max-works 0`.
+- Collection finished (exit 0): 1,278 works, 24,491 file records, 0 fetch failures, 9 file pages missing on IMSLP, 0 files stored; verify bad=0, integrity_check ok. Command: `uv run python -m musicascript.datasets.imslp --root <SSD>/MusicaScript-Datasets/IMSLP collect --composer "Bach, Johann Sebastian" --composer "Machaut, Guillaume de" --max-works 0`.
 - A pre-existing `catalog.sqlite3` from an unknown earlier run sits next to it; left untouched.
 
 ## Blocked / needs user
@@ -35,7 +37,7 @@ _Last updated: 2026-12-09 02:10 JST by the orchestrator (Claude Code session, /l
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#17 (Machaut/Bach profiles, after #14), #7 (language v0.2), #31 (exports), #15 (canon/fugue, after #14), #18/#19 profiles, #26/#27 AI agent + evaluation, #29/#30 UI, #48, #52, #57.
+#31 (exports), #15 (canon/fugue), #18/#19 profiles, #26/#27 AI agent + evaluation, #29/#30 UI, #48, #52, #57, #59, #61.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

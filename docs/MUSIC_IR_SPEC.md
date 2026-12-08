@@ -13,6 +13,9 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 - Pitch is **frequency in Hz** (+ optional label). MIDI note numbers are derived only at export time, by an adapter.
 - Notes, sound gestures and audio-file playback are peer event kinds; continuous control is a separate first-class list.
 - Assets are referenced by registry id, never by filesystem path (keeps the IR publishable).
+- Every float is **finite**: NaN/±Inf are rejected at validation (`allow_inf_nan=False`), because JSON cannot carry them
+  and a document containing them could not be loaded back. `MusicIR` → JSON → `MusicIR` is an exact round trip
+  (property-tested in `tests/test_properties.py`).
 
 ## Top level `MusicIR`
 
@@ -120,7 +123,7 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
 `SectionSpan = {name, start, end, occurrence}` with absolute seconds, `end > start`, and `occurrence` = how many
 instances of that name have been played so far (1-based; `form [A, B, A]` gives A#1, B#1, A#2). Instances do not
 overlap (validated: each starts at or after the previous end). The span is the section's declared `length`, or the
-end of its last sound; sounds that ring past the span stay in the tracks (the compiler warns, MS293). Events keep
+end of its last sound; sounds that ring past the span stay in the tracks (the compiler warns, MS312). Events keep
 living in `tracks` (a section is structure, not a container), so a runtime that ignores `form` renders the same
 audio. `form` is for analysis, export (rehearsal marks, Ableton locators) and explanation.
 

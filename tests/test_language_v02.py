@@ -132,7 +132,7 @@ def test_section_beats_follow_the_tempo_ramp() -> None:
 @pytest.mark.parametrize(
     ("form", "code"),
     [
-        ("form [Z]", "MS290"),
+        ("form [Z]", "MS310"),
         ("form [X * 0]", "MS263"),
         ("form [X * 2001]", "MS263"),
         ("form [X] form [Y]", "MS201"),
@@ -147,9 +147,9 @@ def test_section_errors() -> None:
         'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } '
         "section X length 1b { nope { at 0b: seq [C4:1b] } } }"
     )
-    assert "MS291" in [d.code for d in check_source(unknown_part)]
+    assert "MS311" in [d.code for d in check_source(unknown_part)]
     empty = 'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } section X { } }'
-    assert "MS294" in [d.code for d in check_source(empty)]
+    assert "MS313" in [d.code for d in check_source(empty)]
     twice = (
         'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } '
         "section X length 1b { } section X length 1b { } }"
@@ -168,7 +168,7 @@ def test_overlong_section_material_warns() -> None:
         "section X length 1b { a { at 0b: seq [C4:3b] } } form [X * 3] }"
     )
     _, diags = compile_source(src)
-    assert [d.code for d in diags] == ["MS293"]  # reported once, not per repeat
+    assert [d.code for d in diags] == ["MS312"]  # reported once, not per repeat
 
 
 # ------------------------------------------------------------------ choose and seeds
@@ -238,6 +238,9 @@ def test_choose_errors(body: str) -> None:
 def test_invalid_seed() -> None:
     assert "MS212" in codes("at 0s: tone 1s", decl="meta { seed: 1.5 }")
     assert "MS212" in codes("at 0s: tone 1s", decl="meta { seed: -2 }")
+    assert "MS212" in codes("at 0s: tone 1s", decl="meta { seed: 9007199254740993 }")
+    assert "MS212" in codes("at 0s: tone 1s", decl="meta { seed: 9007199254740992 }")
+    assert comp("at 0s: tone 1s", decl="meta { seed: 9007199254740991 }").seed == 2**53 - 1
     with pytest.raises(MusicaError):
         compile_source(BASE.format(decl="", body="at 0s: tone 1s"), seed=-1)
 

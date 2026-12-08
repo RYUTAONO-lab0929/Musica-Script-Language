@@ -22,7 +22,9 @@ ParamValue = float | str | list[float]
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # allow_inf_nan=False: NaN/Inf would serialise to JSON `null` and the document could not
+    # be loaded again, so every IR float must be finite.
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class SourceRef(_Strict):

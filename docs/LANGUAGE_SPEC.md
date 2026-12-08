@@ -73,7 +73,7 @@ A tempo map converts beats to seconds: constant tempo, or a linear tempo ramp ov
 
 ### Pitch and tuning
 `frequency(name, cents, tuning)` (in `musicascript.tuning`) is the only place where note names become frequencies:
-- `edo(n)`: the 12 spelled names map to the nearest step of n-EDO relative to `a4`.
+- `edo(n)`: the 12 spelled names map to the nearest step of n-EDO relative to `a4`. A name exactly halfway between two steps (e.g. `D#4` in 19-EDO) takes the upper step, so the same spelling is always exactly an octave apart in adjacent octaves.
 - `ratios` / `cents`: one octave starting at C (step 0 = 1/1 or 0 c). Note names require 12 steps; other sizes use `^n`.
 Transformations operate on frequency (`transpose` multiplies by 2^(cents/1200); `invert` reflects geometrically around the axis), so they are tuning-neutral.
 
@@ -196,15 +196,15 @@ section B { lead { repeat 4 every 1b from 0b: seq [C4:1b] } }
 form [A * 2, B, A]                             // order and repetition; without form: each section once, in order
 ```
 
-- A section groups material for already declared parts (`<part> { at ... repeat ... }`; unknown part: MS291). Controls
+- A section groups material for already declared parts (`<part> { at ... repeat ... }`; unknown part: MS311). Controls
   (`gain`, curves, …) stay in the `part` declaration and cover the whole piece.
 - `form [X, Y * n, ...]` plays sections back to back from time 0; `* n` repeats (1..2000, MS263; at most 2000 section
-  instances in all). Unknown names: MS290. A second `form` is an error (MS201). Without `form`, sections play once each in
+  instances in all). Unknown names: MS310. A second `form` is an error (MS201). Without `form`, sections play once each in
   declaration order. A part's own `at`/`repeat` statements stay at absolute times and are merged with the form.
 - Each instance starts where the previous one ends. Its span is `length` (a duration measured where the instance starts,
   so `b` follows tempo ramps), or, without `length`, the end of its last sound. Material sounding past `length` is
-  kept and overlaps the next section (warning MS293, once per section). A section with neither material nor length is
-  an error (MS294).
+  kept and overlaps the next section (warning MS312, once per section). A section with neither material nor length is
+  an error (MS313).
 - Inside a section, a position in `b` counts beats from the beat at which the instance starts; `s`/`ms` are seconds
   from its start.
 - Every instance is evaluated anew, so `choose` inside a repeated section can differ per repeat.
@@ -221,7 +221,7 @@ Only the picked candidate is evaluated. Errors: MS265.
 Reproducibility: draw *k* of the *n*-th `choose` call in the source (counted in source order) is
 `SHA-256("musicascript/choose|<seed>|<n>|<k>")` read as a fraction in [0, 1). The seed is the `--seed` compile option
 (`musica check|compile|render --seed N`, `compile_source(src, seed=N)`) if given, else `meta { seed: N }`, else 0; it
-must be a non-negative integer (MS212) and is written to the IR's `seed`. Consequences (tested):
+must be an integer 0..2^53−1 (MS212; source numbers are floats, so larger integers would not be read exactly) and is written to the IR's `seed`. Consequences (tested):
 - same source + same seed → byte-identical Music IR; a different seed generally gives different choices;
 - reformatting (`musica fmt`) never changes the choices, and adding or removing a `choose` call only renumbers the calls
   after it;
@@ -299,7 +299,7 @@ statements of `transpose(m, k)` (48 000 notes) take 288 001 steps (tested).
 | MS207 | (warning) `elevation` on a horizontal layout does not change the standalone render |
 | MS208 | plugin bus effect in a piece with more than 2 channels |
 | MS210–211 | tuning / tempo errors |
-| MS212 | seed is not a non-negative integer |
+| MS212 | seed is not an integer in 0..2^53−1 |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |
 | MS240–242 | pitch errors |
@@ -316,16 +316,16 @@ statements of `transpose(m, k)` (48 000 notes) take 288 001 steps (tested).
 | MS286 | bus control names no effect of that bus, or an ambiguous one (use `<kind>_<n>`) |
 | MS287 | effect parameter cannot be controlled continuously |
 | MS288 | the same target is controlled twice |
-| MS290 | `form` names an unknown section |
-| MS291 | a section uses an unknown part |
-| MS293 | (warning) a section's material sounds past its `length` |
-| MS294 | a section has neither material nor `length` |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
+| MS310 | `form` names an unknown section |
+| MS311 | a section uses an unknown part |
+| MS312 | (warning) a section's material sounds past its `length` |
+| MS313 | a section has neither material nor `length` |
 | MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |
+| MS905 | bus has more than 16 effects or 64 controls |
 | MS906 | `def` recursion deeper than 64 |
 | MS907 | evaluation step budget exceeded |
-| MS905 | bus has more than 16 effects or 64 controls |
 
 ## 7. Tooling
 

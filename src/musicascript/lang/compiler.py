@@ -32,6 +32,7 @@ MAX_EVAL_STEPS = 1_000_000  # expression evaluation steps per compilation
 MAX_DEF_PARAMS = 16
 MAX_CHOICES = 256  # candidates of one choose(...)
 MAX_NOTE_PARAMS = 32  # entries of one per-note parameter map
+MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
 MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
 BUILTIN_FUNCTIONS = ("transpose", "retrograde", "invert", "augment", "concat", "loop", "choose")
 MAX_FX_PER_BUS = 16  # same caps as the standalone runtime (each curved effect is a full pass)
@@ -48,12 +49,16 @@ class TempoMap:
         self.bpm1 = bpm1 if bpm1 is not None else bpm0
         self.ramp = ramp_beats if bpm1 is not None and bpm1 != bpm0 else 0.0
 
+    def __repr__(self) -> str:
+        return f"TempoMap(bpm0={self.bpm0!r}, bpm1={self.bpm1!r}, ramp_beats={self.ramp!r})"
+
     def seconds(self, beat: float) -> float:
         if self.ramp <= 0:
             return beat * 60.0 / self.bpm0
         k = (self.bpm1 - self.bpm0) / self.ramp
         b = min(beat, self.ramp)
-        t = 60.0 / k * math.log((self.bpm0 + k * b) / self.bpm0)
+        # log1p/expm1 keep full precision when bpm1 is close to bpm0 (k -> 0)
+        t = 60.0 / k * math.log1p(k * b / self.bpm0)
         if beat > self.ramp:
             t += (beat - self.ramp) * 60.0 / self.bpm1
         return t
@@ -64,7 +69,7 @@ class TempoMap:
         k = (self.bpm1 - self.bpm0) / self.ramp
         t_ramp = self.seconds(self.ramp)
         if seconds <= t_ramp:
-            return (self.bpm0 * math.exp(k * seconds / 60.0) - self.bpm0) / k
+            return self.bpm0 * math.expm1(k * seconds / 60.0) / k
         return self.ramp + (seconds - t_ramp) * self.bpm1 / 60.0
 
     def segments(self) -> list[IR.TempoSegment]:
@@ -405,7 +410,7 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if isinstance(tonic, A.NotePitch):
         try:
             tonic_hz = T.frequency(tonic.name, tonic.cents, t)
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             diags.append(Diagnostic("MS210", "error", str(e), *tonic.span))
     if tonic_hz is None:
         try:
@@ -594,6 +599,8 @@ def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]
         ctx.err("MS241", f"pitch must be a note, ^degree or Hz, got unit '{p.unit}'", p.span)
     except ValueError as e:
         ctx.err("MS242", str(e), p.span)
+    except OverflowError:  # e.g. ^100000 in edo(1)
+        ctx.err("MS240", "pitch is far outside the audible range", p.span)
     return None, None
 
 
@@ -615,17 +622,21 @@ def _pitch_freq(
 
 # ---------------------------------------------------------------- v0.2 declarations
 def _seed(piece: A.Piece, override: int | None, ctx: _Ctx) -> int:
-    """The effective seed: the compile option if given, else `meta { seed: n }`, else 0."""
+    """The effective seed: the compile option if given, else `meta { seed: n }`, else 0.
+
+    Seeds are integers 0..2**53-1: source numbers are read as floats, which are exact only up
+    to 2**53, so a larger written seed would silently become another seed.
+    """
     if override is not None:
-        if override < 0:
-            ctx.err("MS212", f"seed must be a non-negative integer, got {override}")
+        if not 0 <= override <= MAX_SEED:
+            ctx.err("MS212", f"seed must be an integer 0..2^53-1, got {override}")
             return 0
         return override
     v = piece.meta.get("seed")
     if v is None:
         return 0
-    if not isinstance(v, A.Number) or v.value < 0 or v.value != int(v.value):
-        ctx.err("MS212", "meta seed must be a non-negative integer", getattr(v, "span", piece.span))
+    if not isinstance(v, A.Number) or not 0 <= v.value <= MAX_SEED or v.value != int(v.value):
+        ctx.err("MS212", "meta seed must be an integer 0..2^53-1", getattr(v, "span", piece.span))
         return 0
     return int(v.value)
 
@@ -1025,7 +1036,11 @@ def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None
             if not isinstance(iv, A.Quantity) or iv.unit not in ("st", "c"):
                 ctx.err("MS261", "transpose interval must be in st (semitone=100c) or c", c.span)
                 return notes
-            ratio = 2 ** ((iv.value * (100 if iv.unit == "st" else 1)) / 1200)
+            try:
+                ratio = 2 ** ((iv.value * (100 if iv.unit == "st" else 1)) / 1200)
+            except OverflowError:
+                ctx.err("MS261", f"transpose interval {iv.value:g}{iv.unit} is too large", c.span)
+                return []
             return [_scale(n, ratio) for n in notes]
         if fn == "invert":
             ax = need(1, "axis pitch")
@@ -1081,6 +1096,21 @@ def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None
     return out
 
 
+def _in_ir_range(f: float, ctx: _Ctx, span: A.Span) -> bool:
+    """Sounding frequencies must fit the IR (0 < f < 24000 Hz). Transforms (transpose,
+    invert) and high degrees can leave that range even when every written pitch is valid;
+    report it as a diagnostic instead of failing IR validation."""
+    if math.isfinite(f) and 0 < f < 24000:
+        return True
+    ctx.err(
+        "MS240",
+        f"resulting frequency {f:g} Hz is outside 0..24000 Hz",
+        span,
+        "a transpose/invert or scale degree moved this pitch out of range",
+    )
+    return False
+
+
 def _scale(n: _Note, ratio: float) -> _Note:
     return _Note(
         n.freq * ratio if n.freq else None,
@@ -1121,6 +1151,8 @@ def _place(
     if isinstance(ev.expr, A.Tone):
         dur = _dur_seconds_at(ev.expr.dur, start, ctx)
         f = _pitch_freq(ev.expr.pitch, ctx, {}, 0)[0] if ev.expr.pitch is not None else None
+        if f is not None and not _in_ir_range(f, ctx, span):
+            return
         if start + dur > MAX_DURATION_S:
             ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
             return
@@ -1149,6 +1181,8 @@ def _place(
             beat = ctx.tempo.beats(t)
             params = dict(n.params)
             for f in (n.freq, *n.chord):
+                if not _in_ir_range(f, ctx, span):
+                    continue
                 src = IR.SourceRef(line=n.line, beat=round(beat, 6))
                 if pitched:
                     events.append(
@@ -1238,7 +1272,7 @@ def _form(
         for sp in decl.parts:
             if sp.part not in declared_parts:
                 ctx.err(
-                    "MS291",
+                    "MS311",
                     f"section '{decl.name}' uses unknown part '{sp.part}'",
                     sp.span,
                     "declare it with 'part <name> on <instrument> { }'",
@@ -1255,7 +1289,7 @@ def _form(
     for it in items:
         if it.section not in sections:
             ctx.err(
-                "MS290",
+                "MS310",
                 f"form names unknown section '{it.section}'",
                 it.span,
                 f"sections: {', '.join(sorted(sections)) or '(none)'}",
@@ -1294,7 +1328,7 @@ def _form(
                 if material_end > end + 1e-9 and sec.name not in warned:
                     warned.add(sec.name)
                     ctx.warn(
-                        "MS293",
+                        "MS312",
                         f"material of section '{sec.name}' sounds past its length "
                         "(it overlaps the next section)",
                         sec.span,
@@ -1303,7 +1337,7 @@ def _form(
                 end = material_end
             if end <= origin:
                 ctx.err(
-                    "MS294",
+                    "MS313",
                     f"section '{sec.name}' has no material and no length",
                     sec.span,
                     "give it 'length <time>' or some at/repeat statements",

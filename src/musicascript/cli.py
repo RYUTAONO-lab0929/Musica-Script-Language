@@ -292,7 +292,11 @@ def _export(file: str, formats: str, out: str) -> int:
         _print_diags(diags, file, False)
         kind = "msc"
     name = None if file == "-" else Path(file).name
-    outcome = export_ir(ir, Path(out), fmts, source_name=name, source_kind=kind)
+    try:
+        outcome = export_ir(ir, Path(out), fmts, source_name=name, source_kind=kind)
+    except ExportError as e:
+        print(f"export error: {e}", file=sys.stderr)
+        return 2
     for r in outcome.results:
         line = f"{r.format}: {r.status}"
         if r.files:

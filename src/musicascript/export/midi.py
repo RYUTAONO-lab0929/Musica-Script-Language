@@ -42,6 +42,7 @@ from .timing import TempoReader
 PPQ = 480
 BEND_RANGE_SEMITONES = 2
 RAMP_STEP_BEATS = 1 / 8
+MAX_ONSET_ERROR_S = 1e-3  # above this the onset difference is reported as a warning
 PERCUSSION_CHANNEL = 9
 CHANNELS = [c for c in range(16) if c != PERCUSSION_CHANNEL]
 STRATEGY = (
@@ -61,7 +62,7 @@ class _Note:
     velocity: int
     start_s: float
     channel: int = -1
-    error_cents: float = 0.0  # residual pitch error after bend quantisation / conflicts
+    error_cents: float = 0.0  # sounding minus IR pitch (bend quantisation, channel conflicts)
 
 
 @dataclass
@@ -180,13 +181,15 @@ def _tempo_events(tempo: TempoReader) -> list[tuple[int, int]]:
         if p.ramp <= 0:
             put(p.start_beat, p.bpm0)
             continue
-        n = math.ceil(p.ramp / RAMP_STEP_BEATS - 1e-9)
+        end = min(p.ramp, p.span)  # a ramp cut by the next segment stops there
+        n = math.ceil(end / RAMP_STEP_BEATS - 1e-9)
         for i in range(n):
             b0 = i * RAMP_STEP_BEATS
-            b1 = min((i + 1) * RAMP_STEP_BEATS, p.ramp)
+            b1 = min((i + 1) * RAMP_STEP_BEATS, end)
             dt = p.seconds_into(b1) - p.seconds_into(b0)
             put(p.start_beat + b0, (b1 - b0) * 60.0 / dt)
-        put(p.start_beat + p.ramp, p.bpm1)
+        if p.ramp < p.span:
+            put(p.start_beat + p.ramp, p.bpm1)
     out = sorted(ev.items())
     if not out or out[0][0] != 0:
         out.insert(0, (0, out[0][1] if out else 500_000))
@@ -247,7 +250,7 @@ def export_midi(ir: MusicIR) -> tuple[bytes | None, FormatResult]:
                 zero_vel += 1
             vel = max(1, min(127, round(e.velocity * 127)))
             n = _Note(i, start, end, key, b, vel, e.start)
-            n.error_cents = cents - _bend_cents(b)
+            n.error_cents = _bend_cents(b) - cents  # sounding minus IR pitch
             notes.append(n)
     if out_of_range:
         res.warnings.append(f"{out_of_range} note(s) outside MIDI keys 0..127 were not written")
@@ -317,6 +320,12 @@ def export_midi(ir: MusicIR) -> tuple[bytes | None, FormatResult]:
     data = header + b"".join(chunks)
 
     timing_err = max(abs(tick_seconds(n.start, tempos) - n.start_s) for n in notes)
+    if timing_err > MAX_ONSET_ERROR_S:
+        res.warnings.append(
+            f"MIDI onsets differ from the IR by up to {timing_err * 1000:.1f} ms (the IR tempo "
+            "map's segment start times do not match its bpm curve, or a tempo change is finer "
+            "than the 1/8-beat tempo steps)"
+        )
     res.details = {
         "ticks_per_quarter": PPQ,
         "beat_unit": "quarter note",

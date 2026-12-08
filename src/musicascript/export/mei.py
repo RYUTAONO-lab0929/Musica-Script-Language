@@ -48,7 +48,8 @@ def _item(layer: ET.Element, it: Item) -> None:
             na.update(attrs)
         acc = round(sp.alter)
         if acc:
-            na["accid"] = _ACCID[acc]
+            # a tied continuation is not re-inflected: the accidental is only gestural
+            na["accid.ges" if it.tie_stop else "accid"] = _ACCID[acc]
         if tie:
             na["tie"] = tie
         _sub(holder, "note", **na)

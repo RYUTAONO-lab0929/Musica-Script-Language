@@ -21,7 +21,7 @@ from .midi import export_midi
 from .musicxml import export_musicxml
 from .pdf import export_pdf
 from .report import build_report, content_summary, is_electronic, report_markdown
-from .result import ExportError, FormatResult
+from .result import ExportError, FormatResult, safe_write
 from .score import build_score, has_notes
 
 FORMATS = ("midi", "musicxml", "mei", "pdf", "report")
@@ -93,9 +93,24 @@ def _partial_warning(ir: MusicIR) -> str | None:
     if not parts:
         return None
     msg = "not represented (sound, not notes): " + ", ".join(parts)
+    if c["audio_treatments"]:
+        msg += (
+            " (audio treatments: "
+            + ", ".join(f"{k} x{v}" for k, v in c["audio_treatments"].items())
+            + ")"
+        )
     if c["tracks_without_notes"]:
         msg += "; tracks left out: " + ", ".join(c["tracks_without_notes"])
     return msg
+
+
+def _prepare_outdir(outdir: Path) -> None:
+    if outdir.exists() and not outdir.is_dir():
+        raise ExportError(f"output path {outdir.name!r} exists and is not a directory")
+    try:
+        outdir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ExportError(f"cannot create output directory {outdir.name!r}: {e.strerror}") from e
 
 
 def export_ir(
@@ -106,9 +121,14 @@ def export_ir(
     source_name: str | None = None,
     source_kind: str = "ir",
 ) -> ExportOutcome:
-    """Write the requested formats into `outdir` and return what happened per format."""
+    """Write the requested formats into `outdir` and return what happened per format.
+
+    Raises `ExportError` for an invalid request or an unusable output directory. A file
+    that cannot be written (e.g. the target is a symlink, which is never followed) makes that
+    format `failed`; the other formats are still exported.
+    """
     fmts = parse_formats(",".join(formats))
-    outdir.mkdir(parents=True, exist_ok=True)
+    _prepare_outdir(outdir)
     stem = _stem(source_name, ir.title)
     score = build_score(ir) if has_notes(ir) else None
     results: list[FormatResult] = []
@@ -122,7 +142,6 @@ def export_ir(
         if score is None:
             results.append(FormatResult(fmt, "skipped", reason=_electronic_reason(ir, fmt)))
             continue
-        path = outdir / (stem + _EXT[fmt])
         data: bytes | None
         if fmt == "midi":
             data, res = export_midi(ir)
@@ -133,16 +152,17 @@ def export_ir(
             data, res = export_mei(ir, score)
         else:
             assert mx is not None and mx[0] is not None
-            res = export_pdf(mx[0], path)
-            if res.status == "written":
-                res.files.append(path.name)
-            results.append(res)
-            continue
+            data, res = export_pdf(mx[0])
         if data is not None:
-            path.write_bytes(data)
-            res.files.append(path.name)
-            if partial:
-                res.warnings.append(partial)
+            path = outdir / (stem + _EXT[fmt])
+            try:
+                safe_write(path, data)
+            except ExportError as e:
+                res.status, res.reason = "failed", str(e)
+            else:
+                res.files.append(path.name)
+                if partial:
+                    res.warnings.append(partial)
         results.append(res)
 
     rep_res = FormatResult("report", "written")
@@ -151,8 +171,13 @@ def export_ir(
         results.append(rep_res)
     report = build_report(ir, results, Path(source_name).name if source_name else None, source_kind)
     if "report" in fmts:
-        (outdir / rep_res.files[0]).write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-        (outdir / rep_res.files[1]).write_text(report_markdown(report), encoding="utf-8")
+        try:
+            safe_write(
+                outdir / rep_res.files[0],
+                (json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode(),
+            )
+            safe_write(outdir / rep_res.files[1], report_markdown(report).encode())
+        except ExportError as e:
+            rep_res.status, rep_res.reason, rep_res.files = "failed", str(e), []
+            report["exports"][-1] = rep_res.to_dict()
     return ExportOutcome(results, report)

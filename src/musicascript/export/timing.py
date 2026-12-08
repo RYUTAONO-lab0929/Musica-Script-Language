@@ -4,7 +4,9 @@ The IR stores every event time in seconds and keeps the tempo map (`MusicIR.temp
 that exporters can recover metric positions. A segment starts at `start_beat` / `start_time`
 and runs at `bpm`; if `bpm_end` differs it ramps linearly *in beats* from `bpm` to `bpm_end`
 over `[start_beat, end_beat]` (closed form, same as the compiler), then stays at `bpm_end`
-until the next segment.
+until the next segment. A ramp that is defined past the next segment's start keeps its
+slope and is cut there (with a warning): the next segment always takes over at its own
+`start_beat` / `start_time`.
 
 Exporters treat one IR beat as one quarter note (the MIDI tempo unit). The language does not
 define a beat's written value; the export report states this assumption.
@@ -26,7 +28,8 @@ class TempoPiece:
     start_time: float
     bpm0: float
     bpm1: float
-    ramp: float  # ramp length in beats (0 = constant tempo)
+    ramp: float  # ramp length in beats as defined (0 = constant tempo); sets the slope
+    span: float = math.inf  # beats until the next segment takes over (may cut the ramp)
 
     def seconds_into(self, x: float) -> float:
         """Seconds elapsed `x` beats after the segment start."""
@@ -66,6 +69,11 @@ class TempoReader:
             bpm1 = s.bpm_end
             if s.bpm_end != s.bpm:
                 end = s.end_beat if s.end_beat is not None else nxt
+                if end is not None and nxt is not None and end > nxt:
+                    self.warnings.append(
+                        f"tempo ramp at beat {s.start_beat:g} is defined up to beat {end:g}, "
+                        f"but the next segment starts at beat {nxt:g}; the ramp is cut there"
+                    )
                 if end is None or end <= s.start_beat:
                     self.warnings.append(
                         f"tempo segment at beat {s.start_beat:g} ramps without an end; "
@@ -74,7 +82,8 @@ class TempoReader:
                     bpm1 = s.bpm
                 else:
                     ramp = end - s.start_beat
-            self.pieces.append(TempoPiece(s.start_beat, s.start_time, s.bpm, bpm1, ramp))
+            span = math.inf if nxt is None else nxt - s.start_beat
+            self.pieces.append(TempoPiece(s.start_beat, s.start_time, s.bpm, bpm1, ramp, span))
 
     def _by_beat(self, beat: float) -> TempoPiece:
         seg = self.pieces[0]

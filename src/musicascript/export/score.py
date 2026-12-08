@@ -9,6 +9,10 @@ From IR note events (seconds) to measures/voices of written note values:
 - Notes with the same quantised onset and end form a chord; overlapping chords go to
   separate voices (greedy, first voice that is free).
 - Notes are split at barlines and into dotted/undotted values from whole to 32nd, tied.
+  The split is greedy (largest value first) and ignores the metre's beat grouping: in 6/8 a
+  note from the 2nd to the 5th eighth is written as a dotted quarter, not as two tied
+  values that show the middle of the bar. The result is a correct duration, not
+  engraving-quality rhythm spelling.
 - `meter` comes from the IR; without one (or with a denominator that is not 1..32 and a power
   of two) 4/4 is used as a notational frame and that is reported.
 - Pitches keep their exact deviation from the 12-semitone grid as a fractional alteration
@@ -108,6 +112,7 @@ def _meter(ir: MusicIR, warnings: list[str]) -> tuple[int, int]:
 
 
 def decompose(units: int) -> list[tuple[int, str, int]]:
+    """Greedy split of a duration into note values (no metric grouping; see module doc)."""
     out: list[tuple[int, str, int]] = []
     while units > 0:
         v = next(nv for nv in NOTE_VALUES if nv[0] <= units)
@@ -210,7 +215,7 @@ def _tempo_marks(tempo: TempoReader, mu: int, n_measures: int) -> list[tuple[int
         k = u // mu
         if k in by:
             by[k].append(TempoMark(u - k * mu, p.bpm0, p.bpm1 if p.ramp > 0 else None))
-        if p.ramp > 0:
+        if 0 < p.ramp < p.span:  # a ramp cut by the next segment has no end mark of its own
             u = round((p.start_beat + p.ramp) * DIV)
             k = u // mu
             if k in by:

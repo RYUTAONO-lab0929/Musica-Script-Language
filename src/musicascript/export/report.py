@@ -27,6 +27,20 @@ ASSUMPTIONS = [
 ]
 
 
+def audio_treatments(ir: MusicIR) -> dict[str, int]:
+    """How many audio events use each source-material treatment (IR 0.4.0)."""
+    audio = [e for t in ir.tracks for e in t.events if isinstance(e, AudioEvent)]
+    counts = {
+        "slice": sum(e.slice is not None for e in audio),
+        "loop": sum(e.loop for e in audio),
+        "reverse": sum(e.reverse for e in audio),
+        "stretch": sum(e.stretch != 1.0 for e in audio),
+        "pitch": sum(e.pitch != 0.0 for e in audio),
+        "rate": sum(e.rate != 1.0 for e in audio),
+    }
+    return {k: v for k, v in counts.items() if v}
+
+
 def content_summary(ir: MusicIR) -> dict[str, Any]:
     evs = [e for t in ir.tracks for e in t.events]
     return {
@@ -34,6 +48,7 @@ def content_summary(ir: MusicIR) -> dict[str, Any]:
         "note_events": sum(isinstance(e, NoteEvent) for e in evs),
         "synth_events": sum(isinstance(e, SynthEvent) for e in evs),
         "audio_events": sum(isinstance(e, AudioEvent) for e in evs),
+        "audio_treatments": audio_treatments(ir),
         "track_control_curves": sum(len(t.controls) for t in ir.tracks),
         "bus_control_curves": sum(len(b.controls) for b in ir.buses),
         "tracks_without_notes": [
@@ -60,7 +75,13 @@ def build_report(
     content = content_summary(ir)
     not_exported = {
         k: content[k]
-        for k in ("synth_events", "audio_events", "track_control_curves", "bus_control_curves")
+        for k in (
+            "synth_events",
+            "audio_events",
+            "audio_treatments",
+            "track_control_curves",
+            "bus_control_curves",
+        )
         if content[k]
     }
     return {
@@ -129,7 +150,10 @@ def report_markdown(rep: dict[str, Any]) -> str:
         )
     if rep["not_in_symbolic_exports"]:
         skipped = rep["not_in_symbolic_exports"].items()
-        items = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in skipped)
+        items = ", ".join(
+            f"{json.dumps(v) if isinstance(v, dict) else v} {k.replace('_', ' ')}"
+            for k, v in skipped
+        )
         lines.append(f"- Not representable in MIDI/score exports: {items}")
     lines += ["", "## Assumptions", ""] + [f"- {a}" for a in rep["assumptions"]]
     lines += ["", "## Exports", "", "| Format | Status | Files | Reason |", "|---|---|---|---|"]

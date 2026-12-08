@@ -7,7 +7,8 @@ Engravers are looked up on PATH, in this order:
 
 The engraver reads the MusicXML this package wrote; its own layout decisions (and how it
 displays fractional alterations) are outside our control. Processes run without a shell,
-with a timeout, in a temporary directory; only the final PDF is copied to the output.
+with a timeout (killing the engraver's whole process group), in a temporary directory; only
+the final PDF is returned to the caller, which writes it.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -26,22 +28,57 @@ MUSESCORE_NAMES = ("mscore", "mscore4portable", "musescore", "musescore4")
 TIMEOUT_S = 180.0
 
 
-_ABS_PATH = re.compile(r"(?:[A-Za-z]:)?[/\\][^\s:|'\"()]+")
+# An absolute path runs to the end of the line or to a delimiter; spaces are included
+# (e.g. "Application Support"), so trailing words may be over-redacted, never under-redacted.
+_ABS_PATH = re.compile(r"(?:[A-Za-z]:)?[/\\][^\n:|'\"()\[\]<>]*")
 
 
 def _stderr_tail(err: bytes, tmp: str) -> str:
     """Last lines of an engraver's stderr, with local paths removed (the report is publishable)."""
     text = err.decode(errors="replace").replace(tmp, "<tmp>")
+    home = os.path.expanduser("~")
+    if home not in ("", "/", "~"):
+        text = text.replace(home, "<home>")
     lines = [ln for ln in text.strip().splitlines() if ln.strip()][-3:]
     return " | ".join(_ABS_PATH.sub("<path>", ln) for ln in lines)
 
 
 def _is_pdf(p: Path) -> bool:
-    """A file that starts like a PDF and ends with an end-of-file marker."""
-    if not p.is_file():
+    """A file that starts like a PDF and has a cross-reference pointer and end-of-file marker."""
+    if not p.is_file() or p.is_symlink():
         return False
     data = p.read_bytes()
-    return data[:5] == b"%PDF-" and b"%%EOF" in data[-1024:]
+    tail = data[-2048:]
+    return data[:5] == b"%PDF-" and b"startxref" in tail and b"%%EOF" in tail
+
+
+def _killed_by_signal(code: int) -> bool:
+    """Negative = killed by a signal (subprocess); >= 128 = a shell/wrapper reporting one."""
+    return code < 0 or code >= 128
+
+
+def _run(cmd: list[str], cwd: str, env: dict[str, str]) -> tuple[int, bytes]:
+    """Run without a shell in its own process group; on timeout kill the whole group, so
+    helper processes an engraver started do not outlive it."""
+    with subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as proc:
+        try:
+            _, err = proc.communicate(timeout=TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise
+        return proc.returncode, err
 
 
 def find_engraver() -> tuple[str, list[str]] | None:
@@ -56,7 +93,8 @@ def find_engraver() -> tuple[str, list[str]] | None:
     return None
 
 
-def export_pdf(musicxml: bytes, out_pdf: Path) -> FormatResult:
+def export_pdf(musicxml: bytes) -> tuple[bytes | None, FormatResult]:
+    """Engrave `musicxml`; returns the PDF bytes (the caller writes them) and the result."""
     res = FormatResult("pdf", "written")
     found = find_engraver()
     if found is None:
@@ -67,7 +105,7 @@ def export_pdf(musicxml: bytes, out_pdf: Path) -> FormatResult:
             + ", or lilypond with musicxml2ly); install one yourself to get a PDF. "
             "The MusicXML export can be opened in any notation program"
         )
-        return res
+        return None, res
     name, exes = found
     env = dict(os.environ)
     if sys.platform.startswith("linux") and not env.get("DISPLAY"):
@@ -86,27 +124,27 @@ def export_pdf(musicxml: bytes, out_pdf: Path) -> FormatResult:
             ]
         for i, cmd in enumerate(cmds):
             try:
-                proc = subprocess.run(
-                    cmd, cwd=tmp, env=env, capture_output=True, timeout=TIMEOUT_S, check=False
-                )
+                code, err = _run(cmd, tmp, env)
             except (OSError, subprocess.TimeoutExpired) as e:
                 res.status = "failed"
-                res.reason = f"{name} engraver did not run: {type(e).__name__}"
-                return res
-            if proc.returncode == 0:
+                res.reason = f"{name} engraver did not run to completion: {type(e).__name__}"
+                return None, res
+            if code == 0:
                 continue
-            msg = f"{name} exited with code {proc.returncode}: {_stderr_tail(proc.stderr, tmp)}"
-            if i == len(cmds) - 1 and _is_pdf(pdf):
-                # e.g. MuseScore 4 on macOS can abort during shutdown after writing the file
-                res.warnings.append(msg + " (after writing a complete-looking PDF; kept)")
+            msg = f"{name} exited with code {code}: {_stderr_tail(err, tmp)}"
+            if i == len(cmds) - 1 and _killed_by_signal(code) and _is_pdf(pdf):
+                # MuseScore 4 on macOS was observed to abort during shutdown after writing
+                res.warnings.append(
+                    msg + " (killed by a signal after writing a complete PDF; kept)"
+                )
                 continue
             res.status = "failed"
             res.reason = msg
-            return res
+            return None, res
         if not _is_pdf(pdf):
             res.status = "failed"
-            res.reason = f"{name} finished but produced no PDF"
-            return res
-        shutil.copyfile(pdf, out_pdf)
+            res.reason = f"{name} finished but produced no complete PDF"
+            return None, res
+        data = pdf.read_bytes()
     res.details = {"engraver": name, "input": "MusicXML written by this exporter"}
-    return res
+    return data, res

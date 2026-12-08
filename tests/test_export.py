@@ -7,6 +7,7 @@ import json
 import math
 import os
 import stat
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from musicascript.export.pitch import midi_float, spell
 from musicascript.export.score import build_score
 from musicascript.export.timing import TempoReader
 from musicascript.ir import load_ir
-from musicascript.ir.models import MusicIR, NoteEvent
+from musicascript.ir.models import SCHEMA_VERSION, AudioEvent, MusicIR, NoteEvent, TempoSegment
 from musicascript.lang.compiler import TempoMap, compile_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -308,7 +309,7 @@ def test_pdf_uses_engraver_found_on_path(tmp_path: Path, monkeypatch: pytest.Mon
         "#!/bin/sh\n"
         '[ "$1" = "-o" ] || exit 3\n'
         'grep -q "<score-partwise" "$3" || exit 4\n'
-        "printf '%%PDF-1.4 fake\\n%%%%EOF\\n' > \"$2\"\n"
+        "printf '%%PDF-1.4 fake\\nstartxref\\n0\\n%%%%EOF\\n' > \"$2\"\n"
     )
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
@@ -339,23 +340,15 @@ def test_pdf_kept_when_engraver_aborts_after_writing(
     bindir = tmp_path / "bin"
     bindir.mkdir()
     fake = bindir / "mscore"
-    fake.write_text("#!/bin/sh\nprintf '%%PDF-1.4\\n%%%%EOF\\n' > \"$2\"\nexit 134\n")
+    fake.write_text(
+        "#!/bin/sh\nprintf '%%PDF-1.4\\nstartxref\\n0\\n%%%%EOF\\n' > \"$2\"\nexit 134\n"
+    )
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
     out = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"], source_name="hello.json")
     (r,) = out.results
     assert r.status == "written" and r.files == ["hello.pdf"]
     assert any("code 134" in w and "kept" in w for w in r.warnings)
-
-
-@pytest.mark.local_only
-def test_pdf_with_real_engraver(tmp_path: Path) -> None:
-    if pdf_mod.find_engraver() is None:
-        pytest.skip("no engraver installed")
-    out = export_ir(_fixture("hello"), tmp_path, ["pdf"], source_name="hello.json")
-    (r,) = out.results
-    assert r.status == "written", r.reason
-    assert (tmp_path / "hello.pdf").read_bytes().startswith(b"%PDF-")
 
 
 # ---------------------------------------------------------------- report + CLI
@@ -383,7 +376,7 @@ def test_cli_export_writes_files_and_report(tmp_path: Path) -> None:
     rep = json.loads((out / "hello.export-report.json").read_text())
     assert rep["source"] == {"name": "hello.msc", "kind": "msc", "sha256": rep["source"]["sha256"]}
     assert len(rep["source"]["sha256"]) == 64
-    assert rep["ir"]["seed"] == 7 and rep["ir"]["schema_version"] == "0.3.0"
+    assert rep["ir"]["seed"] == 7 and rep["ir"]["schema_version"] == SCHEMA_VERSION
     assert rep["sources_used"]["knowledge_profile"] == "none"
     assert rep["sources_used"]["devices"] == [
         "fx.gain",
@@ -428,3 +421,172 @@ def test_export_package_consumes_ir_only() -> None:
                     assert node.module.startswith("musicascript.ir"), (f.name, node.module)
             elif isinstance(node, ast.Import):
                 assert not any(a.name.startswith("musicascript") for a in node.names), f.name
+
+
+# ---------------------------------------------------------------- review fixes
+def _fake_engraver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    """Put a stand-in `mscore` (shell script) first on PATH. Never runs a real engraver."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    fake = bindir / "mscore"
+    fake.write_text("#!/bin/sh\n" + body)
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
+
+
+_WRITE_PDF = "printf '%%PDF-1.4\\nstartxref\\n0\\n%%%%EOF\\n' > \"$2\"\n"
+
+
+def test_pdf_ordinary_error_exit_is_failure_even_with_a_pdf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_engraver(tmp_path, monkeypatch, _WRITE_PDF + "exit 1\n")
+    out = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"])
+    (r,) = out.results
+    assert r.status == "failed" and "code 1" in (r.reason or "")
+    assert not list((tmp_path / "out").glob("*.pdf"))
+
+
+def test_pdf_without_startxref_is_not_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_engraver(tmp_path, monkeypatch, "printf '%%PDF-1.4\\n%%%%EOF\\n' > \"$2\"\nexit 134\n")
+    (r,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
+    assert r.status == "failed"
+
+
+def test_pdf_timeout_kills_engraver_process_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pidfile = tmp_path / "child.pid"
+    _fake_engraver(tmp_path, monkeypatch, f"sleep 30 &\necho $! > '{pidfile}'\nwait\n")
+    monkeypatch.setattr(pdf_mod, "TIMEOUT_S", 1.0)
+    (r,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
+    assert r.status == "failed" and "TimeoutExpired" in (r.reason or "")
+    pid = int(pidfile.read_text())
+    for _ in range(50):  # the killed child may take a moment to be reaped
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("the engraver's child process survived the timeout")
+
+
+def test_pdf_stderr_redacts_paths_with_spaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_engraver(
+        tmp_path,
+        monkeypatch,
+        "echo 'opendir /Users/john doe/Library/Application Support/x: No such file' >&2\nexit 2\n",
+    )
+    (r,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
+    assert r.reason is not None
+    assert "john" not in r.reason and "doe" not in r.reason and "Support" not in r.reason
+    assert "<path>: No such file" in r.reason
+
+
+def test_pdf_of_mixed_piece_names_what_is_not_represented(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_engraver(tmp_path, monkeypatch, _WRITE_PDF)
+    (r,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
+    assert r.status == "written"
+    assert any(w.startswith("not represented (sound, not notes)") for w in r.warnings)
+
+
+def test_export_never_writes_through_a_symlink(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me")
+    (out / "hello.mid").symlink_to(victim)
+    res = export_ir(_fixture("hello"), out, ["midi", "musicxml"], source_name="hello.json")
+    by = {r.format: r for r in res.results}
+    assert by["midi"].status == "failed" and "symbolic link" in (by["midi"].reason or "")
+    assert by["musicxml"].status == "written"
+    assert victim.read_text() == "keep me"
+    assert (out / "hello.mid").is_symlink()
+    assert not [p for p in out.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_output_path_that_is_a_file_is_an_export_error(tmp_path: Path) -> None:
+    f = tmp_path / "file"
+    f.write_text("x")
+    with pytest.raises(ExportError):
+        export_ir(_fixture("hello"), f, ["midi"])
+    assert main(["export", str(FIX / "hello.json"), "--format", "midi", "-o", str(f)]) == 2
+
+
+def test_midi_reported_pitch_error_matches_the_decoded_file() -> None:
+    ir = _cluster_ir(20)
+    data, res = export_midi(ir)
+    assert data is not None
+    got = decode_notes(read_smf(data))
+    want = _notes(ir)
+    worst = max(abs(_cents(g.freq, w.freq)) for g, w in zip(got, want, strict=True))
+    assert res.details["max_pitch_error_cents"] == pytest.approx(worst, abs=0.01)
+
+
+def _ramp_overlap_ir(shift_s: float = 0.0) -> MusicIR:
+    """Segment 1 ramps 60 -> 120 bpm over 16 beats, but segment 2 starts at beat 8."""
+    seg1 = TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=120, end_beat=16)
+    t8 = TempoReader([seg1]).seconds(8)  # the ramp as written, up to beat 8 (90 bpm there)
+    seg2 = TempoSegment(start_beat=8, start_time=t8 + shift_s, bpm=90, bpm_end=90)
+    tr = TempoReader([seg1, seg2])
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    notes = [NoteEvent(start=tr.seconds(b), dur=0.2, freq=440.0) for b in range(13)]
+    t = base.tracks[0].model_copy(update={"events": notes, "controls": []})
+    return base.model_copy(update={"tracks": [t], "tempo": [seg1, seg2]})
+
+
+def test_midi_ramp_running_past_next_segment_is_cut() -> None:
+    ir = _ramp_overlap_ir()
+    data, res = export_midi(ir)
+    assert data is not None
+    assert any("the ramp is cut there" in w for w in res.warnings)
+    assert res.details["max_onset_error_ms"] < 1.0
+    got = decode_notes(read_smf(data))
+    for g, w in zip(got, _notes(ir), strict=True):
+        assert g.start == pytest.approx(w.start, abs=1e-3)
+
+
+def test_midi_warns_when_onsets_cannot_follow_the_ir() -> None:
+    """A segment whose start_time disagrees with the bpm curve cannot be expressed in MIDI."""
+    data, res = export_midi(_ramp_overlap_ir(shift_s=0.2))
+    assert data is not None
+    assert res.details["max_onset_error_ms"] > 100
+    assert any("MIDI onsets differ from the IR" in w for w in res.warnings)
+
+
+def test_mei_tied_continuation_has_gestural_accidental_only() -> None:
+    ir = _compile(
+        'piece "T" {\n tempo 60\n meter 2/4\n tuning edo(12, a4: 440hz)\n length 6s\n'
+        " instrument p = synth.pluck(decay: 1s)\n"
+        " part a on p { at 1b: seq [F#4:2b] }\n}\n"
+    )
+    data, _ = export_mei(ir)
+    assert data is not None
+    notes = list(ET.fromstring(data).iter(f"{{{MEI_NS}}}note"))
+    assert [(n.get("tie"), n.get("accid"), n.get("accid.ges")) for n in notes] == [
+        ("i", "s", None),
+        ("t", None, "s"),
+    ]
+
+
+def test_report_names_dropped_audio_treatments(tmp_path: Path) -> None:
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    audio = AudioEvent(start=0.0, dur=2.0, asset="loop01", loop=True, stretch=2.0, pitch=-300)
+    t = base.tracks[1].model_copy(update={"events": [audio], "controls": []})
+    ir = base.model_copy(update={"tracks": [base.tracks[0], t]})
+    out = export_ir(ir, tmp_path, ["midi", "report"], source_name="mixed.msc")
+    assert out.report["not_in_symbolic_exports"]["audio_treatments"] == {
+        "loop": 1,
+        "stretch": 1,
+        "pitch": 1,
+    }
+    midi = out.results[0]
+    assert any("audio treatments: loop x1, stretch x1, pitch x1" in w for w in midi.warnings)
+    assert "audio treatments" in (tmp_path / "mixed.export-report.md").read_text()

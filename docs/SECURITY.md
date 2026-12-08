@@ -14,6 +14,9 @@ API keys, `.env*`, private keys, OAuth tokens, commercial plugin binaries, licen
 - The local registry (`~/.musicascript/registry.sqlite`) stays outside the repo; the IR stores registry ids, not paths.
 - Ableton integration uses a dedicated MusicaScript test Set; it never edits or saves over existing projects.
 
+## Local API (`musica serve`)
+Loopback-only bind, Host allow-list, CORS limited to local dev origins, request size limits, bounded and killable jobs (concurrency cap, wall-clock timeouts), file access confined to each job's directory, no credential fields in requests, no absolute paths in responses. Details: docs/ARCHITECTURE.md "Backend API".
+
 ## Cost
 - No new paid services. LLM usage goes through the user's existing login/keys; the compose loop caps iterations (≤ 6) and has per-call timeouts.
 - No deployment outside GitHub. No self-hosted runners for this public repository.

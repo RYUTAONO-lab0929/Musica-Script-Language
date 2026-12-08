@@ -123,3 +123,55 @@ def analyze(x: np.ndarray, sr: int) -> dict[str, Any]:
             dbfs(float(np.sqrt(np.mean(x[:, c] ** 2)))) for c in range(x.shape[1])
         ],
     }
+
+
+def spectrogram(
+    x: np.ndarray,
+    sr: int,
+    max_frames: int = 256,
+    n_bands: int = 96,
+    fmin: float = 20.0,
+    nfft: int = 2048,
+    windows_per_frame: int = 4,
+) -> dict[str, Any]:
+    """Compact log-frequency magnitude spectrogram for display.
+
+    The signal (mono mix) is split into at most `max_frames` equal time columns. Each column
+    averages the power of up to `windows_per_frame` Hann windows of `nfft` samples spread
+    evenly across it, so long files stay cheap: this is an overview, not every-sample STFT.
+    Power is then summed into `n_bands` log-spaced bands from `fmin` to Nyquist and returned
+    in dB relative to full scale (a full-scale sine is about 0 dB), rounded to 0.1 dB.
+    """
+    m = _mono(x if x.ndim == 2 else x[:, None])
+    n = len(m)
+    nyq = sr / 2
+    edges = np.geomspace(fmin, nyq, n_bands + 1)
+    freqs = np.fft.rfftfreq(nfft, 1 / sr)
+    band_of = np.searchsorted(edges, freqs, side="right") - 1
+    valid = (band_of >= 0) & (band_of < n_bands)
+    win = np.hanning(nfft)
+    norm = (win.sum() / 2) ** 2  # full-scale sine peak bin -> power 1
+    n_frames = int(min(max_frames, max(1, n // (nfft // 2)))) if n else 0
+    db: list[list[float]] = []
+    times: list[float] = []
+    padded = np.pad(m, (0, nfft)) if n else np.zeros(nfft)
+    for i in range(n_frames):
+        a, b = i * n / n_frames, (i + 1) * n / n_frames
+        k = max(1, min(windows_per_frame, int((b - a) // (nfft // 2)) or 1))
+        starts = np.linspace(a, max(a, b - nfft), k).astype(int)
+        power = np.zeros(len(freqs))
+        for s in starts:
+            power += np.abs(np.fft.rfft(padded[s : s + nfft] * win)) ** 2
+        power /= k * norm
+        bands = np.bincount(band_of[valid], weights=power[valid], minlength=n_bands)
+        db.append([round(float(10 * np.log10(v + 1e-12)), 1) for v in bands])
+        times.append(round(float((a + b) / 2 / sr), 4))
+    return {
+        "sample_rate": sr,
+        "frame_times_s": times,
+        "band_edges_hz": [round(float(f), 2) for f in edges],
+        "db": db,
+        "db_floor": -120.0,
+        "method": f"mean power of <= {windows_per_frame} Hann windows (nfft={nfft}) per column, "
+        f"{n_bands} log-spaced bands",
+    }

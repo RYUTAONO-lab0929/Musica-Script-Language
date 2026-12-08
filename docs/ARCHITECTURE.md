@@ -42,7 +42,7 @@
 | `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ |
 | `export/` | MIDI / MusicXML / MEI / ステム / レポート |
 | `cli.py` | `musica` コマンド |
-| `server/` | FastAPI（UI 用） |
+| `api/` | ローカル専用 HTTP API（FastAPI、UI 用）。下記「Backend API」参照 |
 
 UI は `ui/`（Nuxt 3 + TypeScript）。
 
@@ -57,3 +57,42 @@ IR 内の全イベント時刻は **秒（絶対時間）** で保持し、元�
 - 言語には外部 I/O 構文がない。サンプル参照は資産 ID のみで、パス解決はランタイム側で許可リスト内に限定。
 - コンパイル時の上限：イベント数、展開後の再帰深さ、作品長（既定 20 分）、チャンネル数（最大 16）。
 - レンダリング時の上限：サンプルレート、実行時間、メモリ、出力ピーク（リミッタ -1 dBFS）。
+
+## Backend API（`musicascript.api`, #28）
+
+UI（Nuxt, #29/#30）が呼ぶローカル専用 HTTP API。既存関数（`lang` / `ir` / `runtime.standalone` /
+`analysis` / `agent` / `assets`）を呼ぶ薄い層で、音楽ロジックは持たない。
+
+```bash
+uv run musica serve                 # http://127.0.0.1:8765（ループバック以外は拒否）
+uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成（テストでドリフト検査）
+```
+
+| メソッド / パス | 内容 |
+|---|---|
+| `GET /health` | 死活確認 |
+| `GET /diagnostics` | バージョン、プロバイダ/ランタイムの利用可否（真偽値のみ）、各種上限。環境変数の値・パスは返さない |
+| `GET /schema` | Music IR JSON Schema（`schemas/music-ir-<ver>.json` と同一） |
+| `POST /check` `{source}` | 診断（`ok`, `diagnostics`） |
+| `POST /compile` `{source}` | Music IR と警告。エラー時は `ok:false` と診断 |
+| `POST /format` `{source}` | 整形結果と `changed` |
+| `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` と `files.mix` / `files.stems` / `files.ir` の URL |
+| `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` は明示指定時のみ、`auto` は受け付けない。`max_iters` ≤ 6 |
+| `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out`、進捗（compose は反復回数）、結果、ファイル URL |
+| `POST /jobs/{id}/cancel` | ワーカープロセス群を SIGTERM→SIGKILL で停止 |
+| `GET /jobs/{id}/files/{path}` | ジョブディレクトリ内の `.wav` / `.msc` / `.json` のみ |
+| `POST /analyze` `{job_id, file?, max_frames, n_bands}` | 完了ジョブの WAV の `analysis.analyze` と UI 用スペクトログラム（`analysis.spectrogram`: ≤1024 列 × ≤256 対数帯域, dB） |
+| `GET /assets?q=&kind=&limit=` / `GET /assets/{id}` | ローカルレジストリ検索。`assets.to_public` の公開ビュー（安定 ID、パスなし） |
+
+ジョブ: 各ジョブは `MUSICASCRIPT_HOME/api/jobs/<128bit hex id>/` を専有し、`spawn` した子プロセス
+（`setsid` で独立プロセスグループ）で実行する。同時実行数（既定 2）と待ち行列込みの上限（既定 8、超過は 429）、
+ジョブ全体の壁時計上限（render 660 s = レンダラ自身の 600 s + 起動/書き出し、compose 1800 s）を持ち、
+超過・キャンセル時はプロセスグループごと停止する（プロバイダの `claude` 子プロセスも含む）。
+ジョブ状態はメモリ上のみで、サーバ再起動後は過去のジョブ id は 404（ファイルはディスクに残る）。
+
+安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、
+CORS は `http://localhost|127.0.0.1|[::1]:<port>` のみ、リクエスト本文上限 `8 × MAX_SOURCE_BYTES`
+（ストリーミング本文も計数）と `source` 単体の `MAX_SOURCE_BYTES` 上限（413）、未知フィールドは 422
+（API キー等を受け取る欄は存在しない）、ファイル配信はジョブ id/ファイル名の正規表現・`..` 拒否・
+シンボリックリンク拒否・解決後のディレクトリ包含検査、レスポンス中のローカル絶対パスはプレースホルダに置換。
+リクエスト由来の値でシェルを実行しない。

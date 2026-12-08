@@ -18,7 +18,7 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 - `part name on <instrument> [-> <bus>] { ... }`
 
 ## Units
-`s ms b` (b = beats), `hz kHz`, `dB`, `st` (semitone = 100 cents), `c` (cents), `%`. Bare numbers in time positions are beats.
+`s ms b` (b = beats), `hz kHz`, `dB`, `st` (semitone = 100 cents), `c` (cents), `%`. Bare numbers in time positions are beats. A unit attaches to its number with no space: write `1b`, not `1 b`.
 
 ## Pitches
 `C4`, `F#3`, `Bb2`, `A4+31c` (cents offset), `440hz`, `^7` (scale degree 7 of the tuning, from its tonic).

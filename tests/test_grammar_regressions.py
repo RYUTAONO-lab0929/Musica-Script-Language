@@ -92,6 +92,26 @@ def test_at_statement_head_keeps_its_error_name() -> None:
     assert "_AT" not in str(ei.value)
 
 
+@pytest.mark.parametrize(
+    ("body", "n"),
+    [
+        ("  at 0s: tone 1s at 440hz // tuned: A4\n  at 1s: seq [C4:1b]", 2),
+        ("  at 0s: seq [C4:1b]\n  at 1s: tone 1s at 440hz // TODO: retune", 2),
+        ("  at 0s: tone 1s at // 2s: x\n    A4", 1),
+        ("  at 0s: tone 1s\n  at 2s // the time: two seconds\n  : seq [C4:1b]", 2),
+        ("  at 0s: tone 1s\n  at // when: now\n 2s: seq [C4:1b]", 2),
+    ],
+)
+def test_colon_inside_a_comment_never_ends_an_at_head(body: str, n: int) -> None:
+    assert len(_events(_piece(body))) == n
+
+
+def test_tone_pitch_comment_with_colon_at_end_of_file() -> None:
+    src = 'piece "t" { instrument i = synth.sine() part p on i { at 0s: tone 1s at 440hz } }'
+    assert len(_events(src + " // TODO: retune")) == 1
+    assert len(_events(src + "\n// end: here")) == 1
+
+
 def test_formatter_keeps_tone_followed_by_at() -> None:
     src = _piece("  at 0s: tone 1s\n  at 2s: tone 1s at A4\n  at 3s: tone 1s")
     out = format_source(src)

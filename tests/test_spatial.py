@@ -500,17 +500,26 @@ def test_legacy_eight_channel_ring_is_pinned() -> None:
     np.testing.assert_array_equal(got, want)
 
 
-# sha256 of render(fixture, sr=22050).mix.tobytes(), recorded on origin/main before MS-023
-GOLDEN_SHA256_PREFIX = {"hello": "435b295412a79b57", "azimuth_8ch": "65c7de42e0e59c90"}
-
-
-@pytest.mark.parametrize("name", sorted(GOLDEN_SHA256_PREFIX))
-def test_golden_render_hash(name: str) -> None:
-    import hashlib
-
-    ir = load_ir((FIXTURES / f"{name}.json").read_text("utf-8"))
-    mix = render(ir, sr=SR, stems=False).mix
-    assert hashlib.sha256(mix.tobytes()).hexdigest()[:16] == GOLDEN_SHA256_PREFIX[name]
+# A sha256 golden of the full render is not portable: CI (Linux x86-64) and macOS arm64
+# differ in the last bits of numpy's transcendental functions, so main and this branch
+# were compared per platform outside the test suite (see the PR). The pinned tests here
+# recompute the legacy panning independently and require exact equality instead.
+def test_legacy_stereo_pan_is_pinned_on_a_fixture() -> None:
+    """Without a layout, stereo tracks keep the v0.1 constant-power pan law, bit for bit:
+    recompute it from the mono track signal of the `hello` fixture (two tracks, pan curves,
+    a gain curve)."""
+    ir2 = load_ir((FIXTURES / "hello.json").read_text("utf-8"))
+    assert ir2.channels == 2 and ir2.speakers is None
+    ir1 = ir2.model_copy(update={"channels": 1})
+    n = int(np.ceil(ir2.duration * SR))
+    for tr in ir2.tracks:
+        got = renderer._render_track(ir2, tr, SR, n, None)
+        mono = renderer._render_track(ir1, tr, SR, n, None)[:, 0]
+        pan_c = next((c for c in tr.controls if c.target == "pan"), None)
+        pan = renderer.curve_values(pan_c, n, SR) if pan_c else np.zeros(n)
+        theta = (np.clip(pan, -1, 1) + 1) * np.pi / 4
+        np.testing.assert_array_equal(got[:, 0], mono * np.cos(theta))
+        np.testing.assert_array_equal(got[:, 1], mono * np.sin(theta))
 
 
 def test_multichannel_plugin_bus_effect_is_a_compile_error() -> None:

@@ -6,6 +6,7 @@ import math
 import threading
 from collections import OrderedDict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -26,15 +27,13 @@ class AssetError(RuntimeError):
     """An asset could not be resolved or read safely."""
 
 
-def _resolve(asset_id: str) -> tuple[Path, Path]:
-    """Registry id -> (root path, file path) after the allow-list and file-type checks."""
-    with connect() as con:
-        asset = get_asset(con, asset_id)
-    if asset is None:
-        raise AssetError(f"unknown asset id '{asset_id}' (run `musica assets scan`)")
+def verify_asset_path(asset: dict[str, Any], roots: dict[str, Path]) -> tuple[Path, Path]:
+    """Registry row -> (root path, real file path) after the allow-list and file-type checks.
+
+    `roots` maps root labels to allow-listed root paths (from `load_roots`)."""
+    asset_id = asset["id"]
     if asset["kind"] != "audio":
         raise AssetError(f"asset '{asset_id}' is a {asset['kind']}, not audio")
-    roots = {r.label: r.path for r in load_roots()}
     root = roots.get(asset["root_label"])
     path = Path(asset["abs_path"])
     if root is None or not path.is_absolute():
@@ -49,6 +48,15 @@ def _resolve(asset_id: str) -> tuple[Path, Path]:
     if safe_lstat(root, real) is None:
         raise AssetError(f"asset '{asset_id}' is outside the allow-listed roots")
     return root, real
+
+
+def _resolve(asset_id: str) -> tuple[Path, Path]:
+    """Registry id -> (root path, file path) after the allow-list and file-type checks."""
+    with connect() as con:
+        asset = get_asset(con, asset_id)
+    if asset is None:
+        raise AssetError(f"unknown asset id '{asset_id}' (run `musica assets scan`)")
+    return verify_asset_path(asset, {r.label: r.path for r in load_roots()})
 
 
 def resolve_path(asset_id: str) -> Path:

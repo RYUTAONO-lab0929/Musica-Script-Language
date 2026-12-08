@@ -12,7 +12,7 @@ API keys, `.env*`, private keys, OAuth tokens, commercial plugin binaries, licen
 
 ## Local assets
 - Asset scanning is read-only and limited to user-approved directories (configured in `~/.musicascript/config.toml`).
-- The local registry (`~/.musicascript/registry.sqlite`) stays outside the repo; the IR stores registry ids, not paths.
+- The local registry (`~/.musicascript/registry.sqlite`) stays outside the repo; the IR stores registry ids, not paths. Sample analysis results (`musica assets analyze`) are stored there too, contain no paths, and analysis is bounded (512 MiB per file, first 60 s; read errors are recorded, not fatal).
 - Ableton integration uses a dedicated MusicaScript test Set; it never edits or saves over existing projects.
 
 ## Local API (`musica serve`)

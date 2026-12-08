@@ -16,7 +16,7 @@ API keys, `.env*`, private keys, OAuth tokens, commercial plugin binaries, licen
 - Ableton integration uses a dedicated MusicaScript test Set; it never edits or saves over existing projects.
 
 ## Local API (`musica serve`)
-Loopback-only bind (IPv4), Host allow-list, cross-site guard (foreign Origin / `Sec-Fetch-Site: cross-site` → 403, JSON-only POST bodies), CORS limited to local dev origins, LLM providers only when enabled server-side (`--allow-provider`), job retention and orphan-worker watchdog, request size limits, bounded and killable jobs (concurrency cap, wall-clock timeouts), file access confined to each job's directory, no credential fields in requests, no absolute paths in responses. Details: docs/ARCHITECTURE.md "Backend API".
+Loopback-only bind (IPv4), Host allow-list, cross-site guard (foreign Origin / `Sec-Fetch-Site: cross-site` → 403, JSON-only POST bodies), CORS limited to local dev origins, LLM providers only when enabled server-side (`--allow-provider`), job retention (outputs deleted only inside the jobs root, never for active jobs) and orphan-worker watchdog, a private job history database (`api/history.sqlite`, 0600) that stores only redacted data and job-relative file names, request size limits, bounded and killable jobs (concurrency cap, wall-clock timeouts), file access confined to each job's directory, no credential fields in requests, no absolute paths in responses. Details: docs/ARCHITECTURE.md "Backend API".
 
 ## Cost
 - No new paid services. LLM usage goes through the user's existing login/keys; the compose loop caps iterations (≤ 6) and has per-call timeouts.

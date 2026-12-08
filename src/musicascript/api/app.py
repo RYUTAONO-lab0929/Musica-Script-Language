@@ -19,7 +19,7 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Query
@@ -42,18 +42,22 @@ from musicascript.lang.formatter import format_source
 from musicascript.lang.parser import MAX_SOURCE_BYTES
 from musicascript.runtime.standalone import renderer
 
-from .jobs import FINAL, Job, JobLimitError, JobManager, JobStorageError
+from .jobs import (
+    FINAL,
+    JOB_KINDS,
+    JOB_STATUSES,
+    SERVABLE_FILE_RE,
+    Job,
+    JobLimitError,
+    JobManager,
+    JobStorageError,
+    mix_analysis,
+)
 from .models import AnalyzeBody, ComposeBody, RenderBody, SourceBody
 from .security import BodyLimitMiddleware, LocalRequestGuard, Redactor
 from .settings import AI_PROVIDERS, Settings
 
-API_VERSION = "0.1.0"
-# Only these job files are served; job bookkeeping (result.json, error.json, report.json) is
-# exposed solely through the redacted job view.
-_FILE_RE = re.compile(
-    r"^(mix\.wav|piece\.wav|piece\.msc|piece\.ir\.json|iter[0-9]{1,2}\.msc"
-    r"|stems/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.wav)$"
-)
+API_VERSION = "0.2.0"
 _MEDIA = {".wav": "audio/wav", ".msc": "text/plain; charset=utf-8", ".json": "application/json"}
 
 
@@ -71,8 +75,8 @@ def _version(dist: str) -> str | None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or Settings()
-    jobs = JobManager(cfg)
     redact = Redactor(cfg)
+    jobs = JobManager(cfg, redact)
     analyze_slot = threading.Semaphore(1)
 
     @asynccontextmanager
@@ -127,8 +131,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "created_at": job.created_at,
             "started_at": job.started_at,
             "finished_at": job.finished_at,
+            "expired_at": job.expired_at,
             "timeout_s": job.timeout_s,
             "progress": job.progress(),
+            "source_hash": job.source_hash,
+            "provider": job.provider,
+            "iterations": job.iterations,
+            "analysis_summary": job.analysis_summary,
             # job output may quote local paths (e.g. an asset error): redact those parts only
             "result": redact(job.result),
             "error": redact(job.error),
@@ -136,6 +145,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "url": f"/jobs/{job.id}",
         }
         return view
+
+    def history_item(row: dict[str, Any]) -> dict[str, Any]:
+        """Compact history entry: no result body, file names relative to the job."""
+        keys = (
+            "id",
+            "kind",
+            "status",
+            "created_at",
+            "started_at",
+            "finished_at",
+            "expired_at",
+            "source_hash",
+            "provider",
+            "max_iters",
+            "iterations",
+            "analysis_summary",
+            "files",
+            "bytes",
+        )
+        item = {k: row[k] for k in keys}
+        err = row["error"]
+        item["error"] = redact(
+            {"type": err.get("type"), "message": err.get("message")}
+            if isinstance(err, dict)
+            else None
+        )
+        item["url"] = f"/jobs/{row['id']}"
+        return item
 
     def get_job(job_id: str) -> Job:
         job = jobs.get(job_id)
@@ -154,7 +191,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def resolve_job_file(job: Job, rel: str) -> Path:
         parts = rel.split("/")
-        if not _FILE_RE.match(rel) or any(p in ("", ".", "..") for p in parts):
+        if not SERVABLE_FILE_RE.match(rel) or any(p in ("", ".", "..") for p in parts):
             raise HTTPException(404, "no such file")
         base = job.dir.resolve()
         target = base.joinpath(*parts)
@@ -296,6 +333,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return submit("compose", body.model_dump())
 
+    @app.get("/jobs")
+    def jobs_history(
+        status: Annotated[list[str] | None, Query(description="repeatable")] = None,
+        kind: Annotated[list[str] | None, Query(description="repeatable")] = None,
+        created_after: float | None = Query(default=None, ge=0, description="unix time, incl."),
+        created_before: float | None = Query(default=None, ge=0, description="unix time, excl."),
+        limit: int = Query(default=min(20, cfg.max_history_page), ge=1, le=cfg.max_history_page),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
+    ) -> dict[str, Any]:
+        """Job history (this and earlier server runs), newest first, paginated."""
+        bad = [s for s in status or [] if s not in JOB_STATUSES]
+        if bad:
+            raise HTTPException(422, f"status must be one of {', '.join(JOB_STATUSES)}")
+        if any(k not in JOB_KINDS for k in kind or []):
+            raise HTTPException(422, f"kind must be one of {', '.join(JOB_KINDS)}")
+        total, rows = jobs.history(
+            statuses=status or (),
+            kinds=kind or (),
+            created_after=created_after,
+            created_before=created_before,
+            limit=limit,
+            offset=offset,
+        )
+        return {
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "jobs": [history_item(r) for r in rows],
+        }
+
     @app.get("/jobs/{job_id}")
     def job_status(job_id: str) -> dict[str, Any]:
         return job_view(get_job(job_id))
@@ -333,7 +400,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             note = None
             if rel == mix and job.result is not None:
-                analysis = _job_mix_analysis(job.result)  # computed by the job itself
+                analysis = mix_analysis(job.result)  # computed by the job itself
             else:
                 analysis = None
             if analysis is None:
@@ -395,15 +462,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-def _job_mix_analysis(result: dict[str, Any]) -> dict[str, Any] | None:
-    if isinstance(result.get("analysis"), dict):  # render job
-        return result["analysis"]  # type: ignore[no-any-return]
-    for step in reversed(result.get("history") or []):  # compose job: last rendered step
-        if isinstance(step, dict) and isinstance(step.get("analysis"), dict):
-            return step["analysis"]  # type: ignore[no-any-return]
-    return None
-
-
 def is_loopback(host: str) -> bool:
     """True for `localhost` and literal IPv4 loopback (127.0.0.0/8). IPv6 (`::1`) is refused:
     Starlette's Host check cannot parse `[::1]:port`, so every request would fail."""
@@ -417,10 +475,15 @@ def is_loopback(host: str) -> bool:
 
 
 def serve(
-    host: str = "127.0.0.1", port: int = 8765, enabled_providers: tuple[str, ...] = ()
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    enabled_providers: tuple[str, ...] = (),
+    max_jobs_gib: float | None = 4.0,
+    job_ttl_days: float | None = 7.0,
 ) -> None:
     """Run the API with uvicorn. Only loopback addresses are accepted. LLM providers are
-    usable only if listed in `enabled_providers` (server-side opt-in, never per request)."""
+    usable only if listed in `enabled_providers` (server-side opt-in, never per request).
+    Job output retention: total size and age limits (None or 0 = no limit)."""
     import uvicorn
 
     if not is_loopback(host):
@@ -428,11 +491,24 @@ def serve(
     unknown = set(enabled_providers) - set(AI_PROVIDERS)
     if unknown:
         raise ValueError(f"unknown provider(s): {', '.join(sorted(unknown))}")
-    app = create_app(Settings(enabled_providers=tuple(enabled_providers)))
+    settings = Settings(
+        enabled_providers=tuple(enabled_providers),
+        max_jobs_bytes=int(max_jobs_gib * 1024**3) if max_jobs_gib else None,
+        job_ttl_s=job_ttl_days * 24 * 3600.0 if job_ttl_days else None,
+    )
+    app = create_app(settings)
     uvicorn.run(app, host=host, port=port, log_level="info", access_log=True)
 
 
 def openapi_json() -> str:
     """Deterministic OpenAPI document (committed as schemas/openapi.json, drift-tested)."""
-    spec = create_app(Settings()).openapi()
+    import tempfile
+
+    # a throwaway home: generating the document must not touch the user's MUSICASCRIPT_HOME
+    with tempfile.TemporaryDirectory() as tmp:
+        app = create_app(Settings(jobs_dir=Path(tmp) / "api" / "jobs"))
+        try:
+            spec = app.openapi()
+        finally:
+            app.state.jobs.shutdown()
     return json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False) + "\n"

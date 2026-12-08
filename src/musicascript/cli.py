@@ -109,6 +109,18 @@ def main(argv: list[str] | None = None) -> int:
         choices=["claude-code", "anthropic", "openai"],
         help="enable an LLM provider for /compose (repeatable; default: rule-based only)",
     )
+    c.add_argument(
+        "--max-jobs-gib",
+        type=float,
+        default=4.0,
+        help="delete the oldest finished job outputs beyond this total size (0 = no limit)",
+    )
+    c.add_argument(
+        "--job-ttl-days",
+        type=float,
+        default=7.0,
+        help="delete finished job outputs older than this (0 = no limit)",
+    )
 
     c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
     psub = c.add_subparsers(dest="profiles_cmd", required=True)
@@ -210,7 +222,10 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            serve(a.host, a.port, tuple(a.allow_provider))
+            if a.max_jobs_gib < 0 or a.job_ttl_days < 0:
+                print("retention limits must be >= 0", file=sys.stderr)
+                return 2
+            serve(a.host, a.port, tuple(a.allow_provider), a.max_jobs_gib, a.job_ttl_days)
             return 0
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))

@@ -79,7 +79,8 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 | `POST /format` `{source}` | 整形結果と `changed` |
 | `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` と `files.mix` / `files.stems` / `files.ir` の URL |
 | `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6 |
-| `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out`、進捗（compose は反復回数）、結果、ファイル URL |
+| `GET /jobs?status=&kind=&created_after=&created_before=&limit=&offset=` | 履歴一覧（以前のサーバ実行分も含む、新しい順）。`status` / `kind` は繰り返し指定可、時刻は Unix 秒（after は含む・before は含まない）、`limit` ≤ 100（既定 20）。各要素は id・種別・状態・時刻・`source_hash`・provider・反復回数・解析サマリ・ファイル名（ジョブ相対）・バイト数・エラー要約。結果本体は `GET /jobs/{id}` |
+| `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out/interrupted/expired`、進捗（compose は反復回数）、結果、ファイル URL、履歴項目（`source_hash` など）。再起動後の過去 id も可 |
 | `POST /jobs/{id}/cancel` | ワーカープロセス群を SIGTERM→SIGKILL で停止 |
 | `GET /jobs/{id}/files/{path}` | 許可リストのみ: `mix.wav` `piece.wav` `stems/*.wav` `piece.msc` `iterN.msc` `piece.ir.json`（JSON はパス伏せ字処理して返す）。`result.json` 等の内部ファイルは配信しない |
 | `POST /analyze` `{job_id, file?, max_frames, n_bands}` | UI 用スペクトログラム（`analysis.spectrogram_file`: 必要な窓だけ読むのでファイル長に依らず追加メモリ約 12 MB、≤1024 列 × ≤256 対数帯域, dB）と解析値。mix の解析値はジョブ自身が計算したものを再利用。stem などは 2^21 サンプル以下のときだけサーバ内で `analyze`（それ以上は `analysis: null` と理由）。同時実行 1 |
@@ -91,10 +92,19 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 超過・キャンセル時はプロセスグループごと停止する（プロバイダの `claude` 子プロセスも含む）。
 ワーカーは監視スレッドで親（サーバ）の消滅とジョブ期限を監視し、どちらかでプロセスグループごと SIGKILL する
 （サーバが SIGKILL されても孤児ワーカーが残らない）。さらに `signal.alarm` を最終防衛線にする。
-保持: 投入のたびに、終了済みジョブを古い順に削除する（件数 50 / 合計 4 GiB / 7 日。以前のサーバ実行が残した
-ディレクトリも対象。実行中・待機中のジョブは件数にも合計サイズにも数えず、削除もしない。上限は同時実行数と
-壁時計上限で別に抑える）。空きディスクが 1 GiB 未満なら 507。`api/` と `api/jobs/` は 0700。
-ジョブ状態はメモリ上のみで、サーバ再起動後は過去のジョブ id は 404（永続的な履歴は #44）。
+履歴（#44）: ジョブの状態遷移（投入・開始・終了・期限切れ）はすべて `MUSICASCRIPT_HOME/api/history.sqlite`
+（WAL、0600、`schema_version` 表による前進のみのマイグレーション。新しい版が書いた DB は開かない）に保存する。
+メモリに持つのは待機中・実行中のジョブだけで、終了済みジョブは DB から読む。そのため再起動後も過去の id で
+状態・結果・ファイル取得・`/analyze` が使える（ファイルは従来どおりそのジョブのディレクトリ内に限定）。
+起動時に `queued` / `running` のまま残っていた行は `interrupted` にする（`completed` 扱いにはしない）。
+保存するのはパス伏せ字処理済みの結果・エラーと、ジョブ相対のファイル名だけで、絶対パスは保存しない。
+`source_hash` は render では入力ソース（または IR JSON）、compose では最終 `piece.msc` の SHA-256。
+保持: 起動時・投入時・各ジョブ終了後に、終了済みジョブのディレクトリを古い順に削除し、その行を `expired`
+（ファイル一覧は空、解析サマリなどは残す）にする（件数 50 / 合計 4 GiB / 7 日。`musica serve --max-jobs-gib`
+`--job-ttl-days` で変更でき、0 で無制限。年齢は終了時刻、行の無い古いディレクトリは mtime）。対象はジョブ
+ルート直下の、id 形式の名前を持つシンボリックリンクでないディレクトリだけで、`rmtree` はリンク先をたどらない。
+実行中・待機中のジョブ（DB 上で別プロセスが実行中のものも）は数えず、削除もしない。上限は同時実行数と
+壁時計上限で別に抑える。DB の行自体は削除しない。空きディスクが 1 GiB 未満なら 507。`api/` と `api/jobs/` は 0700。
 
 安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、
 CSRF 対策として Origin がローカル開発オリジン以外のリクエストと `Sec-Fetch-Site: cross-site` を 403、

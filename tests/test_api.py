@@ -23,7 +23,7 @@ from musicascript.ir import music_ir_schema, schema_filename
 from musicascript.lang.parser import MAX_SOURCE_BYTES
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = {"completed", "failed", "cancelled", "timed_out"}
+FINAL = {"completed", "failed", "cancelled", "timed_out", "interrupted", "expired"}
 FAKE_KEY = "sk-test-not-a-real-key-0123456789"
 
 # Long enough (about 5 s of rendering, ~0.5 GB peak) to still be running when we cancel / time out.
@@ -554,7 +554,9 @@ def test_retention_prunes_old_jobs(tmp_path: Path, home: Path, hello_src: str) -
             j = c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()
             ids.append(_wait(c, j["id"])["id"])
         assert not stale.exists()  # TTL
-        assert c.get(f"/jobs/{ids[0]}").status_code == 404  # count limit: oldest pruned
+        # count limit: oldest pruned, its history row is kept as `expired` without files
+        pruned = c.get(f"/jobs/{ids[0]}").json()
+        assert pruned["status"] == "expired" and pruned["files"]["mix"] is None
         assert not (jobs_dir / ids[0]).exists()
         assert c.get(f"/jobs/{ids[2]}").json()["status"] == "completed"
         assert len([d for d in jobs_dir.iterdir()]) <= 2

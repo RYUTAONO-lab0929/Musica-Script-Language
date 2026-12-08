@@ -1,0 +1,60 @@
+// Demo 13 - a wordless opera-like scene: recitative, then arioso duet (original; standalone
+// DSP only). MusicaScript has no vocal, formant or text-to-singing synthesis. The two "voices"
+// are additive-synthesis tones with hand-set harmonic weights and a slow attack; they sing no
+// text and are not a model of a human voice (a modelling choice, see README.md).
+//   0-8 s    orchestral introduction, E minor (strings, cello)
+//   8-22 s   recitative: the baritone on speech-like repeated notes over held chords
+//   22-36 s  arioso: the soprano alone, now in G major
+//   36-56 s  duet: baritone and soprano together, cadence in G and a held last chord
+piece "Two voices at dusk (demo 13)" {
+  meta {
+    seed: 13, style: "romantic", range_soprano: [261.6, 1046.5], range_baritone: [98, 392],
+    range_strings: [130.8, 1046.5], range_cello: [65.4, 523.3]
+  }
+  tempo 60
+  meter 4/4
+  tuning edo(12, a4: 440hz)
+  length 58s
+
+  instrument sop_voice = synth.additive(partials: [1, 0.7, 0.9, 0.45, 0.2, 0.25, 0.12, 0.06], attack: 90ms, release: 400ms)
+  instrument bar_voice = synth.additive(partials: [1, 0.8, 0.5, 0.25, 0.3, 0.15, 0.08, 0.04], attack: 90ms, release: 400ms)
+  instrument string_pad = synth.additive(partials: [1, 0.45, 0.3, 0.18, 0.1, 0.06], attack: 600ms, release: 1.2s)
+  instrument cello_line = synth.subtractive(wave: "saw", cutoff: 900hz, resonance: 0.1, attack: 300ms, release: 800ms)
+  bus hall = fx.reverb(size: 0.8, damp: 0.45, mix: 0.3) | fx.gain(level: -2dB)
+
+  part strings on string_pad -> hall {
+    // introduction: i iv V7 i (E minor)
+    at 0b: seq [chord [G3, B3, E4]:2b, chord [A3, C4, E4]:2b, chord [F#3, A3, D#4]:2b, chord [G3, B3, E4]:2b] vel 0.35
+    // recitative: held chords i VI iv V
+    at 8b: seq [chord [G3, B3, E4]:4b, chord [G3, C4, E4]:4b, chord [A3, C4, E4]:3b, chord [F#3, B3, D#4]:3b] vel 0.25
+    // arioso and duet (G major): I V6 vi IV I6 ii V, then I IV ii V I IV V7 I
+    at 22b: seq [chord [G3, B3, D4]:2b, chord [F#3, A3, D4]:2b, chord [G3, B3, E4]:2b, chord [G3, C4, E4]:2b,
+                 chord [G3, B3, D4]:2b, chord [A3, C4, E4]:2b, chord [F#3, A3, D4]:2b, chord [G3, B3, D4]:2b,
+                 chord [G3, C4, E4]:2b, chord [A3, C4, E4]:2b, chord [F#3, A3, D4]:2b, chord [G3, B3, D4]:2b,
+                 chord [G3, C4, E4]:2b, chord [F#3, C4, D4]:2b, chord [G3, B3, D4]:6b] vel 0.3
+    pan: -0.2
+  }
+  part cello on cello_line -> hall {
+    at 0b: seq [E2:2b, A2:2b, B2:2b, E2:2b, E2:4b, C3:4b, A2:3b, B2:3b] vel 0.45
+    at 22b: seq [G2:2b, F#2:2b, E2:2b, C3:2b, B2:2b, A2:2b, D3:2b, G2:2b, C3:2b, A2:2b, D3:2b, G2:2b,
+                 C3:2b, D3:2b, G2:6b] vel 0.45
+    pan: -0.35
+    gain: -3dB
+  }
+
+  // recitative: repeated notes in speech-like rhythm, pauses between the phrases
+  part baritone on bar_voice -> hall {
+    at 8.5b: seq [B2:0.5b, B2:0.5b, B2:0.5b, E3:1b, D3:0.5b, G3:1b, rest:1b,
+                  G3:0.5b, G3:0.5b, G3:0.5b, F#3:0.5b, E3:1.5b, rest:0.5b,
+                  A3:1b, G3:0.5b, F#3:1.5b, D#3:1.5b] vel 0.6
+    // duet
+    at 36b: seq [G3:2b, G3:1b, E4:1b, A3:1.5b, E3:0.5b, F#3:1b, A3:1b, B3:2b, C4:1b, G3:1b, D4:1b, A3:1b, B3:4b] vel 0.6
+    pan: 0.15
+  }
+  part soprano on sop_voice -> hall {
+    at 22b: seq [D5:1.5b, E5:0.5b, D5:1b, F#4:1b, B4:1.5b, G4:0.5b, E5:2b, B4:1b, D5:1b, C5:1.5b, A4:0.5b,
+                 F#4:1b, A4:1b, G4:2b,
+                 E5:1b, A5:1b, E5:1.5b, C5:0.5b, D5:1b, F#5:1b, G5:2b, E5:1b, C5:1b, A4:1b, C5:1b, B4:4b] vel 0.55
+    pan: 0.25
+  }
+}

@@ -16,6 +16,8 @@ Every demo is a directory `demos/NN-slug/` with a `demo.toml`:
     sketch = "sketch.py"          # optional: a drafting aid that prints `source` exactly
     rulesets = ["common_practice.chorale"]   # theory rulesets the IR must pass (no hard errors)
     isorhythm_tracks = ["tenor"]  # tracks that must be detected as isorhythmic
+    raga_checks = [{track = "gat", raga = "bhimpalasi"}]     # Hindustani rag grammar (no issue)
+    tala_checks = [{track = "theka", tala = "jhaptal", sam_beat = 24}]  # onsets located on the tal
 
 Outputs next to the source: `ir.json` (Music IR), `validation.json` (ruleset reports and
 isorhythm analyses) and, after `--render`, `analysis.json` (render report + evaluation v2 of
@@ -61,6 +63,8 @@ class Demo:
     sketch: str | None = None
     rulesets: tuple[str, ...] = ()
     isorhythm_tracks: tuple[str, ...] = ()
+    raga_checks: tuple[dict[str, Any], ...] = ()
+    tala_checks: tuple[dict[str, Any], ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -85,6 +89,8 @@ def load_demos(only: list[str] | None = None) -> list[Demo]:
             sketch=d.pop("sketch", None),
             rulesets=tuple(d.pop("rulesets", ())),
             isorhythm_tracks=tuple(d.pop("isorhythm_tracks", ())),
+            raga_checks=tuple(d.pop("raga_checks", ())),
+            tala_checks=tuple(d.pop("tala_checks", ())),
             extra=d,
         )
         if toml.parent.name != f"{demo.number:02d}-{demo.slug}":
@@ -134,9 +140,32 @@ def validation(demo: Demo, ir: Any) -> dict[str, Any]:
         rep["rulesets"][name] = validate(ir, name)
     for track in demo.isorhythm_tracks:
         rep["isorhythm"][track] = isorhythm_from_track(ir, track)
-    rep["passed"] = all(r["passed"] for r in rep["rulesets"].values()) and all(
+    passed = all(r["passed"] for r in rep["rulesets"].values()) and all(
         a["isorhythmic"] for a in rep["isorhythm"].values()
     )
+    # Hindustani checks (keys only present when declared, so older reports are unchanged)
+    if demo.raga_checks:
+        from musicascript.theory.hindustani import raga_grammar_from_track
+
+        rep["raga"] = {
+            c["track"]: raga_grammar_from_track(ir, c["track"], c["raga"]) for c in demo.raga_checks
+        }
+        passed = passed and all(r["conforms"] and not r["off_grid"] for r in rep["raga"].values())
+    if demo.tala_checks:
+        from musicascript.theory.hindustani import tala_check_track
+
+        rep["tala"] = {
+            c["track"]: tala_check_track(
+                ir,
+                c["track"],
+                c["tala"],
+                sam_beat=float(c.get("sam_beat", 0.0)),
+                matra_beats=float(c.get("matra_beats", 1.0)),
+            )
+            for c in demo.tala_checks
+        }
+        passed = passed and all(not t["problems"] for t in rep["tala"].values())
+    rep["passed"] = passed
     return rep
 
 
@@ -268,8 +297,15 @@ def index_block(demos: list[Demo]) -> str:
     for d in demos:
         ap = d.path / "analysis.json"
         vp = d.path / "validation.json"
-        checks = ", ".join([*d.rulesets, *(f"isorhythm({t})" for t in d.isorhythm_tracks)])
-        if vp.exists() and (d.rulesets or d.isorhythm_tracks):
+        checks = ", ".join(
+            [
+                *d.rulesets,
+                *(f"isorhythm({t})" for t in d.isorhythm_tracks),
+                *(f"rag {c['raga']}({c['track']})" for c in d.raga_checks),
+                *(f"tal {c['tala']}({c['track']})" for c in d.tala_checks),
+            ]
+        )
+        if vp.exists() and checks:
             checks += " - " + ("passed" if json.loads(vp.read_text())["passed"] else "FAILED")
         if ap.exists():
             h = headline(json.loads(ap.read_text()))

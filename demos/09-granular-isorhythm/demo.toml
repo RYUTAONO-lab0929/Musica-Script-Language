@@ -1,0 +1,6 @@
+number = 9
+slug = "granular-isorhythm"
+title = "Talea of grains (granular isorhythm, no MIDI)"
+source = "grains.msc"
+rulesets = ["generic.ranges"]
+isorhythm_tracks = ["tenor", "motetus"]

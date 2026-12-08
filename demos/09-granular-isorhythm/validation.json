@@ -1,0 +1,109 @@
+{
+ "demo": "09-granular-isorhythm",
+ "isorhythm": {
+  "motetus": {
+   "color": [
+    "498.05",
+    "203.91",
+    "701.96",
+    "0.0"
+   ],
+   "color_period": 4,
+   "duration_unit": "seconds",
+   "isorhythmic": true,
+   "pitch_unit": "cents above tuning reference",
+   "talea": [
+    "6/5",
+    "6/5",
+    "12/5",
+    "6/5",
+    "6/5",
+    "6/5",
+    "12/5"
+   ],
+   "talea_factors": [
+    "1",
+    "1",
+    "1",
+    "1/2",
+    "1/2",
+    "1/2"
+   ],
+   "talea_period": 7,
+   "track": "motetus"
+  },
+  "tenor": {
+   "color": [
+    "-1901.95",
+    "-2196.09",
+    "-1698.04",
+    "-2400.0",
+    "-1992.18",
+    "-1494.13"
+   ],
+   "color_period": 6,
+   "duration_unit": "seconds",
+   "isorhythmic": true,
+   "pitch_unit": "cents above tuning reference",
+   "talea": [
+    "18/5",
+    "12/5",
+    "6/5",
+    "6/5",
+    "12/5"
+   ],
+   "talea_factors": [
+    "1",
+    "1",
+    "1",
+    "1/2",
+    "1/2",
+    "1/2"
+   ],
+   "talea_period": 5,
+   "track": "tenor"
+  }
+ },
+ "passed": true,
+ "rulesets": {
+  "generic.ranges": {
+   "allow": [],
+   "counts": {
+    "aesthetic": 0,
+    "excepted": 0,
+    "hard": 0,
+    "not_analysed": 0,
+    "soft": 0,
+    "statistical": 0
+   },
+   "not_analysed": [],
+   "passed": true,
+   "piece": "Talea of grains (demo 09)",
+   "report_version": "0.1.0",
+   "rules": [
+    {
+     "applied": true,
+     "description": "note frequency must lie within the instrument range",
+     "id": "generic.ranges.out_of_range",
+     "kind": "hard",
+     "scope": []
+    },
+    {
+     "applied": true,
+     "description": "melodic leaps larger than two octaves within one track",
+     "id": "generic.ranges.extreme_leap",
+     "kind": "soft",
+     "scope": []
+    }
+   ],
+   "ruleset": "generic.ranges",
+   "scope": {
+    "styles": "any",
+    "tunings": "any",
+    "uses_12edo": false
+   },
+   "tuning": "edo12",
+   "violations": []
+  }
+ }
+}

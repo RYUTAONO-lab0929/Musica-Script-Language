@@ -1,0 +1,5 @@
+number = 13
+slug = "vocal-scene"
+title = "Two voices at dusk (wordless recitative and duet)"
+source = "scene.msc"
+rulesets = ["common_practice.basic", "generic.ranges"]

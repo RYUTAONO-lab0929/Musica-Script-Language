@@ -1,0 +1,5 @@
+number = 7
+slug = "takemitsu-chamber"
+title = "Shallows (chamber piece after Takemitsu's documented principles)"
+source = "chamber.msc"
+rulesets = ["generic.ranges"]

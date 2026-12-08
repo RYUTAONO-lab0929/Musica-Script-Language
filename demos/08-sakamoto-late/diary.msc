@@ -1,0 +1,63 @@
+// Demo 08 - piece after principles documented in profile composer.sakamoto (late period)
+// (original; standalone DSP only; no recordings, no samples). Our own material: the melody,
+// the loops and the detunings are not taken from any recording.
+//   0-30 s   a slowly changing synthesizer drone; three piano loops of unrelated periods
+//            (4.7 s, 6.3 s, 8.9 s) that never line up the same way twice
+//   30-47 s  the drone recedes and the piano becomes melodic (one line, few notes)
+//   47-64 s  a last low note is left to decay while a noise layer rises past it, then fades
+// Every piano note carries its own fixed detuning in cents, as a stand-in for a piano that is
+// out of tune; the amounts are our own choice.
+piece "Diary page (demo 08)" {
+  meta { seed: 8, style: "ambient", profile: "composer.sakamoto", range_piano: [27.5, 4186], range_synth: [30, 1000] }
+  tempo 60
+  tuning edo(12, a4: 440hz)
+  length 64s
+
+  instrument piano = synth.additive(partials: [1, 0.55, 0.3, 0.17, 0.09, 0.05], inharmonicity: 0.004, decay: 6.5s, release: 3s)
+  instrument pad = synth.subtractive(wave: "saw", cutoff: 500hz, resonance: 0.15, attack: 5s, release: 6s)
+  instrument rain = synth.granular(source: "noise", grain: 20ms, density: 35, jitter: 0.8, spread: 0.9, attack: 3s, release: 4s)
+  instrument hiss = synth.noise(color: "brown", cutoff: 1100hz, attack: 4s, release: 5s)
+  bus room = fx.reverb(size: 0.9, damp: 0.5, mix: 0.33) | fx.lowpass(cutoff: 9kHz) {
+    reverb.mix: curve(0s: 0.3, 40s: 0.33, 60s: 0.55) interp smooth
+  }
+
+  part synth on pad -> room {
+    at 0s: chord [D2, A2-6c, E3+4c]:42s vel 0.45
+    cutoff: curve(0s: 260hz, 14s: 900hz, 28s: 420hz, 42s: 300hz) interp exp
+    gain: curve(0s: -8, 28s: -9, 44s: -24) interp smooth
+  }
+
+  // three loops of unrelated periods (not in sync)
+  part piano_a on piano -> room {
+    repeat 5 every 4.7s from 6s: seq [A3-17c:1s, E4+12c:1s] vel 0.4
+    pan: -0.35
+  }
+  part piano_b on piano -> room {
+    repeat 3 every 6.3s from 9.4s: seq [G4+21c:1.5s, rest:0.5s, D5-9c:1s] vel 0.3
+    pan: 0.3
+  }
+  part piano_c on piano -> room {
+    repeat 2 every 8.9s from 12.2s: seq [F2+14c:2s] vel 0.38
+    pan: 0
+  }
+
+  // the piano becomes melodic as the synthesizer recedes
+  part piano_line on piano -> room {
+    at 31s: seq [A4-8c:1.5s, C5+15c:1s, D5-9c:2.5s, rest:1.5s, F5+6c:1.5s, E5-19c:1s, C5+15c:2.5s,
+                 rest:1s, A4-8c:1s, G4+21c:1.2s, A4-8c:3s] vel 0.42
+    at 48s: tone 2s at D3+9c vel 0.45
+    pan: 0.1
+  }
+
+  // environmental layer: rain-like noise grains thinning out
+  part weather on rain -> room {
+    at 0s: tone 40s vel 0.35
+    density: curve(0s: 40, 25s: 18, 40s: 3) interp exp
+    gain: -21dB
+  }
+  // the noise rises while the last piano tone decays, then fades
+  part air on hiss -> room {
+    at 44s: tone 13s vel 0.4
+    gain: curve(44s: -40, 52s: -24, 57s: -26) interp smooth
+  }
+}

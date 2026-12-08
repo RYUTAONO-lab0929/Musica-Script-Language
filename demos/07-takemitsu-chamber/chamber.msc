@@ -1,0 +1,76 @@
+// Demo 07 - chamber piece after principles documented in profile composer.takemitsu
+// (original; standalone DSP only). Our own material: no motive, row or chord of any work.
+// Four unmetred panels; every pitch of a panel belongs to the collection named for it
+// (pitch classes, C = 0):
+//   A    0-13 s  OCT(0,1)  = {0 1 3 4 6 7 9 10}
+//   B   13-31 s  WT(0)     = {0 2 4 6 8 10}
+//   C   31-46 s  OCT(1,2)  = {1 2 4 5 7 8 10 11}
+//   D   46-60 s  OCT(1,2), ending on a sonority that contains the triad C#-F-G#
+// Each panel ends in a written-out silence (no new attack) of 4-6 s: only release and room.
+// The (026) trichord D-E-G# closes panel B; it lies in WT(0) and in OCT(1,2) and leads into C.
+piece "Shallows (demo 07)" {
+  meta {
+    seed: 7, style: "post_tonal", profile: "composer.takemitsu",
+    range_flute: [246.9, 2093], range_clarinet: [146.8, 1568],
+    range_harp: [30.9, 3136], range_strings: [65.4, 2093]
+  }
+  tempo 60
+  tuning edo(12, a4: 440hz)
+  length 60s
+
+  // an ordered (016) cell of our own: down a tritone, up a semitone
+  let cell = seq [C5:2.5s {dynamic: "pp"}, F#4:1.5s, G4:3.5s {dynamic: "p"}]
+
+  instrument flute = synth.subtractive(wave: "triangle", cutoff: 2600hz, resonance: 0.1, attack: 300ms, release: 1.5s)
+  instrument clarinet = synth.subtractive(wave: "square", cutoff: 1300hz, resonance: 0.1, attack: 250ms, release: 1.2s)
+  instrument harp = synth.pluck(decay: 4s, brightness: 0.45, release: 1s)
+  instrument strings = synth.additive(partials: [1, 0.4, 0.25, 0.12, 0.06], attack: 2s, release: 3s)
+  instrument breath = synth.noise(color: "pink", cutoff: 2kHz, attack: 250ms, release: 900ms)
+  bus air = fx.reverb(size: 0.88, damp: 0.4, mix: 0.38)
+
+  part flute on flute -> air {
+    // A: the cell
+    at 0.5s: cell vel 0.5
+    // C: the cell transposed by T7 ({G, C#, D}) and reordered D-C#-G, then the tritone A#-E
+    at 31s: seq [D5:2s, C#5:1s, G5:3.5s, rest:1s, A#4:1s, E5:2.5s] vel 0.45
+    // D: one held note
+    at 48s: tone 4s at F5 vel 0.3
+    pan: -0.3
+    gain: -3dB
+  }
+  part clarinet on clarinet -> air {
+    // B: a whole-tone line
+    at 13s: seq [A#3:2s, D4:1.5s, rest:0.5s, E4:3s, C4:2.5s] vel 0.45
+    // C: (016) E-F-B
+    at 34s: seq [E4:2.5s, F4:1.5s, B3:4s] vel 0.4
+    pan: 0.3
+    gain: -5dB
+  }
+  part harp on harp -> air {
+    at 0s: chord [A2, E3, A#3, C#4, G4]:4s vel 0.35
+    // B: (026) G#-F#-D
+    at 16s: seq [G#4:1s, F#4:1s, D5:3s] vel 0.3
+    at 31.5s: chord [B2, F3, A#3, D4]:4s vel 0.3
+    at 46.5s: seq [G#4:1s, C#5:4s] vel 0.28
+    pan: 0.15
+  }
+  part strings on strings -> air {
+    at 2s: chord [F#3, C#4, G4]:5s vel 0.3
+    // B: (046) C-E-F#, then the pivot (026) D-E-G#
+    at 14s: chord [C3, E3, F#3]:5s vel 0.3
+    at 19.5s: chord [D3, E3, G#3]:6s vel 0.3
+    at 36s: chord [D3, G#3, C#4, G4]:6s vel 0.28
+    at 46s: chord [C#3, G#3, F4, B4, E5]:8s vel 0.3
+    gain: -6dB
+  }
+  // a faint noise colour at the entries of the flute and harp (inspired by the profile's
+  // account of sawari; not a model of any instrument)
+  part breath on breath -> air {
+    at 0.3s: tone 1s vel 0.2
+    at 30.8s: tone 1.2s vel 0.2
+    at 36s: tone 0.8s vel 0.15
+    at 46.3s: tone 1.5s vel 0.15
+    cutoff: curve(0s: 2200hz, 60s: 700hz) interp exp
+    gain: -20dB
+  }
+}

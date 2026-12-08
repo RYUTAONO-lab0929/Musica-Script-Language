@@ -1,0 +1,48 @@
+// Demo 09 - granular piece built on medieval isorhythm (original; standalone DSP only).
+// No note names, no MIDI note numbers and no 12-EDO pitch: every pitch is a frequency in Hz,
+// and every sound is a cloud of Hann-windowed grains (synth.granular).
+//   tenor cloud    color of 6 frequencies x talea of 4 grains-clouds + 1 rest (3 2 | 1 1 2 beats);
+//                  6 talea statements = 4 colors; statements 4-6 in diminution (halved)
+//   motetus cloud  color of 4 frequencies x talea of 6 clouds + 1 rest (1 1 2 1 | 1 1 2 beats),
+//                  same talea length (9 beats) as the tenor, also halved in statements 4-6
+//   bed            one unpitched noise-grain cloud whose density thins out
+// The frequencies are our own: ratios 1, 9/8, 81/64, 4/3, 3/2, 27/16 over 110 Hz (tenor) and
+// 4/3, 9/8, 3/2, 1 over 440 Hz (motetus), written to three decimals.
+// Grain size and density change between the two sections (continuous control curves).
+piece "Talea of grains (demo 09)" {
+  meta { seed: 9, style: "isorhythmic", profile: "composer.machaut.motets" }
+  tempo 50
+  length 54s
+
+  // tenor color: 146.667 123.75 165 110 139.219 185.625 Hz
+  let t1 = seq [146.667hz:3b, 123.75hz:2b, rest:1b, 165hz:1b, 110hz:2b]
+  let t2 = seq [139.219hz:3b, 185.625hz:2b, rest:1b, 146.667hz:1b, 123.75hz:2b]
+  let t3 = seq [165hz:3b, 110hz:2b, rest:1b, 139.219hz:1b, 185.625hz:2b]
+  // motetus color: 586.667 495 660 440 Hz
+  let m1 = seq [586.667hz:1b, 495hz:1b, 660hz:2b, 440hz:1b, rest:1b, 586.667hz:1b, 495hz:2b]
+  let m2 = seq [660hz:1b, 440hz:1b, 586.667hz:2b, 495hz:1b, rest:1b, 660hz:1b, 440hz:2b]
+
+  instrument low = synth.granular(source: "sine", grain: 90ms, density: 60, jitter: 0.04, spread: 0.5, attack: 60ms, release: 400ms)
+  instrument high = synth.granular(source: "sine", grain: 35ms, density: 80, jitter: 0.1, spread: 0.8, attack: 20ms, release: 250ms)
+  instrument dust = synth.granular(source: "noise", grain: 12ms, density: 40, jitter: 0.9, spread: 1, attack: 2s, release: 3s)
+  bus hall = fx.reverb(size: 0.8, damp: 0.45, mix: 0.3) | fx.highpass(cutoff: 40hz) | fx.gain(level: -6dB)
+
+  part tenor on low -> hall {
+    at 0b: concat(t1, t2, t3, augment(t1, 0.5), augment(t2, 0.5), augment(t3, 0.5)) vel 0.8
+    // longer, denser grains at full values; shorter, sparser grains in diminution
+    grain: curve(0s: 120ms, 32s: 120ms, 33s: 45ms) interp smooth
+    density: curve(0s: 70, 32s: 70, 33s: 35, 48s: 25) interp smooth
+    pan: -0.2
+  }
+  part motetus on high -> hall {
+    at 0b: concat(m1, m2, m1, augment(m2, 0.5), augment(m1, 0.5), augment(m2, 0.5)) vel 0.45
+    grain: curve(0s: 40ms, 32s: 40ms, 33s: 18ms) interp smooth
+    jitter: curve(0s: 0.08, 32s: 0.08, 48s: 0.2) interp linear
+    pan: 0.25
+  }
+  part bed on dust -> hall {
+    at 0s: tone 50s vel 0.5
+    density: curve(0s: 60, 32s: 30, 50s: 4) interp exp
+    gain: -16dB
+  }
+}

@@ -1,0 +1,5 @@
+number = 8
+slug = "sakamoto-late"
+title = "Diary page (piece after Sakamoto's documented late-period principles)"
+source = "diary.msc"
+rulesets = ["generic.ranges"]

@@ -1,0 +1,780 @@
+{
+  "schema_version": "0.5.0",
+  "title": "Diary page (demo 08)",
+  "seed": 8,
+  "duration": 64.0,
+  "channels": 2,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 60.0,
+      "bpm_end": 60.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "piano",
+      "kind": "synth.additive",
+      "params": {
+        "partials": [
+          1.0,
+          0.55,
+          0.3,
+          0.17,
+          0.09,
+          0.05
+        ],
+        "inharmonicity": 0.004,
+        "decay": 6.5,
+        "release": 3.0,
+        "attack": 0.01
+      }
+    },
+    {
+      "id": "pad",
+      "kind": "synth.subtractive",
+      "params": {
+        "wave": "saw",
+        "cutoff": 500.0,
+        "resonance": 0.15,
+        "attack": 5.0,
+        "release": 6.0
+      }
+    },
+    {
+      "id": "rain",
+      "kind": "synth.granular",
+      "params": {
+        "source": "noise",
+        "grain": 0.02,
+        "density": 35.0,
+        "jitter": 0.8,
+        "spread": 0.9,
+        "attack": 3.0,
+        "release": 4.0
+      }
+    },
+    {
+      "id": "hiss",
+      "kind": "synth.noise",
+      "params": {
+        "color": "brown",
+        "cutoff": 1100.0,
+        "attack": 4.0,
+        "release": 5.0
+      }
+    }
+  ],
+  "buses": [
+    {
+      "id": "room",
+      "effects": [
+        {
+          "id": "room.0",
+          "kind": "fx.reverb",
+          "params": {
+            "size": 0.9,
+            "damp": 0.5,
+            "mix": 0.33
+          }
+        },
+        {
+          "id": "room.1",
+          "kind": "fx.lowpass",
+          "params": {
+            "cutoff": 9000.0
+          }
+        }
+      ],
+      "gain_db": 0.0,
+      "controls": [
+        {
+          "target": "mix",
+          "points": [
+            [
+              0.0,
+              0.3
+            ],
+            [
+              40.0,
+              0.33
+            ],
+            [
+              60.0,
+              0.55
+            ]
+          ],
+          "interp": "smooth",
+          "unit": null,
+          "device": "room.0"
+        }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "synth",
+      "instrument": "pad",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 42.0,
+          "freq": 73.41619197935188,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 25,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 42.0,
+          "freq": 109.61942891106546,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 25,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 42.0,
+          "freq": 165.1950193998247,
+          "label": null,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 25,
+            "beat": 0.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "cutoff",
+          "points": [
+            [
+              0.0,
+              260.0
+            ],
+            [
+              14.0,
+              900.0
+            ],
+            [
+              28.0,
+              420.0
+            ],
+            [
+              42.0,
+              300.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": "Hz",
+          "device": null
+        },
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -8.0
+            ],
+            [
+              28.0,
+              -9.0
+            ],
+            [
+              44.0,
+              -24.0
+            ]
+          ],
+          "interp": "smooth",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "piano_a",
+      "instrument": "piano",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 6.0,
+          "dur": 1.0,
+          "freq": 217.85026332220266,
+          "label": "A3-17c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.0,
+          "dur": 1.0,
+          "freq": 331.92029788505135,
+          "label": "E4+12c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.7,
+          "dur": 1.0,
+          "freq": 217.85026332220266,
+          "label": "A3-17c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 10.7
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.7,
+          "dur": 1.0,
+          "freq": 331.92029788505135,
+          "label": "E4+12c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 11.7
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.4,
+          "dur": 1.0,
+          "freq": 217.85026332220266,
+          "label": "A3-17c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 15.4
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.4,
+          "dur": 1.0,
+          "freq": 331.92029788505135,
+          "label": "E4+12c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 16.4
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.1,
+          "dur": 1.0,
+          "freq": 217.85026332220266,
+          "label": "A3-17c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 20.1
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.1,
+          "dur": 1.0,
+          "freq": 331.92029788505135,
+          "label": "E4+12c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 21.1
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.8,
+          "dur": 1.0,
+          "freq": 217.85026332220266,
+          "label": "A3-17c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 24.8
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.8,
+          "dur": 1.0,
+          "freq": 331.92029788505135,
+          "label": "E4+12c",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": 25.8
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              -0.35
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "piano_b",
+      "instrument": "piano",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 9.4,
+          "dur": 1.5,
+          "freq": 396.779326095198,
+          "label": "G4+21c",
+          "velocity": 0.3,
+          "params": {},
+          "source": {
+            "line": 36,
+            "beat": 9.4
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.4,
+          "dur": 1.0,
+          "freq": 584.2841649431148,
+          "label": "D5-9c",
+          "velocity": 0.3,
+          "params": {},
+          "source": {
+            "line": 36,
+            "beat": 11.4
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.7,
+          "dur": 1.5,
+          "freq": 396.779326095198,
+          "label": "G4+21c",
+          "velocity": 0.3,
+          "params": {},
+          "source": {
+            "line": 36,
+            "beat": 15.7
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.7,
+          "dur": 1.0,
+          "freq": 584.2841649431148,
+          "label": "D5-9c",
+          "velocity": 0.3,
+          "params": {},
+          "source": {
+            "line": 36,
+            "beat": 17.7
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.0,
+          "dur": 1.5,
+          "freq": 396.779326095198,
+          "label": "G4+21c",
+          "velocity": 0.3,
+          "params": {},
+          "source": {
+            "line": 36,
+            "beat": 22.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 1.0,
+          "freq": 584.2841649431148,
+          "label": "D5-9c",
+          "velocity": 0.3,
+          "params": {},
+          "source": {
+            "line": 36,
+            "beat": 24.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.3
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "piano_c",
+      "instrument": "piano",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 12.2,
+          "dur": 2.0,
+          "freq": 88.0159477694902,
+          "label": "F2+14c",
+          "velocity": 0.38,
+          "params": {},
+          "source": {
+            "line": 40,
+            "beat": 12.2
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.1,
+          "dur": 2.0,
+          "freq": 88.0159477694902,
+          "label": "F2+14c",
+          "velocity": 0.38,
+          "params": {},
+          "source": {
+            "line": 40,
+            "beat": 21.1
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "piano_line",
+      "instrument": "piano",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 31.0,
+          "dur": 1.5,
+          "freq": 437.9714588054208,
+          "label": "A4-8c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 46,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.5,
+          "dur": 1.0,
+          "freq": 527.8044534579968,
+          "label": "C5+15c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 46,
+            "beat": 32.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.5,
+          "dur": 2.5,
+          "freq": 584.2841649431148,
+          "label": "D5-9c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 46,
+            "beat": 33.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.5,
+          "dur": 1.5,
+          "freq": 700.8813280499154,
+          "label": "F5+6c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 46,
+            "beat": 37.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.0,
+          "dur": 1.0,
+          "freq": 652.0594585606021,
+          "label": "E5-19c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 46,
+            "beat": 39.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.0,
+          "dur": 2.5,
+          "freq": 527.8044534579968,
+          "label": "C5+15c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 46,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.5,
+          "dur": 1.0,
+          "freq": 437.9714588054208,
+          "label": "A4-8c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 47,
+            "beat": 43.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.5,
+          "dur": 1.2,
+          "freq": 396.779326095198,
+          "label": "G4+21c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 47,
+            "beat": 44.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.7,
+          "dur": 3.0,
+          "freq": 437.9714588054208,
+          "label": "A4-8c",
+          "velocity": 0.42,
+          "params": {},
+          "source": {
+            "line": 47,
+            "beat": 45.7
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 48.0,
+          "dur": 2.0,
+          "freq": 147.59769490652033,
+          "velocity": 0.45,
+          "params": {},
+          "source": {
+            "line": 48,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.1
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "weather",
+      "instrument": "rain",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "synth",
+          "start": 0.0,
+          "dur": 40.0,
+          "freq": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 54,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "density",
+          "points": [
+            [
+              0.0,
+              40.0
+            ],
+            [
+              25.0,
+              18.0
+            ],
+            [
+              40.0,
+              3.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -21.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "air",
+      "instrument": "hiss",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "synth",
+          "start": 44.0,
+          "dur": 13.0,
+          "freq": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 60,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "gain",
+          "points": [
+            [
+              44.0,
+              -40.0
+            ],
+            [
+              52.0,
+              -24.0
+            ],
+            [
+              57.0,
+              -26.0
+            ]
+          ],
+          "interp": "smooth",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    }
+  ],
+  "speakers": null,
+  "form": [],
+  "meta": {
+    "style": "ambient",
+    "profile": "composer.sakamoto",
+    "range_piano": [
+      27.5,
+      4186.0
+    ],
+    "range_synth": [
+      30.0,
+      1000.0
+    ]
+  },
+  "provenance": {
+    "compiler": "musicascript-compiler/0.2.0",
+    "source_sha256": "a001a8a0c06f13cad995cb8addf6e53458e5691283b0372ed73e3c9d03c74895",
+    "profile": "composer.sakamoto",
+    "notes": []
+  }
+}

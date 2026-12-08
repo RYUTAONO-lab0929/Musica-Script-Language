@@ -1,0 +1,14 @@
+number = 10
+slug = "hindustani-raga"
+title = "Bhimpalasi in jhaptal (Hindustani rag, 5-limit svara tuning)"
+source = "raga.msc"
+rulesets = ["generic.ranges"]
+raga_checks = [
+  { track = "alap", raga = "bhimpalasi" },
+  { track = "gat", raga = "bhimpalasi" },
+]
+tala_checks = [
+  { track = "gat", tala = "jhaptal", sam_beat = 36 },
+  { track = "theka", tala = "jhaptal", sam_beat = 36 },
+  { track = "bayan", tala = "jhaptal", sam_beat = 36 },
+]

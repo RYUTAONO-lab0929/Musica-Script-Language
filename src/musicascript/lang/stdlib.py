@@ -22,6 +22,10 @@ class Param:
     max: float | None = None
     choices: tuple[str, ...] = ()
     doc: str = ""
+    # True: a control curve on this parameter acts continuously while sound is playing
+    # (every runtime must honour it; see LANGUAGE_SPEC "Controls" for evaluation rates).
+    # False: instrument params are sampled at note onset; effect params cannot be controlled.
+    continuous: bool = False
 
 
 _ENV = {
@@ -40,27 +44,27 @@ DEVICES: dict[str, dict[str, Param]] = {
     "synth.subtractive": {
         **_ENV,
         "wave": Param("str", "saw", choices=("saw", "square", "triangle")),
-        "cutoff": Param("hz", 2000.0, 20.0, 20000.0),
-        "resonance": Param("num", 0.2, 0.0, 0.95),
+        "cutoff": Param("hz", 2000.0, 20.0, 20000.0, continuous=True),
+        "resonance": Param("num", 0.2, 0.0, 0.95, continuous=True),
     },
     "synth.fm": {
         **_ENV,
-        "ratio": Param("num", 2.0, 0.01, 32.0),
-        "index": Param("num", 2.0, 0.0, 50.0),
+        "ratio": Param("num", 2.0, 0.01, 32.0, continuous=True),
+        "index": Param("num", 2.0, 0.0, 50.0, continuous=True),
         "index_decay": Param("time", 0.0, 0.0, 30.0, doc="0 = constant index"),
     },
     "synth.noise": {
         **_ENV,
         "color": Param("str", "white", choices=("white", "pink", "brown")),
-        "cutoff": Param("hz", 20000.0, 20.0, 20000.0),
+        "cutoff": Param("hz", 20000.0, 20.0, 20000.0, continuous=True),
     },
     "synth.granular": {
         **_ENV,
         "source": Param("str", "sine", doc="'sine', 'noise', or an asset id"),
-        "grain": Param("time", 0.06, 0.002, 1.0),
-        "density": Param("num", 40.0, 0.5, 2000.0, doc="grains per second"),
-        "jitter": Param("num", 0.3, 0.0, 1.0, doc="pitch/time randomisation"),
-        "spread": Param("num", 0.5, 0.0, 1.0, doc="stereo spread"),
+        "grain": Param("time", 0.06, 0.002, 1.0, continuous=True),
+        "density": Param("num", 40.0, 0.5, 2000.0, doc="grains per second", continuous=True),
+        "jitter": Param("num", 0.3, 0.0, 1.0, doc="pitch/time randomisation", continuous=True),
+        "spread": Param("num", 0.5, 0.0, 1.0, doc="stereo spread", continuous=True),
     },
     "synth.pluck": {
         **_ENV,
@@ -74,19 +78,22 @@ DEVICES: dict[str, dict[str, Param]] = {
     },
     # ---- effects ----
     "fx.reverb": {
-        "size": Param("num", 0.6, 0.0, 1.0),
-        "damp": Param("num", 0.4, 0.0, 1.0),
-        "mix": Param("num", 0.3, 0.0, 1.0),
+        "size": Param("num", 0.6, 0.0, 1.0, continuous=True),
+        "damp": Param("num", 0.4, 0.0, 1.0, continuous=True),
+        "mix": Param("num", 0.3, 0.0, 1.0, continuous=True),
     },
     "fx.delay": {
         "time": Param("time", 0.375, 0.001, 4.0),
-        "feedback": Param("num", 0.35, 0.0, 0.95),
-        "mix": Param("num", 0.3, 0.0, 1.0),
+        "feedback": Param("num", 0.35, 0.0, 0.95, continuous=True),
+        "mix": Param("num", 0.3, 0.0, 1.0, continuous=True),
     },
-    "fx.gain": {"level": Param("db", 0.0, -96.0, 24.0)},
-    "fx.lowpass": {"cutoff": Param("hz", 4000.0, 20.0, 20000.0)},
-    "fx.highpass": {"cutoff": Param("hz", 80.0, 20.0, 20000.0)},
-    "fx.saturate": {"drive": Param("db", 6.0, 0.0, 36.0), "mix": Param("num", 1.0, 0.0, 1.0)},
+    "fx.gain": {"level": Param("db", 0.0, -96.0, 24.0, continuous=True)},
+    "fx.lowpass": {"cutoff": Param("hz", 4000.0, 20.0, 20000.0, continuous=True)},
+    "fx.highpass": {"cutoff": Param("hz", 80.0, 20.0, 20000.0, continuous=True)},
+    "fx.saturate": {
+        "drive": Param("db", 6.0, 0.0, 36.0, continuous=True),
+        "mix": Param("num", 1.0, 0.0, 1.0, continuous=True),
+    },
 }
 
 INSTRUMENT_KINDS = {k for k in DEVICES if not k.startswith("fx.")}

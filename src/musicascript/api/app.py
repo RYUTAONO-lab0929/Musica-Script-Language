@@ -1,0 +1,438 @@
+"""Local HTTP API for the MusicaScript UI. Thin layer over lang / ir / runtime / analysis /
+agent / assets: no musical logic lives here.
+
+Security model (see docs/SECURITY.md): loopback only, Host header allow-list (DNS rebinding),
+CORS for local dev origins only, request size limit, bounded killable jobs, file access only
+inside a job's own directory, no credentials in requests, no absolute paths in responses.
+"""
+
+from __future__ import annotations
+
+import importlib.metadata
+import importlib.util
+import ipaddress
+import json
+import platform
+import re
+import shutil
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import soundfile as sf
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import ValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from musicascript import assets
+from musicascript.agent import providers as prov
+from musicascript.agent.loop import MAX_ITERS_HARD
+from musicascript.analysis import analyze, spectrogram_file
+from musicascript.assets.registry import PUBLIC_SCHEMA
+from musicascript.assets.scanner import safe_lstat
+from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, music_ir_schema
+from musicascript.lang import compiler
+from musicascript.lang.compiler import check_source, compile_source
+from musicascript.lang.diagnostics import MusicaError
+from musicascript.lang.formatter import format_source
+from musicascript.lang.parser import MAX_SOURCE_BYTES
+from musicascript.runtime.standalone import renderer
+
+from .jobs import FINAL, Job, JobLimitError, JobManager, JobStorageError
+from .models import AnalyzeBody, ComposeBody, RenderBody, SourceBody
+from .security import BodyLimitMiddleware, LocalRequestGuard, Redactor
+from .settings import AI_PROVIDERS, Settings
+
+API_VERSION = "0.1.0"
+# Only these job files are served; job bookkeeping (result.json, error.json, report.json) is
+# exposed solely through the redacted job view.
+_FILE_RE = re.compile(
+    r"^(mix\.wav|piece\.wav|piece\.msc|piece\.ir\.json|iter[0-9]{1,2}\.msc"
+    r"|stems/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.wav)$"
+)
+_MEDIA = {".wav": "audio/wav", ".msc": "text/plain; charset=utf-8", ".json": "application/json"}
+
+
+def _check_source_size(source: str) -> None:
+    if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+        raise HTTPException(413, f"source exceeds {MAX_SOURCE_BYTES} bytes")
+
+
+def _version(dist: str) -> str | None:
+    try:
+        return importlib.metadata.version(dist)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or Settings()
+    jobs = JobManager(cfg)
+    redact = Redactor(cfg)
+    analyze_slot = threading.Semaphore(1)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        jobs.shutdown()
+
+    app = FastAPI(
+        title="MusicaScript local API",
+        version=API_VERSION,
+        description="Local-only API used by the MusicaScript UI. Binds to loopback.",
+        lifespan=lifespan,
+    )
+    app.state.jobs = jobs
+    app.state.settings = cfg
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=cfg.cors_origin_regex,
+        allow_methods=["GET", "POST"],
+        allow_headers=["content-type"],
+        allow_credentials=False,
+    )
+    app.add_middleware(LocalRequestGuard, origin_regex=cfg.cors_origin_regex)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(cfg.allowed_hosts))
+    app.add_middleware(BodyLimitMiddleware, max_bytes=cfg.max_request_bytes)
+
+    # ------------------------------------------------------------ helpers
+    def job_url(job: Job, rel: str) -> str:
+        return f"/jobs/{job.id}/files/{rel}"
+
+    def job_files(job: Job) -> dict[str, Any]:
+        mix = "mix.wav" if job.kind == "render" else "piece.wav"
+        out: dict[str, Any] = {"mix": None, "stems": {}, "ir": None, "source": None}
+        if (job.dir / mix).is_file():
+            out["mix"] = job_url(job, mix)
+        stems = job.dir / "stems"
+        if stems.is_dir():
+            out["stems"] = {
+                p.stem: job_url(job, f"stems/{p.name}") for p in sorted(stems.glob("*.wav"))
+            }
+        if (job.dir / "piece.ir.json").is_file():
+            out["ir"] = job_url(job, "piece.ir.json")
+        if (job.dir / "piece.msc").is_file():
+            out["source"] = job_url(job, "piece.msc")
+        return out
+
+    def job_view(job: Job) -> dict[str, Any]:
+        view = {
+            "id": job.id,
+            "kind": job.kind,
+            "status": job.status,
+            "created_at": job.created_at,
+            "started_at": job.started_at,
+            "finished_at": job.finished_at,
+            "timeout_s": job.timeout_s,
+            "progress": job.progress(),
+            # job output may quote local paths (e.g. an asset error): redact those parts only
+            "result": redact(job.result),
+            "error": redact(job.error),
+            "files": job_files(job) if job.status in FINAL else None,
+            "url": f"/jobs/{job.id}",
+        }
+        return view
+
+    def get_job(job_id: str) -> Job:
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "unknown job id")
+        return job
+
+    def submit(kind: Any, payload: dict[str, Any]) -> JSONResponse:
+        try:
+            job = jobs.submit(kind, payload)
+        except JobLimitError as e:
+            raise HTTPException(429, str(e)) from e
+        except JobStorageError as e:
+            raise HTTPException(507, str(e)) from e
+        return JSONResponse(job_view(job), status_code=202)
+
+    def resolve_job_file(job: Job, rel: str) -> Path:
+        parts = rel.split("/")
+        if not _FILE_RE.match(rel) or any(p in ("", ".", "..") for p in parts):
+            raise HTTPException(404, "no such file")
+        base = job.dir.resolve()
+        target = base.joinpath(*parts)
+        if (
+            target.suffix not in _MEDIA
+            or safe_lstat(base, target) is None  # symlinks / missing
+            or not target.resolve().is_relative_to(base)
+            or not target.is_file()
+        ):
+            raise HTTPException(404, "no such file")
+        return target
+
+    # ------------------------------------------------------------ meta
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/diagnostics")
+    def diagnostics() -> dict[str, Any]:
+        """Versions, available providers/runtimes and limits. Never env values or paths."""
+        providers = [
+            {"name": "rule-based", "available": True, "is_ai": False, "paid_api": False},
+            {
+                "name": "claude-code",
+                "available": shutil.which("claude") is not None,
+                "is_ai": True,
+                "paid_api": False,
+            },
+            {
+                "name": "anthropic",
+                "available": prov.AnthropicProvider.available(),
+                "is_ai": True,
+                "paid_api": True,
+            },
+            {
+                "name": "openai",
+                "available": prov.OpenAIProvider.available(),
+                "is_ai": True,
+                "paid_api": True,
+            },
+        ]
+        for p in providers:
+            p["enabled"] = p["name"] == "rule-based" or p["name"] in cfg.enabled_providers
+        return {
+            "api_version": API_VERSION,
+            "versions": {
+                "musicascript": _version("musicascript"),
+                "python": platform.python_version(),
+                "music_ir_schema": SCHEMA_VERSION,
+                "standalone_engine": renderer.ENGINE_ID,
+                "fastapi": _version("fastapi"),
+                "numpy": _version("numpy"),
+                "scipy": _version("scipy"),
+            },
+            "providers": providers,
+            "default_provider": "rule-based",
+            "runtimes": [
+                {"name": "standalone", "available": True},
+                {"name": "plugin", "available": importlib.util.find_spec("pedalboard") is not None},
+            ],
+            "limits": {
+                "max_source_bytes": MAX_SOURCE_BYTES,
+                "max_request_bytes": cfg.max_request_bytes,
+                "max_prompt_chars": cfg.max_prompt_chars,
+                "max_events": compiler.MAX_EVENTS,
+                "max_duration_s": compiler.MAX_DURATION_S,
+                "max_compose_iters": MAX_ITERS_HARD,
+                "max_running_jobs": cfg.max_running_jobs,
+                "max_pending_jobs": cfg.max_pending_jobs,
+                "render_timeout_s": cfg.render_timeout_s,
+                "max_retained_jobs": cfg.max_retained_jobs,
+                "max_jobs_bytes": cfg.max_jobs_bytes,
+                "job_ttl_s": cfg.job_ttl_s,
+                "max_sync_analyze_samples": cfg.max_sync_analyze_samples,
+                "compose_timeout_s": cfg.compose_timeout_s,
+                "renderer_wall_clock_s": renderer.MAX_RENDER_SECONDS_WALL,
+                "sample_rates": [22050, 44100, 48000, 96000],
+            },
+        }
+
+    @app.get("/schema")
+    def schema() -> dict[str, Any]:
+        return music_ir_schema()
+
+    # ------------------------------------------------------------ language
+    @app.post("/check")
+    def check(body: SourceBody) -> dict[str, Any]:
+        _check_source_size(body.source)
+        diags = check_source(body.source)
+        return {
+            "ok": not any(d.severity == "error" for d in diags),
+            "diagnostics": [d.to_dict() for d in diags],
+        }
+
+    @app.post("/compile")
+    def compile_(body: SourceBody) -> dict[str, Any]:
+        _check_source_size(body.source)
+        try:
+            ir, diags = compile_source(body.source)
+        except MusicaError as e:
+            return {"ok": False, "ir": None, "diagnostics": [d.to_dict() for d in e.diagnostics]}
+        return {
+            "ok": True,
+            "ir": ir.model_dump(mode="json"),
+            "diagnostics": [d.to_dict() for d in diags],
+        }
+
+    @app.post("/format")
+    def format_(body: SourceBody) -> dict[str, Any]:
+        _check_source_size(body.source)
+        out = format_source(body.source)
+        return {"source": out, "changed": out != body.source}
+
+    # ------------------------------------------------------------ jobs
+    @app.post("/render", status_code=202)
+    def render_(body: RenderBody) -> JSONResponse:
+        payload: dict[str, Any] = {"sample_rate": body.sample_rate, "source": None}
+        if body.source is not None:
+            _check_source_size(body.source)
+            payload["source"] = body.source
+        else:
+            ir_json = json.dumps(body.ir)
+            try:
+                load_ir(ir_json)
+            except (ValidationError, MigrationError, ValueError) as e:
+                raise HTTPException(422, f"invalid Music IR: {str(e)[:1000]}") from e
+            payload["ir_json"] = ir_json
+        return submit("render", payload)
+
+    @app.post("/compose", status_code=202)
+    def compose_(body: ComposeBody) -> JSONResponse:
+        if len(body.prompt) > cfg.max_prompt_chars:
+            raise HTTPException(413, f"prompt exceeds {cfg.max_prompt_chars} characters")
+        if body.provider in AI_PROVIDERS and body.provider not in cfg.enabled_providers:
+            raise HTTPException(
+                403,
+                f"provider {body.provider!r} is not enabled on this server; start it with "
+                f"`musica serve --allow-provider {body.provider}`",
+            )
+        return submit("compose", body.model_dump())
+
+    @app.get("/jobs/{job_id}")
+    def job_status(job_id: str) -> dict[str, Any]:
+        return job_view(get_job(job_id))
+
+    @app.post("/jobs/{job_id}/cancel")
+    def job_cancel(job_id: str) -> dict[str, Any]:
+        job = get_job(job_id)
+        if job.status not in FINAL:
+            jobs.cancel(job)
+            job.done.wait(10)
+        return job_view(job)
+
+    @app.get("/jobs/{job_id}/files/{rel:path}")
+    def job_file(job_id: str, rel: str) -> Response:
+        job = get_job(job_id)
+        path = resolve_job_file(job, rel)
+        if path.suffix == ".json":
+            # piece.ir.json is user content: only known local prefixes are replaced
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return JSONResponse(redact(data, generic=False))
+        return FileResponse(path, media_type=_MEDIA[path.suffix], filename=path.name)
+
+    @app.post("/analyze")
+    def analyze_(body: AnalyzeBody) -> dict[str, Any]:
+        job = get_job(body.job_id)
+        if job.status != "completed":
+            raise HTTPException(409, f"job is {job.status}, not completed")
+        mix = "mix.wav" if job.kind == "render" else "piece.wav"
+        rel = body.file or mix
+        if not rel.endswith(".wav"):
+            raise HTTPException(404, "no such file")
+        path = resolve_job_file(job, rel)
+        if not analyze_slot.acquire(timeout=30):
+            raise HTTPException(429, "another analysis is running; retry later")
+        try:
+            note = None
+            if rel == mix and job.result is not None:
+                analysis = _job_mix_analysis(job.result)  # computed by the job itself
+            else:
+                analysis = None
+            if analysis is None:
+                info = sf.info(str(path))
+                if info.frames * info.channels <= cfg.max_sync_analyze_samples:
+                    x, sr = sf.read(str(path), always_2d=True)
+                    analysis = analyze(x, sr)
+                    del x
+                else:
+                    note = (
+                        f"file has more than {cfg.max_sync_analyze_samples} samples; "
+                        "full analysis is only kept for the mix (computed by the job)"
+                    )
+            spec = spectrogram_file(str(path), max_frames=body.max_frames, n_bands=body.n_bands)
+        finally:
+            analyze_slot.release()
+        return {
+            "job_id": job.id,
+            "file": rel,
+            "analysis": analysis,
+            "analysis_note": note,
+            "spectrogram": spec,
+        }
+
+    # ------------------------------------------------------------ assets
+    @app.get("/assets")
+    def assets_list(
+        q: str = Query(default="", max_length=200),
+        kind: str | None = Query(default=None, max_length=16),
+        limit: int = Query(default=100, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        """Search the local registry. Public view only: stable ids, never paths."""
+        if kind is not None and kind not in assets.KINDS:
+            raise HTTPException(422, f"kind must be one of {', '.join(assets.KINDS)}")
+        if not assets.registry_path().is_file():
+            return {"schema": PUBLIC_SCHEMA, "total": 0, "assets": []}
+        with assets.connect() as con:
+            items = assets.list_assets(con, kind)
+        needle = q.casefold()
+        hits = [a for a in items if needle in a["name"].casefold()]
+        return {
+            "schema": PUBLIC_SCHEMA,
+            "total": len(hits),
+            "assets": [redact(assets.to_public(a)) for a in hits[:limit]],
+        }
+
+    @app.get("/assets/{asset_id}")
+    def asset_get(asset_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"[a-z0-9]{2,8}_[0-9a-f]{20}", asset_id):
+            raise HTTPException(404, "unknown asset id")
+        if not assets.registry_path().is_file():
+            raise HTTPException(404, "unknown asset id")
+        with assets.connect() as con:
+            item = assets.get_asset(con, asset_id)
+        if item is None:
+            raise HTTPException(404, "unknown asset id")
+        return redact(assets.to_public(item))  # type: ignore[no-any-return]
+
+    return app
+
+
+def _job_mix_analysis(result: dict[str, Any]) -> dict[str, Any] | None:
+    if isinstance(result.get("analysis"), dict):  # render job
+        return result["analysis"]  # type: ignore[no-any-return]
+    for step in reversed(result.get("history") or []):  # compose job: last rendered step
+        if isinstance(step, dict) and isinstance(step.get("analysis"), dict):
+            return step["analysis"]  # type: ignore[no-any-return]
+    return None
+
+
+def is_loopback(host: str) -> bool:
+    """True for `localhost` and literal IPv4 loopback (127.0.0.0/8). IPv6 (`::1`) is refused:
+    Starlette's Host check cannot parse `[::1]:port`, so every request would fail."""
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.version == 4 and ip.is_loopback
+
+
+def serve(
+    host: str = "127.0.0.1", port: int = 8765, enabled_providers: tuple[str, ...] = ()
+) -> None:
+    """Run the API with uvicorn. Only loopback addresses are accepted. LLM providers are
+    usable only if listed in `enabled_providers` (server-side opt-in, never per request)."""
+    import uvicorn
+
+    if not is_loopback(host):
+        raise ValueError(f"refusing to bind {host!r}: the API is local-only (use 127.0.0.1)")
+    unknown = set(enabled_providers) - set(AI_PROVIDERS)
+    if unknown:
+        raise ValueError(f"unknown provider(s): {', '.join(sorted(unknown))}")
+    app = create_app(Settings(enabled_providers=tuple(enabled_providers)))
+    uvicorn.run(app, host=host, port=port, log_level="info", access_log=True)
+
+
+def openapi_json() -> str:
+    """Deterministic OpenAPI document (committed as schemas/openapi.json, drift-tested)."""
+    spec = create_app(Settings()).openapi()
+    return json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False) + "\n"

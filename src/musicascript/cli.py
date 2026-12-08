@@ -99,6 +99,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--component", help="AU component / VST3 sub-plugin name")
     s.add_argument("--role", choices=("instrument", "effect"), default="effect")
 
+    c = sub.add_parser("serve", help="run the local HTTP API for the UI (loopback only)")
+    c.add_argument("--host", default="127.0.0.1", help="loopback address (default 127.0.0.1)")
+    c.add_argument("--port", type=int, default=8765)
+    c.add_argument(
+        "--allow-provider",
+        action="append",
+        default=[],
+        choices=["claude-code", "anthropic", "openai"],
+        help="enable an LLM provider for /compose (repeatable; default: rule-based only)",
+    )
+
     c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
     psub = c.add_subparsers(dest="profiles_cmd", required=True)
     s = psub.add_parser("list", help="list built-in and plugin profiles")
@@ -137,12 +148,16 @@ def main(argv: list[str] | None = None) -> int:
                 from musicascript.runtime.plugin import render as plugin_render
 
                 res = plugin_render(
-                    ir, sr=a.sr, load_asset=_asset_loader(), fallback=a.plugin_fallback
+                    ir,
+                    sr=a.sr,
+                    load_asset=_asset_loader(),
+                    fallback=a.plugin_fallback,
+                    stems=bool(a.stems),
                 )
                 for fb in list(res.report.get("fallbacks") or []):  # type: ignore[call-overload]
                     print(f"warning: plugin fallback: {fb}", file=sys.stderr)
             else:
-                res = render(ir, sr=a.sr, load_asset=_asset_loader())
+                res = render(ir, sr=a.sr, load_asset=_asset_loader(), stems=bool(a.stems))
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
             if a.report:
@@ -185,6 +200,18 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.knowledge.cli import run as _profiles
 
             return _profiles(a)
+        if a.cmd == "serve":
+            from musicascript.api import is_loopback, serve
+
+            if not is_loopback(a.host):
+                print(
+                    f"refusing to bind {a.host}: use 127.0.0.1 or localhost "
+                    "(local-only API; IPv6 ::1 is not supported)",
+                    file=sys.stderr,
+                )
+                return 2
+            serve(a.host, a.port, tuple(a.allow_provider))
+            return 0
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
         return 1

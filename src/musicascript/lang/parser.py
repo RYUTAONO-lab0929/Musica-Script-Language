@@ -159,8 +159,14 @@ class _ToAst(Transformer[Token, Any]):
     def fx_chain(self, meta: Meta, ch: list[A.Call]) -> tuple[A.Call, ...]:
         return tuple(ch)
 
+    def bus_control(self, meta: Meta, ch: list[Any]) -> A.ControlStmt:
+        return A.ControlStmt(str(ch[0]), ch[1], _sp(meta))
+
+    def bus_body(self, meta: Meta, ch: list[A.ControlStmt]) -> tuple[A.ControlStmt, ...]:
+        return tuple(ch)
+
     def bus_decl(self, meta: Meta, ch: list[Any]) -> A.BusDecl:
-        return A.BusDecl(str(ch[0]), ch[1], _sp(meta))
+        return A.BusDecl(str(ch[0]), ch[1], _sp(meta), ch[2] or ())
 
     def let_decl(self, meta: Meta, ch: list[Any]) -> A.LetDecl:
         return A.LetDecl(str(ch[0]), ch[1], _sp(meta))

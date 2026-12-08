@@ -23,6 +23,8 @@ MAX_EVENTS = 50_000
 MAX_DURATION_S = 1200.0
 MAX_REPEAT = 2_000
 MAX_LET_DEPTH = 32
+MAX_FX_PER_BUS = 16  # same caps as the standalone runtime (each curved effect is a full pass)
+MAX_CONTROLS_PER_BUS = 64
 DEFAULT_TAIL_S = 2.0
 
 
@@ -137,7 +139,15 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
         fx = [
             d for i, c in enumerate(bus.chain) if (d := _device(f"{bus.name}.{i}", c, ctx, False))
         ]
-        buses.append(IR.Bus(id=bus.name, effects=fx))
+        controls = _bus_controls(bus, fx, ctx)
+        if len(bus.chain) > MAX_FX_PER_BUS or len(bus.controls) > MAX_CONTROLS_PER_BUS:
+            ctx.err(
+                "MS905",
+                f"bus '{bus.name}': at most {MAX_FX_PER_BUS} effects and "
+                f"{MAX_CONTROLS_PER_BUS} controls",
+                bus.span,
+            )
+        buses.append(IR.Bus(id=bus.name, effects=fx, controls=controls))
     bus_ids = {b.id for b in buses}
 
     tracks: list[IR.Track] = []
@@ -168,6 +178,7 @@ def compile_piece(piece: A.Piece, source: str = "") -> tuple[IR.MusicIR, list[Di
     end = max(
         [e.start + e.dur for t in tracks for e in t.events]
         + [p[0] for t in tracks for c in t.controls for p in c.points]
+        + [p[0] for b in buses for c in b.controls for p in c.points]
         + [0.0]
     )
     if piece.length is not None:
@@ -676,7 +687,9 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
                     break
         elif isinstance(item, A.ControlStmt):
             c = _control(item, inst_kind, ctx)
-            if c:
+            if c and any(o.target == c.target for o in controls):
+                ctx.err("MS288", f"'{c.target}' is controlled twice", item.span)
+            elif c:
                 controls.append(c)
     events.sort(key=lambda e: (e.start, getattr(e, "freq", 0) or 0))
     return IR.Track(
@@ -698,6 +711,94 @@ def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve 
             "track controls: gain, pan, azimuth; or a numeric parameter of the instrument",
         )
         return None
+    if stmt.target not in TRACK_CONTROLS and not spec.continuous:
+        ctx.warn(
+            "MS285",
+            f"{inst_kind}.{stmt.target} is sampled at each note onset, not continuously",
+            stmt.span,
+            "continuous: " + ", ".join(_continuous(inst_kind)) if _continuous(inst_kind) else None,
+        )
+    return _curve(stmt, stmt.target, spec, ctx)
+
+
+def _continuous(kind: str) -> list[str]:
+    return sorted(k for k, p in DEVICES.get(kind, {}).items() if p.continuous)
+
+
+def _bus_controls(bus: A.BusDecl, effects: list[IR.DeviceDef], ctx: _Ctx) -> list[IR.ControlCurve]:
+    """Compile `<effect>.<param>: ...` statements of a bus body into effect-param curves."""
+    # selectors: "<short>" if that kind occurs once, and "<short>_<n>" (1-based) always
+    selectors: dict[str, IR.DeviceDef] = {}
+    counts: dict[str, int] = {}
+    for dev in effects:
+        if not dev.kind.startswith("fx."):
+            continue  # plugin.* params are typed by the registry, not controllable here
+        short = dev.kind[3:]
+        counts[short] = counts.get(short, 0) + 1
+        selectors[f"{short}_{counts[short]}"] = dev
+    for short, k in counts.items():
+        if k == 1:
+            selectors[short] = selectors[f"{short}_1"]
+    out: list[IR.ControlCurve] = []
+    seen: set[tuple[str, str]] = set()
+    for stmt in bus.controls:
+        sel, _, param = stmt.target.rpartition(".")
+        target_dev = selectors.get(sel)
+        if target_dev is None:
+            amb = counts.get(sel, 0) > 1
+            ctx.err(
+                "MS286",
+                f"bus '{bus.name}': "
+                + (f"'{sel}' is ambiguous" if amb else f"no effect '{sel}' in this bus"),
+                stmt.span,
+                f"effects here: {', '.join(sorted(selectors)) or '(none)'}",
+            )
+            continue
+        dev = target_dev
+        spec = DEVICES[dev.kind].get(param)
+        if spec is None:
+            ctx.err(
+                "MS280",
+                f"{dev.kind} has no parameter '{param}'",
+                stmt.span,
+                f"parameters: {', '.join(sorted(DEVICES[dev.kind]))}",
+            )
+            continue
+        if not spec.continuous:
+            ctx.err(
+                "MS287",
+                f"{dev.kind}.{param} cannot be controlled continuously",
+                stmt.span,
+                f"continuous: {', '.join(_continuous(dev.kind)) or '(none)'}",
+            )
+            continue
+        if (dev.id, param) in seen:
+            ctx.err("MS288", f"'{stmt.target}' is controlled twice", stmt.span)
+            continue
+        seen.add((dev.id, param))
+        c = _curve(stmt, param, spec, ctx)
+        if c is not None:
+            out.append(c.model_copy(update={"device": dev.id}))
+    return out
+
+
+def _scalar(v: A.Value, spec: Param, ctx: _Ctx) -> float | None:
+    """Convert a curve/control value to the parameter's unit, or None if the unit is wrong."""
+    if isinstance(v, A.Number):
+        return v.value
+    if not isinstance(v, A.Quantity):
+        return None
+    if spec.type == "db" and v.unit == "db" or spec.type == "hz" and v.unit == "hz":
+        return v.value
+    if spec.type == "time" and v.unit in ("s", "ms", "b"):
+        # like device arguments: a beat duration is measured from the start of the piece
+        return _dur_seconds_at(v, 0.0, ctx)
+    if spec.type == "num" and v.unit == "%":
+        return v.value / 100.0
+    return None
+
+
+def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.ControlCurve | None:
     pts: list[tuple[float, float]] = []
     interp = "linear"
     if isinstance(stmt.value, A.Curve):
@@ -705,14 +806,19 @@ def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve 
         if interp not in ("linear", "exp", "step", "smooth"):
             ctx.err("MS281", f"unknown interpolation '{interp}'", stmt.span)
             return None
-        for p in stmt.value.points:
-            t = _to_seconds_abs(p.time, ctx, p.span)
-            pts.append((t, float(p.value.value)))
+        raw = [(p.time, p.value, p.span) for p in stmt.value.points]
     elif isinstance(stmt.value, A.Number | A.Quantity):
-        pts.append((0.0, float(stmt.value.value)))
+        raw = [(A.Quantity(0.0, "s"), stmt.value, stmt.span)]
     else:
         ctx.err("MS282", "control value must be a number or curve(...)", stmt.span)
         return None
+    for tq, vq, span in raw:
+        v = _scalar(vq, spec, ctx)
+        if v is None:
+            unit = {"db": "dB", "hz": "hz", "time": "s, ms or b", "num": "a number or %"}[spec.type]
+            ctx.err("MS282", f"{stmt.target} expects {unit}", span)
+            return None
+        pts.append((_to_seconds_abs(tq, ctx, span), v))
     if [t for t, _ in pts] != sorted(t for t, _ in pts):
         ctx.err("MS283", "curve points must be in ascending time order", stmt.span)
         return None
@@ -721,5 +827,5 @@ def _control(stmt: A.ControlStmt, inst_kind: str, ctx: _Ctx) -> IR.ControlCurve 
         if (lo is not None and v < lo) or (hi is not None and v > hi):
             ctx.err("MS284", f"{stmt.target} value {v:g} outside {lo:g}..{hi:g}", stmt.span)
             return None
-    unit = {"db": "dB", "hz": "Hz", "time": "s"}.get(spec.type)
-    return IR.ControlCurve(target=stmt.target, points=pts, interp=interp, unit=unit)  # type: ignore[arg-type]
+    ir_unit = {"db": "dB", "hz": "Hz", "time": "s"}.get(spec.type)
+    return IR.ControlCurve(target=name, points=pts, interp=interp, unit=ir_unit)  # type: ignore[arg-type]

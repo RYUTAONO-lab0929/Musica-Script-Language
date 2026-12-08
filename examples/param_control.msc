@@ -1,0 +1,36 @@
+// Continuous parameter control: curves act while the sound plays, not only at note onset
+piece "Param Control" {
+  meta { seed: 3 }
+  tempo 72
+  tuning edo(12, a4: 440hz)
+  length 16s
+
+  instrument bass = synth.subtractive(wave: "saw", resonance: 0.4, release: 400ms)
+  instrument bell = synth.fm(ratio: 1.4, index: 1, release: 1s)
+  instrument dust = synth.granular(source: "noise", grain: 30ms, density: 4, spread: 0.8)
+
+  // bus body: <effect>.<param>: value | curve(...)  (effect = kind without "fx.")
+  bus space = fx.reverb(size: 0.85, mix: 0) | fx.lowpass(cutoff: 12kHz) {
+    reverb.mix: curve(0s: 0, 8s: 0.15, 16s: 0.7) interp smooth
+    lowpass.cutoff: curve(0s: 12kHz, 12s: 12kHz, 16s: 900hz) interp exp
+  }
+  bus echo = fx.delay(time: 0.5b, feedback: 0, mix: 0.35) {
+    delay.feedback: curve(0s: 0, 10s: 0.8, 16s: 0.2)
+  }
+
+  part line on bass -> space {
+    at 0s: seq [A1:4s, A1:4s, F1:4s, E1:4s] vel 0.7
+    cutoff: curve(0s: 150hz, 4s: 2kHz, 8s: 300hz, 12s: 4kHz, 16s: 200hz) interp exp
+  }
+
+  part bells on bell -> echo {
+    repeat 12 every 1b from 4b: seq [E5:0.25b, A5:0.25b] vel 0.4
+    index: curve(0s: 0.5, 16s: 9) interp exp
+  }
+
+  part grit on dust -> space {
+    at 0s: tone 16s at 400hz vel 0.5
+    density: curve(0s: 4, 16s: 300) interp exp
+    gain: -10dB
+  }
+}

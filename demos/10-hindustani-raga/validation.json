@@ -1,0 +1,880 @@
+{
+ "demo": "10-hindustani-raga",
+ "isorhythm": {},
+ "passed": true,
+ "raga": {
+  "alap": {
+   "class_share": {
+    "P": 0.057143,
+    "R": 0.057143,
+    "S": 0.314286,
+    "g": 0.142857,
+    "m": 0.342857,
+    "n": 0.085714
+   },
+   "conforms": true,
+   "issues": [],
+   "notes": 17,
+   "off_grid": [],
+   "pakad_occurrences": 0,
+   "raga": "bhimpalasi",
+   "sa_hz": 196.0,
+   "samvadi_rank": 2,
+   "samvadi_share": 0.314286,
+   "svaras": "n. S g m g R S n. S m P m g m g R S",
+   "tolerance_cents": 30.0,
+   "track": "alap",
+   "vadi_rank": 1,
+   "vadi_share": 0.342857,
+   "weights": "note duration in seconds"
+  },
+  "gat": {
+   "class_share": {
+    "D": 0.015625,
+    "P": 0.15625,
+    "R": 0.046875,
+    "S": 0.25,
+    "g": 0.171875,
+    "m": 0.28125,
+    "n": 0.078125
+   },
+   "conforms": true,
+   "issues": [],
+   "notes": 31,
+   "off_grid": [],
+   "pakad_occurrences": 1,
+   "raga": "bhimpalasi",
+   "sa_hz": 196.0,
+   "samvadi_rank": 2,
+   "samvadi_share": 0.25,
+   "svaras": "m g m P n S' n D P m g m P m g m g R S n. S m g P m g m g R S S",
+   "tolerance_cents": 30.0,
+   "track": "gat",
+   "vadi_rank": 1,
+   "vadi_share": 0.28125,
+   "weights": "note duration in seconds"
+  }
+ },
+ "rulesets": {
+  "generic.ranges": {
+   "allow": [],
+   "counts": {
+    "aesthetic": 0,
+    "excepted": 0,
+    "hard": 0,
+    "not_analysed": 0,
+    "soft": 0,
+    "statistical": 0
+   },
+   "not_analysed": [],
+   "passed": true,
+   "piece": "Bhimpalasi in jhaptal (demo 10)",
+   "report_version": "0.1.0",
+   "rules": [
+    {
+     "applied": true,
+     "description": "note frequency must lie within the instrument range",
+     "id": "generic.ranges.out_of_range",
+     "kind": "hard",
+     "scope": []
+    },
+    {
+     "applied": true,
+     "description": "melodic leaps larger than two octaves within one track",
+     "id": "generic.ranges.extreme_leap",
+     "kind": "soft",
+     "scope": []
+    }
+   ],
+   "ruleset": "generic.ranges",
+   "scope": {
+    "styles": "any",
+    "tunings": "any",
+    "uses_12edo": false
+   },
+   "tuning": "ratios12",
+   "violations": []
+  }
+ },
+ "tala": {
+  "bayan": {
+   "onsets": 10,
+   "onsets_on_matra": 10,
+   "onsets_on_sam": 4,
+   "per_vibhag_label": {
+    "2": 3,
+    "3": 3,
+    "x": 4
+   },
+   "positions": [
+    {
+     "cycle": 0,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "0",
+     "vibhag": 0
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "2",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "7",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "10",
+     "vibhag": 0
+    },
+    {
+     "cycle": 1,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "12",
+     "vibhag": 1
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "17",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "20",
+     "vibhag": 0
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "22",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "27",
+     "vibhag": 3
+    },
+    {
+     "cycle": 3,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "30",
+     "vibhag": 0
+    }
+   ],
+   "problems": [],
+   "tala": {
+    "claps": [
+     "tali",
+     "tali",
+     "khali",
+     "tali"
+    ],
+    "grouping": [
+     2,
+     3,
+     2,
+     3
+    ],
+    "id": "jhaptal",
+    "labels": [
+     "x",
+     "2",
+     "0",
+     "3"
+    ],
+    "matras": 10,
+    "name": "Jhaptāl",
+    "vibhag_starts": [
+     1,
+     3,
+     6,
+     8
+    ]
+   },
+   "track": "bayan"
+  },
+  "gat": {
+   "onsets": 31,
+   "onsets_on_matra": 27,
+   "onsets_on_sam": 4,
+   "per_vibhag_label": {
+    "0": 5,
+    "2": 8,
+    "3": 11,
+    "x": 7
+   },
+   "positions": [
+    {
+     "cycle": 0,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "0",
+     "vibhag": 0
+    },
+    {
+     "cycle": 0,
+     "label": "x",
+     "matra": 2,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "1",
+     "vibhag": 0
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "2",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 4,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "3",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 5,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "4",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "0",
+     "matra": 6,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "5",
+     "vibhag": 2
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "7",
+     "vibhag": 3
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 8,
+     "offset": "1/2",
+     "on_sam": false,
+     "onset": "15/2",
+     "vibhag": 3
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 9,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "8",
+     "vibhag": 3
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 10,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "9",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "10",
+     "vibhag": 0
+    },
+    {
+     "cycle": 1,
+     "label": "x",
+     "matra": 2,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "11",
+     "vibhag": 0
+    },
+    {
+     "cycle": 1,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "12",
+     "vibhag": 1
+    },
+    {
+     "cycle": 1,
+     "label": "2",
+     "matra": 5,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "14",
+     "vibhag": 1
+    },
+    {
+     "cycle": 1,
+     "label": "0",
+     "matra": 6,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "15",
+     "vibhag": 2
+    },
+    {
+     "cycle": 1,
+     "label": "0",
+     "matra": 7,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "16",
+     "vibhag": 2
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "17",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 8,
+     "offset": "1/2",
+     "on_sam": false,
+     "onset": "35/2",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 9,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "18",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "20",
+     "vibhag": 0
+    },
+    {
+     "cycle": 2,
+     "label": "x",
+     "matra": 2,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "21",
+     "vibhag": 0
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "22",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 4,
+     "offset": "1/2",
+     "on_sam": false,
+     "onset": "47/2",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 5,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "24",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "0",
+     "matra": 6,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "25",
+     "vibhag": 2
+    },
+    {
+     "cycle": 2,
+     "label": "0",
+     "matra": 7,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "26",
+     "vibhag": 2
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "27",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 8,
+     "offset": "1/2",
+     "on_sam": false,
+     "onset": "55/2",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 9,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "28",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 10,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "29",
+     "vibhag": 3
+    },
+    {
+     "cycle": 3,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "30",
+     "vibhag": 0
+    }
+   ],
+   "problems": [],
+   "tala": {
+    "claps": [
+     "tali",
+     "tali",
+     "khali",
+     "tali"
+    ],
+    "grouping": [
+     2,
+     3,
+     2,
+     3
+    ],
+    "id": "jhaptal",
+    "labels": [
+     "x",
+     "2",
+     "0",
+     "3"
+    ],
+    "matras": 10,
+    "name": "Jhaptāl",
+    "vibhag_starts": [
+     1,
+     3,
+     6,
+     8
+    ]
+   },
+   "track": "gat"
+  },
+  "theka": {
+   "onsets": 31,
+   "onsets_on_matra": 31,
+   "onsets_on_sam": 4,
+   "per_vibhag_label": {
+    "0": 6,
+    "2": 9,
+    "3": 9,
+    "x": 7
+   },
+   "positions": [
+    {
+     "cycle": 0,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "0",
+     "vibhag": 0
+    },
+    {
+     "cycle": 0,
+     "label": "x",
+     "matra": 2,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "1",
+     "vibhag": 0
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "2",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 4,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "3",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "2",
+     "matra": 5,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "4",
+     "vibhag": 1
+    },
+    {
+     "cycle": 0,
+     "label": "0",
+     "matra": 6,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "5",
+     "vibhag": 2
+    },
+    {
+     "cycle": 0,
+     "label": "0",
+     "matra": 7,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "6",
+     "vibhag": 2
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "7",
+     "vibhag": 3
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 9,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "8",
+     "vibhag": 3
+    },
+    {
+     "cycle": 0,
+     "label": "3",
+     "matra": 10,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "9",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "10",
+     "vibhag": 0
+    },
+    {
+     "cycle": 1,
+     "label": "x",
+     "matra": 2,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "11",
+     "vibhag": 0
+    },
+    {
+     "cycle": 1,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "12",
+     "vibhag": 1
+    },
+    {
+     "cycle": 1,
+     "label": "2",
+     "matra": 4,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "13",
+     "vibhag": 1
+    },
+    {
+     "cycle": 1,
+     "label": "2",
+     "matra": 5,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "14",
+     "vibhag": 1
+    },
+    {
+     "cycle": 1,
+     "label": "0",
+     "matra": 6,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "15",
+     "vibhag": 2
+    },
+    {
+     "cycle": 1,
+     "label": "0",
+     "matra": 7,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "16",
+     "vibhag": 2
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "17",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 9,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "18",
+     "vibhag": 3
+    },
+    {
+     "cycle": 1,
+     "label": "3",
+     "matra": 10,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "19",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "20",
+     "vibhag": 0
+    },
+    {
+     "cycle": 2,
+     "label": "x",
+     "matra": 2,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "21",
+     "vibhag": 0
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 3,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "22",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 4,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "23",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "2",
+     "matra": 5,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "24",
+     "vibhag": 1
+    },
+    {
+     "cycle": 2,
+     "label": "0",
+     "matra": 6,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "25",
+     "vibhag": 2
+    },
+    {
+     "cycle": 2,
+     "label": "0",
+     "matra": 7,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "26",
+     "vibhag": 2
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 8,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "27",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 9,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "28",
+     "vibhag": 3
+    },
+    {
+     "cycle": 2,
+     "label": "3",
+     "matra": 10,
+     "offset": "0",
+     "on_sam": false,
+     "onset": "29",
+     "vibhag": 3
+    },
+    {
+     "cycle": 3,
+     "label": "x",
+     "matra": 1,
+     "offset": "0",
+     "on_sam": true,
+     "onset": "30",
+     "vibhag": 0
+    }
+   ],
+   "problems": [],
+   "tala": {
+    "claps": [
+     "tali",
+     "tali",
+     "khali",
+     "tali"
+    ],
+    "grouping": [
+     2,
+     3,
+     2,
+     3
+    ],
+    "id": "jhaptal",
+    "labels": [
+     "x",
+     "2",
+     "0",
+     "3"
+    ],
+    "matras": 10,
+    "name": "Jhaptāl",
+    "vibhag_starts": [
+     1,
+     3,
+     6,
+     8
+    ]
+   },
+   "track": "theka"
+  }
+ }
+}

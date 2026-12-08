@@ -1,0 +1,6 @@
+number = 12
+slug = "chorale-electronic"
+title = "Chorale and circuits (four-part chorale with live-electronic treatment)"
+source = "hybrid.msc"
+sketch = "sketch.py"
+rulesets = ["common_practice.chorale"]

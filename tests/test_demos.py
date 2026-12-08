@@ -2,7 +2,7 @@
 and its committed / re-rendered measurements satisfy the claims in its README.
 
 The full 48 kHz re-render (compared with the committed analysis.json) is `local_only`; CI
-renders every demo at 22.05 kHz instead (all six take a few seconds) and checks the same
+renders every demo at 22.05 kHz instead (all thirteen take a few seconds) and checks the same
 claims on that audio.
 """
 
@@ -33,7 +33,7 @@ def _json(p: Path) -> Any:
 
 def test_demo_directories_are_complete() -> None:
     assert [d.number for d in DEMOS] == list(range(1, len(DEMOS) + 1))
-    assert len(DEMOS) >= 6
+    assert len(DEMOS) == 13
     for d in DEMOS:
         for name in ("README.md", "ir.json", "validation.json", "analysis.json", d.source):
             assert (d.path / name).is_file(), f"{d.id}: missing {name}"
@@ -99,6 +99,10 @@ def test_declared_checks() -> None:
     space = build.build_ir(by_num[6])
     assert space.channels == 8 and space.speakers is not None
     assert space.speakers.name == "ring8"
+    assert by_num[7].rulesets == ("generic.ranges",)
+    assert by_num[9].isorhythm_tracks == ("tenor", "motetus")
+    assert by_num[12].rulesets == ("common_practice.chorale",)
+    assert by_num[13].rulesets == ("common_practice.basic", "generic.ranges")
 
 
 # Well-known published rows (pitch classes, C = 0); demo 05's row must be none of their 48
@@ -143,10 +147,118 @@ def test_serial_row_is_original_and_statements_match_readme() -> None:
         assert [c.split(" ")[0] for c in line.split("|")[2].strip().split(", ")] == labels
 
 
+# ---------------------------------------------------------------- works 07-13
+def _demo(number: int) -> Any:
+    return next(d for d in DEMOS if d.number == number)
+
+
+@pytest.mark.parametrize("demo", DEMOS, ids=IDS)
+def test_no_violation_is_hidden(demo: Any) -> None:
+    """No demo uses `meta.allow` to except a rule; every soft violation is in validation.json."""
+    ir = build.build_ir(demo)
+    assert "allow" not in ir.meta
+    rep = _json(demo.path / "validation.json")
+    for report in rep["rulesets"].values():
+        assert report["counts"]["excepted"] == 0
+
+
+# panels of demo 07: (start s, end s, collection); every attack in a panel uses only it
+TAKEMITSU_PANELS = [
+    (0.0, 13.0, {0, 1, 3, 4, 6, 7, 9, 10}),  # OCT(0,1)
+    (13.0, 31.0, {0, 2, 4, 6, 8, 10}),  # WT(0)
+    (31.0, 60.0, {1, 2, 4, 5, 7, 8, 10, 11}),  # OCT(1,2)
+]
+SEA_PCS = {3, 4, 9}  # the published "SEA" pitches (E-flat, E, A): not to be quoted literally
+
+
+def test_takemitsu_panels_use_their_collections() -> None:
+    from musicascript.theory.view import ScoreView
+
+    view = ScoreView(build.build_ir(_demo(7)))
+    for t in view.tracks:
+        for n in t.notes:
+            lo, hi, coll = next(p for p in TAKEMITSU_PANELS if p[0] <= n.start < p[1])
+            assert n.midi % 12 in coll, (t.id, n.start, n.midi)
+        pcs = [n.midi % 12 for n in t.melodic_line()]
+        for i in range(len(pcs) - 2):
+            assert set(pcs[i : i + 3]) != SEA_PCS, (t.id, i)
+
+
+def test_granular_isorhythm_uses_no_note_names_or_midi() -> None:
+    import re
+
+    from musicascript.ir.models import NoteEvent
+
+    demo = _demo(9)
+    src = demo.source_path.read_text(encoding="utf-8")
+    code = "\n".join(ln.split("//")[0] for ln in src.splitlines())
+    assert not re.search(r"\b[A-G](bb|x|#|b)?-?[0-9]\b", code), "a note name in the source"
+    assert "^" not in code, "a degree pitch in the source"
+    ir = build.build_ir(demo)
+    kinds = {i.id: i.kind for i in ir.instruments}
+    for t in ir.tracks:
+        assert kinds[t.instrument] == "synth.granular"
+        assert all(e.label is None for e in t.events if isinstance(e, NoteEvent))
+    iso = _json(demo.path / "validation.json")["isorhythm"]
+    assert iso["tenor"]["talea_period"] == 5 and iso["tenor"]["color_period"] == 6
+    assert iso["motetus"]["talea_period"] == 7 and iso["motetus"]["color_period"] == 4
+    for track in ("tenor", "motetus"):
+        assert iso[track]["talea_factors"] == ["1"] * 3 + ["1/2"] * 3
+
+
+def test_hindustani_demo_checks() -> None:
+    from fractions import Fraction
+
+    from musicascript.theory.hindustani import JI_5LIMIT_SVARA_RATIOS
+
+    demo = _demo(10)
+    ir = build.build_ir(demo)
+    assert ir.tuning.kind == "ratios" and ir.tuning.tonic_hz == 196.0
+    assert [Fraction(x).limit_denominator(100) for x in ir.tuning.steps] == list(
+        JI_5LIMIT_SVARA_RATIOS
+    )
+    rep = _json(demo.path / "validation.json")
+    for track in ("alap", "gat"):
+        r = rep["raga"][track]
+        assert r["raga"] == "bhimpalasi" and r["conforms"] and not r["off_grid"]
+        assert r["vadi_rank"] == 1 and r["samvadi_rank"] == 2  # Ma, then Sa
+    assert rep["raga"]["gat"]["pakad_occurrences"] == 1
+    theka, bayan = rep["tala"]["theka"], rep["tala"]["bayan"]
+    assert theka["tala"]["id"] == "jhaptal"
+    assert theka["onsets"] == theka["onsets_on_matra"] == 31 and theka["onsets_on_sam"] == 4
+    # the low stroke marks the tali vibhags only: never the khali vibhag ("0")
+    assert set(bayan["per_vibhag_label"]) == {"x", "2", "3"}
+    assert all(p["offset"] == "0" for p in bayan["positions"])
+
+
+def test_hybrid_electronics_carry_no_pitched_notes() -> None:
+    from musicascript.ir.models import NoteEvent
+
+    demo = _demo(12)
+    ir = build.build_ir(demo)
+    pitched = {t.id for t in ir.tracks if any(isinstance(e, NoteEvent) for e in t.events)}
+    assert pitched == {"soprano", "alto", "tenor", "bass"}
+    rep = _json(demo.path / "validation.json")["rulesets"]["common_practice.chorale"]
+    assert rep["counts"]["hard"] == 0 and rep["counts"]["soft"] == 0
+
+
+def test_vocal_scene_readme_matches_the_engine() -> None:
+    """Demo 13's README says the engine has no vocal / formant synthesis; keep that true."""
+    from musicascript.lang.stdlib import INSTRUMENT_KINDS
+
+    words = ("voc", "voice", "formant", "sing")
+    assert not [k for k in INSTRUMENT_KINDS if any(w in k for w in words)]
+    readme = " ".join((_demo(13).path / "README.md").read_text(encoding="utf-8").split())
+    assert "has no vocal, formant or text-to-singing synthesis" in readme
+    for report in _json(_demo(13).path / "validation.json")["rulesets"].values():
+        assert report["violations"] == []
+
+
 @pytest.mark.parametrize("demo", DEMOS, ids=IDS)
 def test_committed_analysis_meets_claims(demo: Any) -> None:
     a = _json(demo.path / "analysis.json")
     assert a["sample_rate"] == 48000
+    assert a["render"]["midi_used"] is False  # own DSP only
     assert build.check_claims(demo, build.build_ir(demo), a) == []
     readme = (demo.path / "README.md").read_text(encoding="utf-8")
     assert build.measured_block(a) in readme, "README numbers differ from analysis.json"

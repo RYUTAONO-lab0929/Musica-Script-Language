@@ -1,0 +1,68 @@
+// Demo 11 - drifting loops on an 8-loudspeaker ring (original; standalone DSP only).
+// Each loudspeaker k (azimuth k * 45 degrees, ring8) has its own fixed voice that repeats a
+// two-note figure with its own period, 3.0 + 0.1 k seconds, so the eight loops start together
+// and drift apart: the pattern of who sounds with whom moves around the ring. A low FM tone
+// spirals in from 5 m to 1 m while it turns twice; it is the only moving source.
+// Pitches: two notes per loudspeaker, all in D dorian; the assignment is our own.
+piece "Drift ring (demo 11)" {
+  meta { seed: 11, style: "electronic", range: [40, 2000] }
+  tempo 60
+  tuning edo(12, a4: 440hz)
+  length 34s
+  channels 8
+  speakers ring8
+
+  instrument bell = synth.fm(ratio: 2.01, index: 1.6, index_decay: 700ms, attack: 4ms, release: 900ms)
+  instrument wood = synth.pluck(decay: 1.4s, brightness: 0.55, release: 300ms)
+  instrument low = synth.fm(ratio: 1.5, index: 1.2, attack: 3s, release: 4s)
+  bus room = fx.reverb(size: 0.55, damp: 0.5, mix: 0.18)
+
+  part s0 on bell -> room {
+    repeat 10 every 3.0s from 0s: seq [D5:0.4s, A4:0.6s] vel 0.4
+    azimuth: 0
+    distance: 1.5
+  }
+  part s1 on wood -> room {
+    repeat 9 every 3.1s from 0s: seq [F4:0.5s, C5:0.5s] vel 0.5
+    azimuth: 45
+    distance: 1.5
+  }
+  part s2 on bell -> room {
+    repeat 9 every 3.2s from 0s: seq [E5:0.4s, B4:0.6s] vel 0.38
+    azimuth: 90
+    distance: 1.5
+  }
+  part s3 on wood -> room {
+    repeat 9 every 3.3s from 0s: seq [G4:0.5s, D4:0.5s] vel 0.5
+    azimuth: 135
+    distance: 1.5
+  }
+  part s4 on bell -> room {
+    repeat 9 every 3.4s from 0s: seq [A5:0.4s, F5:0.6s] vel 0.34
+    azimuth: 180
+    distance: 1.5
+  }
+  part s5 on wood -> room {
+    repeat 8 every 3.5s from 0s: seq [C4:0.5s, A3:0.5s] vel 0.55
+    azimuth: 225
+    distance: 1.5
+  }
+  part s6 on bell -> room {
+    repeat 8 every 3.6s from 0s: seq [G5:0.4s, C5:0.6s] vel 0.36
+    azimuth: 270
+    distance: 1.5
+  }
+  part s7 on wood -> room {
+    repeat 8 every 3.7s from 0s: seq [B3:0.5s, E4:0.5s] vel 0.5
+    azimuth: 315
+    distance: 1.5
+  }
+
+  // the moving source: two counter-clockwise turns while approaching
+  part spiral on low -> room {
+    at 2s: tone 26s at D2 vel 0.5
+    azimuth: curve(2s: -360, 28s: 360) interp linear
+    distance: curve(2s: 5, 28s: 1) interp smooth
+    index: curve(2s: 0.4, 20s: 2.5, 28s: 1) interp smooth
+  }
+}

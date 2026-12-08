@@ -1,0 +1,61 @@
+// Demo 10 - Rag Bhimpalasi in jhaptal (original melody; standalone DSP only).
+// Profiles: culture.hindustani, culture.hindustani.raga.bhimpalasi (claims cited in README.md).
+// Degree pitch ^k is svara class k above Sa (S r R g G m M P d D n N = ^0..^11), tuned by the
+// 5-limit just-intonation svara model of MusicaScript (a modelling choice, not a claim about
+// how Bhimpalasi is intoned): ratios 1, 16/15, 9/8, 6/5, 5/4, 4/3, 45/32, 3/2, 8/5, 5/3, 9/5,
+// 15/8, written as decimals. Sa = 196 Hz.
+// Used here: n. = ^-2, S = ^0, R = ^2, g = ^3, m = ^5, P = ^7, D = ^9, n = ^10, S' = ^12.
+//   beats  0-36  unmetred alap-like opening over the drone (track alap)
+//   beats 36-66  three cycles of jhaptal (10 matras = 2+3+2+3, one matra = one beat), the
+//                third ending with the pakad phrase, and a closing Sa on the sam at beat 66
+piece "Bhimpalasi in jhaptal (demo 10)" {
+  meta { seed: 10, style: "hindustani", raga: "bhimpalasi", tala: "jhaptal", profile: "culture.hindustani.raga.bhimpalasi" }
+  tempo 96
+  tuning ratios([1, 1.0666666666666667, 1.125, 1.2, 1.25, 1.3333333333333333, 1.40625, 1.5, 1.6, 1.6666666666666667, 1.8, 1.875], a4: 440hz, tonic: 196hz)
+  length 47s
+
+  instrument tanpura = synth.pluck(decay: 6s, brightness: 0.35, release: 2s)
+  instrument melody = synth.additive(partials: [1, 0.5, 0.32, 0.2, 0.12, 0.07, 0.04], attack: 80ms, release: 350ms)
+  instrument stroke = synth.pluck(decay: 250ms, brightness: 0.8, release: 80ms)
+  instrument low_stroke = synth.pluck(decay: 500ms, brightness: 0.3, release: 150ms)
+  bus room = fx.reverb(size: 0.6, damp: 0.45, mix: 0.25) | fx.gain(level: -3dB)
+
+  // drone cycle P. S S S. (one pluck per beat); Pa is part of the rag, so the drone uses it
+  part tanpura on tanpura -> room {
+    repeat 17 every 4b from 0b: seq [^-5:1b, ^0:1b, ^0:1b, ^-12:1b] vel 0.32
+    pan: -0.2
+  }
+
+  // alap: Ma (vadi) and Sa (samvadi) carry most of the duration
+  part alap on melody -> room {
+    at 0.5b: seq [^-2:2b, ^0:3b, ^3:1b, ^5:4b, ^3:1b, ^2:1b, ^0:3b, ^-2:1b, ^0:1b, ^5:3b, ^7:2b,
+                  ^5:3b, ^3:2b, ^5:2b, ^3:1b, ^2:1b, ^0:4b] vel 0.6
+    pan: 0.1
+  }
+
+  // gat: one line of 10 matras per cycle, then Sa on the closing sam
+  part gat on melody -> room {
+    at 36b: seq [^5:1b, ^3:1b, ^5:1b, ^7:1b, ^10:1b, ^12:2b, ^10:0.5b, ^9:0.5b, ^7:1b, ^5:1b] vel 0.62
+    at 46b: seq [^3:1b, ^5:1b, ^7:2b, ^5:1b, ^3:1b, ^5:1b, ^3:0.5b, ^2:0.5b, ^0:2b] vel 0.62
+    at 56b: seq [^-2:1b, ^0:1b, ^5:1.5b, ^3:0.5b, ^7:1b, ^5:1b, ^3:1b, ^5:0.5b, ^3:0.5b, ^2:1b, ^0:1b] vel 0.62
+    at 66b: seq [^0:2b] vel 0.6
+    pan: 0.1
+  }
+
+  // tal: one high stroke per matra; a low stroke added on the first matra of the three tali
+  // vibhags (matras 1, 3, 8) and not on the khali vibhag (matra 6). Our own marking of the
+  // cycle, not a tabla theka.
+  part theka on stroke -> room {
+    repeat 30 every 1b from 36b: seq [^12:1b] vel 0.3
+    at 66b: seq [^12:1b] vel 0.3
+    gain: -6dB
+    pan: 0.35
+  }
+  part bayan on low_stroke -> room {
+    repeat 3 every 10b from 36b: seq [^-12:2b, rest:5b, ^-12:3b] vel 0.45
+    repeat 3 every 10b from 38b: seq [^-12:1b] vel 0.4
+    at 66b: seq [^-12:2b] vel 0.5
+    gain: -4dB
+    pan: 0.35
+  }
+}

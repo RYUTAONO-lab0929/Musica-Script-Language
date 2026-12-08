@@ -1,0 +1,144 @@
+{
+ "demo": "12-chorale-electronic",
+ "isorhythm": {},
+ "passed": true,
+ "rulesets": {
+  "common_practice.chorale": {
+   "allow": [],
+   "counts": {
+    "aesthetic": 0,
+    "excepted": 0,
+    "hard": 0,
+    "not_analysed": 0,
+    "soft": 0,
+    "statistical": 0
+   },
+   "not_analysed": [],
+   "passed": true,
+   "piece": "Chorale and circuits (demo 12)",
+   "report_version": "0.1.0",
+   "rules": [
+    {
+     "applied": true,
+     "description": "no parallel perfect fifths between any two voices",
+     "id": "common_practice.chorale.parallel_fifths",
+     "kind": "hard",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "no parallel octaves or unisons between any two voices",
+     "id": "common_practice.chorale.parallel_octaves",
+     "kind": "hard",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "no perfect fifths/octaves/unisons repeated by contrary motion",
+     "id": "common_practice.chorale.contrary_parallels",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "adjacent voices should not cross",
+     "id": "common_practice.chorale.voice_crossing",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "adjacent upper voices no more than an octave apart",
+     "id": "common_practice.chorale.spacing",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "a voice should not move past the previous note of an adjacent voice",
+     "id": "common_practice.chorale.overlap",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "leading tone in an outer voice rises to the tonic in V-I / V-vi (needs meta.key)",
+     "id": "common_practice.chorale.leading_tone",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "notes within the voice's range (meta range_<track> in Hz, else SATB convention)",
+     "id": "common_practice.chorale.voice_range",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    }
+   ],
+   "ruleset": "common_practice.chorale",
+   "scope": {
+    "styles": [
+     "baroque",
+     "classical",
+     "common_practice",
+     "romantic",
+     "tonal"
+    ],
+    "tunings": [
+     "edo12"
+    ],
+    "uses_12edo": true
+   },
+   "tuning": "edo12",
+   "violations": []
+  }
+ }
+}

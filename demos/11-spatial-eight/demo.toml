@@ -1,0 +1,5 @@
+number = 11
+slug = "spatial-eight"
+title = "Drift ring (8-channel spatial piece)"
+source = "ring.msc"
+rulesets = ["generic.ranges"]

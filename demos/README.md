@@ -1,8 +1,8 @@
 # Demonstration works (issue #32)
 
 Original works made with MusicaScript and rendered by the standalone runtime only (own DSP:
-no commercial plugins, no samples). Works 1–6 of `docs/PRODUCT_SPEC.md` §13 are here; works
-7–13 will be added the same way.
+no commercial plugins, no samples, no MIDI: every `analysis.json` records `midi_used: false`).
+All 13 works of `docs/PRODUCT_SPEC.md` §13 are here.
 
 Each directory `NN-slug/` holds:
 
@@ -12,7 +12,7 @@ Each directory `NN-slug/` holds:
 | `*.msc` or `generate.py` | the source (a `.py` source defines `build_ir()` and is used only where the language cannot express the method, e.g. a counterpoint search) |
 | `sketch.py` (optional) | a drafting aid that prints the `.msc` source exactly (checked by a test) |
 | `ir.json` | compiled Music IR |
-| `validation.json` | theory ruleset reports and isorhythm analyses |
+| `validation.json` | theory ruleset reports, isorhythm analyses and (demo 10) rag grammar and tal reports |
 | `analysis.json` | render report + evaluation v2 of the 48 kHz render (v1 measurements, BS.1770 loudness / LRA, self-similarity structure) — same code as `musica analyze --v2` |
 | `README.md` | intent, profile claims used (by claim id), own modelling choices, measured numbers, limitations |
 
@@ -35,7 +35,9 @@ A single work can also be rendered with the CLI, e.g.
 
 Tests (`tests/test_demos.py`): sources compile to the committed IR, sketches reproduce their
 sources, validations pass, committed measurements meet the claims and match the READMEs, and
-every work is re-rendered at 22.05 kHz in CI and checked against the same claims. A full
+every work is re-rendered at 22.05 kHz in CI and checked against the same claims. Works 7–13
+have further tests of what their READMEs state (pitch collections of 07, no note names in 09,
+rag/tal reports of 10, unpitched electronics in 12, the absence of vocal synthesis for 13). A full
 48 kHz re-render compared with `analysis.json` is marked `local_only`.
 
 ## Index (measured at 48 kHz)
@@ -49,6 +51,13 @@ every work is re-rendered at 22.05 kHz in CI and checked against the same claims
 | 04 | [Waltz in F (waltz in 3/4)](04-waltz/README.md) | `waltz.msc` | 44.0 s | 2 | -3.60 dBFS | -14.5 | 114 | common_practice.basic - passed |
 | 05 | [Row in four voices (twelve-tone chamber piece)](05-serial-chamber/README.md) | `serial.msc` | 58.0 s | 2 | -2.62 dBFS | -14.6 | 157 | serial.twelve_tone - passed |
 | 06 | [Moments in a ring (electroacoustic, 8 channels)](06-electroacoustic-space/README.md) | `space.msc` | 63.0 s | 8 | -3.30 dBFS | -15.7 | 255 | - |
+| 07 | [Shallows (chamber piece after Takemitsu's documented principles)](07-takemitsu-chamber/README.md) | `chamber.msc` | not rendered | | | | | generic.ranges - passed |
+| 08 | [Diary page (piece after Sakamoto's documented late-period principles)](08-sakamoto-late/README.md) | `diary.msc` | not rendered | | | | | generic.ranges - passed |
+| 09 | [Talea of grains (granular isorhythm, no MIDI)](09-granular-isorhythm/README.md) | `grains.msc` | not rendered | | | | | generic.ranges, isorhythm(tenor), isorhythm(motetus) - passed |
+| 10 | [Bhimpalasi in jhaptal (Hindustani rag, 5-limit svara tuning)](10-hindustani-raga/README.md) | `raga.msc` | not rendered | | | | | generic.ranges, rag bhimpalasi(alap), rag bhimpalasi(gat), tal jhaptal(gat), tal jhaptal(theka), tal jhaptal(bayan) - passed |
+| 11 | [Drift ring (8-channel spatial piece)](11-spatial-eight/README.md) | `ring.msc` | not rendered | | | | | generic.ranges - passed |
+| 12 | [Chorale and circuits (four-part chorale with live-electronic treatment)](12-chorale-electronic/README.md) | `hybrid.msc` | not rendered | | | | | common_practice.chorale - passed |
+| 13 | [Two voices at dusk (wordless recitative and duet)](13-vocal-scene/README.md) | `scene.msc` | not rendered | | | | | common_practice.basic, generic.ranges - passed |
 <!-- measured:end -->
 
 Profile claims are cited as `<profile id>#<claim id>` (see `musica profiles show <id>`); a

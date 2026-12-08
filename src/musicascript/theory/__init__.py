@@ -15,7 +15,6 @@ from musicascript.theory.core import (
     Violation,
 )
 from musicascript.theory.engine import check_scope, validate
-from musicascript.theory.hindustani import HINDUSTANI_STYLES
 from musicascript.theory.harmony import (
     COMMON_PRACTICE_STYLES,
     Chord,
@@ -26,6 +25,7 @@ from musicascript.theory.harmony import (
     parse_key,
     roman_numeral,
 )
+from musicascript.theory.hindustani import HINDUSTANI_STYLES
 from musicascript.theory.pcset import (
     FORTE_PRIME_FORMS,
     OffGridError,

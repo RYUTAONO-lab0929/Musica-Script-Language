@@ -1,0 +1,140 @@
+# Bach's four-part chorale harmonisations as a work group (issue #17).
+# Measured statements cite SRC-MUSIC21-CORPUS with a locator into
+# src/musicascript/knowledge/data/derived/bach-chorales-music21.json, produced by
+# scripts/knowledge/derive_bach_chorale_stats.py (music21 10.5.2; see ADR-0007). The numbers
+# are what MusicaScript's own tools report on that corpus, not an expert analysis.
+format_version: "0.1.0"
+id: composer.bach.chorales
+kind: work-group
+name: J. S. Bach — four-part chorale harmonisations
+parent: composer.bach
+summary: >-
+  Four-part (SATB) harmonisations of Lutheran chorale melodies, the standard model for
+  tonal voice leading. Statistics measured on 364 four-part pieces of the music21 bach corpus.
+scope:
+  tunings: [edo12]
+  styles: [baroque]
+  period: {start: 1685, end: 1750, label: "late Baroque"}
+dimensions:
+  form:
+    - id: chorale-collection
+      statement: >-
+        Short strophic settings: the chorale melody in the soprano, phrases ending at
+        fermatas, three lower voices harmonising note against note with passing motion. The
+        371 harmonisations collected after Bach's death are commonly cited in Riemenschneider's
+        numbering.
+      sources: [{id: SRC-RIEMENSCHNEIDER-1941}, {id: SRC-WOLFF-2000}]
+      status: established
+      confidence: high
+  voice_leading:
+    - id: parallels-rare
+      statement: >-
+        Parallel perfect fifths and octaves between voices are avoided as a rule. Measured:
+        our common_practice.chorale checker reports 47 parallel fifths and 23 parallel octaves
+        over 29,566 slice transitions (1.59 and 0.78 per 1000), in 37 and 22 of 364 pieces;
+        these include true exceptions and artefacts of per-onset slicing.
+      sources:
+        - {id: SRC-HURON-2001}
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.chorale_ruleset"}
+      status: supported
+      confidence: high
+      rules:
+        - {rule: common_practice.chorale.parallel_fifths, kind: hard}
+        - {rule: common_practice.chorale.parallel_octaves, kind: hard}
+        - {rule: common_practice.basic.parallel_fifths, kind: hard}
+        - {rule: common_practice.basic.parallel_octaves, kind: hard}
+      notes: Rates from a deterministic script; see the derived file for counts per rule.
+    - id: soft-conventions-measured
+      statement: >-
+        Classroom conventions are tendencies, not laws, in this repertory. Measured per 1000
+        slice transitions: overlap 36.2, voice crossing 22.0, upper-voice spacing over an
+        octave 13.7, outer-voice leading tone not resolving to the tonic 3.7, contrary
+        parallels 2.7; notes outside conventional SATB ranges occur in 193 of 364 pieces.
+      sources:
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.chorale_ruleset"}
+        - {id: SRC-HURON-2001}
+      status: supported
+      confidence: high
+      rules:
+        - {rule: common_practice.chorale.overlap, kind: soft}
+        - {rule: common_practice.chorale.voice_crossing, kind: soft}
+        - {rule: common_practice.chorale.spacing, kind: soft}
+        - {rule: common_practice.chorale.leading_tone, kind: soft}
+        - {rule: common_practice.chorale.contrary_parallels, kind: soft}
+        - {rule: common_practice.chorale.voice_range, kind: soft}
+  melody:
+    - id: interval-profile
+      statement: >-
+        Lines move mostly by step. Measured (consecutive notes, absolute semitones): soprano
+        70.0% steps (1-2), 14.9% leaps of 3 or more, 15.1% repeated pitches; bass 63.2% steps,
+        33.9% leaps, 2.9% repeats; all voices 64.5% steps, 21.5% leaps.
+      sources:
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.melodic_intervals"}
+      status: supported
+      confidence: high
+    - id: voice-ranges
+      statement: >-
+        Measured extreme pitches (C4 = MIDI 60): soprano A3-A5, alto F3-D5, tenor C3-A4, bass
+        C2-E4; medians B4, F4, B3, Eb3. Extremes are rare; encodings are in the pitch of the
+        music21 files.
+      sources:
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.voice_ranges"}
+      status: supported
+      confidence: high
+      rules:
+        - {rule: common_practice.chorale.voice_range, kind: soft}
+  harmony:
+    - id: chord-vocabulary
+      statement: >-
+        Tertian harmony in major and minor keys. Measured over 24,971 labelled onset slices
+        (non-chord tones not filtered): major triads 43.4%, minor triads 22.2%, dominant
+        sevenths 12.2%, minor sevenths 8.3%, diminished triads 5.2%; 4,959 further slices
+        form no recognised chord. Most frequent numerals in a single global key: V 8.9%,
+        I 8.2%, i 6.2%.
+      sources:
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.harmony"}
+      status: supported
+      confidence: medium
+      algorithms:
+        - {id: theory.harmony.analyze_harmony, status: implemented}
+        - {id: theory.harmony.identify_chord, status: implemented}
+        - {id: theory.harmony.roman_numeral, status: implemented}
+      notes: >-
+        Medium confidence: a single key per piece inflates "other"/applied readings in
+        modulating passages, and passing tones create spurious chords.
+    - id: cadences-at-fermatas
+      statement: >-
+        Phrase endings at fermatas are mostly authentic or half cadences. Measured at 2,258
+        soprano fermatas: authentic 785 (34.8%), half 599 (26.5%), plagal 45, deceptive 24,
+        other 805 (35.7%; this bucket includes cadences in keys other than the global key,
+        which the method cannot classify).
+      sources:
+        - {id: SRC-MUSIC21-CORPUS, locator: "derived/bach-chorales-music21.json: stats.cadences_at_soprano_fermatas"}
+        - {id: SRC-RIEMENSCHNEIDER-1941}
+      status: supported
+      confidence: medium
+      algorithms:
+        - {id: theory.harmony.analyze_harmony, status: implemented}
+limitations:
+  - >-
+    Corpus: the 364 four-part pieces in music21 10.5.2's bach directory (408 files, 44
+    excluded for not having four parts). Some harmonisations appear in more than one file
+    and the set is not identical to Riemenschneider's 371; numbers are not de-duplicated.
+  - >-
+    Keys come from music21's Krumhansl-Schmuckler key finding on the whole piece; there is
+    no modulation tracking, so roman numerals and cadence types in modulating passages are
+    read in the wrong key (they fall into "other" or applied chords).
+  - >-
+    Harmony labels are per onset slice without non-chord-tone filtering; cadences are
+    classified only at soprano fermatas from the last two distinct labels.
+  - >-
+    Rule counts are what our checker reports (common_practice.chorale, 12-EDO, A4 = 440 Hz,
+    conventional SATB ranges); they are not an expert error count and include analysis
+    artefacts.
+  - >-
+    Supported features: common_practice.chorale and common_practice.basic rules,
+    theory.harmony analysis. Not modelled: figured bass, text setting, instrumentation of the
+    cantata settings, ornamentation, tempo and dynamics.
+  - >-
+    12-EDO is a modelling convention (the encodings use 12 pitch classes); it is not a claim
+    about the tuning used in Bach's performances.

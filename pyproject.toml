@@ -21,6 +21,9 @@ dependencies = [
 plugins = ["pedalboard==0.9.16"]
 # MIT AU host (Apple AVAudioEngine via PyObjC), macOS only (ADR-0005).
 au = ["pyobjc-framework-AVFoundation==13.1; sys_platform == 'darwin'"]
+# BSD-3 toolkit + bundled corpus, opt-in only, used only by scripts/knowledge/ to derive
+# aggregate statistics (ADR-0007); never imported by src/.
+corpus = ["music21==10.5.2"]
 
 [project.scripts]
 musica = "musicascript.cli:main"

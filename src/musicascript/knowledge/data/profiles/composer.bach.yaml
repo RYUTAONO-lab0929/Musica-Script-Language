@@ -1,0 +1,84 @@
+# Johann Sebastian Bach (1685-1750). Composer-level profile (issue #17).
+# Statements are our own short summaries; publications identified by bibliographic record
+# (see sources.yaml). Measured chorale statistics live in composer.bach.chorales.
+format_version: "0.1.0"
+id: composer.bach
+kind: composer
+name: Johann Sebastian Bach
+summary: >-
+  Late-Baroque German composer and Lutheran church musician. Major/minor tonal harmony, dense
+  contrapuntal writing (fugue, canon), four-part chorale harmonisation. Work groups:
+  composer.bach.chorales (with measured corpus statistics), composer.bach.fugue.
+scope:
+  styles: [baroque]
+  tunings: []
+  period: {start: 1685, end: 1750, label: "1685-1750 (late Baroque)"}
+dimensions:
+  harmony:
+    - id: major-minor-tonality
+      statement: >-
+        The music is tonal in the major/minor sense, with functional harmony that roman-numeral
+        analysis describes; modulation to related keys is normal within a movement. (For
+        measured chord distributions in the chorales see composer.bach.chorales.)
+      sources: [{id: SRC-LEDBETTER-2002}, {id: SRC-WOLFF-2000}]
+      status: established
+      confidence: medium
+  counterpoint:
+    - id: contrapuntal-mastery
+      statement: >-
+        Fugue and canon are central to his output and to his reputation; late collections
+        such as The Art of Fugue and the canonic works explore one subject or one device
+        systematically.
+      sources: [{id: SRC-WOLFF-2000}]
+      status: established
+      confidence: medium
+  tuning:
+    - id: temperament-debated
+      statement: >-
+        The Well-Tempered Clavier uses all twenty-four major and minor keys, which requires a
+        keyboard tuning in which every key is usable; which temperament Bach preferred is
+        debated. 12-EDO is a modelling convention here, not a historical claim.
+      sources: [{id: SRC-LEDBETTER-2002}]
+      status: contested
+      confidence: medium
+  historical_context:
+    - id: career
+      statement: >-
+        Organist and court musician in several Thuringian and Saxon posts (including Weimar
+        and Cöthen), then from 1723 Thomaskantor and civic music director in Leipzig, where
+        much of his church music, including the cantatas containing the chorale
+        harmonisations, was written.
+      sources: [{id: SRC-WOLFF-2000}]
+      status: established
+      confidence: high
+  philosophy:
+    - id: learned-musician
+      statement: >-
+        Wolff presents Bach as a "learned musician": composition as a systematic exploration
+        of musical possibilities, connected with the scholarly culture of his time. This is
+        a biographer's interpretation.
+      sources: [{id: SRC-WOLFF-2000}]
+      status: supported
+      confidence: medium
+  period_traits:
+    - id: late-baroque
+      statement: >-
+        Late-Baroque traits: basso continuo texture, motoric rhythm in many movements,
+        Fortspinnung-type continuation, and integration of French, Italian and German styles.
+      sources: [{id: SRC-WOLFF-2000}, {id: SRC-LEDBETTER-2002}]
+      status: supported
+      confidence: low
+limitations:
+  - >-
+    Composer-level claims are literature-based; the publications were identified by their
+    bibliographic records and their full texts were not consulted, so claims are general,
+    unquoted and without page locators.
+  - >-
+    Measured statistics exist only for the four-part chorales (composer.bach.chorales); no
+    corpus statistic covers cantatas, instrumental works or fugues.
+  - >-
+    Supported features at this level: none bound directly; the chorale work group binds the
+    common_practice.chorale ruleset and roman-numeral analysis.
+  - >-
+    Not covered: orchestration and instrumentation, timbre, dynamics, articulation, silence,
+    resonance, spatial composition, figured-bass realisation, rhetoric and text setting.

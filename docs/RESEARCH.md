@@ -37,7 +37,7 @@ No invented sources. Composer-specific sources live with each profile in `knowle
 ## 3. Open research items (each has an Issue)
 
 - Ableton control surface options → researched in §4 and ADR-0004 (live smoke test still pending, #25).
-- music21 corpus licensing for Bach chorales; MEI/Humdrum sources for Machaut **[verify]**.
+- music21 corpus licensing for Bach chorales → decided in ADR-0007 (aggregate statistics only, music21 as an opt-in extra). Openly licensed machine-readable Machaut sources (MEI/Humdrum): none used yet; the Machaut profile is literature-based **[verify]**.
 - CompMusic / Dunya data access terms for Hindustani/Carnatic material **[verify]**.
 - CLAP audio-text embeddings for the asset search: model license and Apple Silicon performance **[verify]**.
 - Essentia vs librosa for sample analysis (license: Essentia AGPL-3.0 **[verify]**, librosa ISC **[verify]**).

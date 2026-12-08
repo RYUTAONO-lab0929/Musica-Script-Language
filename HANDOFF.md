@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 05:08 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 05:26 JST by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -26,12 +26,16 @@ _Last updated: 2026-12-09 05:08 JST by the orchestrator (Claude Code session, /l
 - PR #67: job pruning order / `.trash` symlink hardening (#61).
 - PR #71: exports (#31): MIDI SMF1 with per-note pitch bend, MusicXML 4.0, MEI 5.0, PDF via engraver, provenance report. Follow-ups #74/#75.
 - PR #70: language v0.2 (#7): sections/form, seeded `choose`, pure `def` with depth/step/width/param limits; IR 0.5.0. Follow-up #78.
+- PR #76: UI Composition Studio (#29), Nuxt under ui/, CI jobs ui + ui-e2e. Follow-up #81.
+- PR #79: Hindustani rag/tal profile (#19): 4 profiles, 5-limit JI model (hypothesis), rāg grammar + tāl checkers, 9 verified sources.
+- PR #77: multi-role AI composition agent (#26): role-separated team, capped calls/time/tokens/cost, default scripted-fake provider, registry asset loader restricted to searched ids.
 
 ## In flight
-- #29 UI Composition Studio (PR #76): CI python/ui/ui-e2e green; independent review running.
-- #26 multi-role AI agent (PR #77): main merged; needs review (check committed evidence for personal content).
-- #19 Hindustani raga profile (PR #79): independent review verifying the 9 cited sources.
 - #18 Stockhausen/Takemitsu/Sakamoto profiles: research agent working.
+- #15 canon/fugue construction (feat/15-canon-fugue): agent working.
+
+## Host disk
+- Only ~2 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.
@@ -44,7 +48,7 @@ _Last updated: 2026-12-09 05:08 JST by the orchestrator (Claude Code session, /l
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#15 canon/fugue (now unblocked), #27 evaluation v2, #30 UI, #32 demo works, #5, #60, #63, #68, #74, #75, #78, #59, #57, #52, #48, #41.
+#81 UI follow-ups, #27 evaluation v2, #30 UI, #32 demo works, #5, #60, #63, #68, #74, #75, #78, #59, #57, #52, #48, #41.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

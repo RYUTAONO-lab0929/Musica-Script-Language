@@ -1,0 +1,99 @@
+# Stockhausen: electronic space music and moment form (work group, issue #18).
+# Gesang der Jünglinge (1955-56) and Kontakte (1958-60). Our own summaries; see
+# composer.stockhausen.yaml for the access notes on the sources.
+format_version: "0.1.0"
+id: composer.stockhausen.space-and-moment
+kind: work-group
+parent: composer.stockhausen
+name: Stockhausen — electronic space music and moment form (Gesang der Jünglinge, Kontakte)
+summary: >-
+  Electronic works for several loudspeaker groups in which spatial position and movement are
+  composed, and Kontakte, the work most associated with the beginning of moment form and with
+  composing across the continuum from pitch to rhythm.
+scope:
+  # No tuning is declared: the electronic sounds are not organised in an equal temperament,
+  # so no 12-EDO tool or rule may be bound here.
+  styles: [elektronische_musik, spatial_music, moment_form]
+  tunings: []
+  period: {start: 1955, end: 1960, label: "1955-1960"}
+dimensions:
+  spatial_composition:
+    - id: loudspeaker-groups
+      statement: >-
+        Gesang der Jünglinge and Kontakte are realised on four-track tape projected over
+        loudspeakers around the audience (the works list gives 4 x 2 loudspeakers for both).
+        In Kontakte the two published editions place the four loudspeakers differently (wall
+        midpoints in the 1966 edition, corners in the 1995 edition).
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}, {id: SRC-ZHDK-KONTAKTE}]
+      status: established
+      confidence: high
+    - id: rotation-and-movement
+      statement: >-
+        For Kontakte Stockhausen built a rotation table: a directional loudspeaker turning in
+        front of four microphones, which turns a sound into a movement around the room.
+        Movement types in the work include sounds set against each other at opposite
+        points, continuous rotation, and loops between loudspeakers in a fixed order; from
+        section IX onward space becomes an increasingly independent parameter.
+      sources: [{id: SRC-ZHDK-KONTAKTE}]
+      status: supported
+      confidence: medium
+      notes: >-
+        Taken from one performance-practice research page (ZHdK); the catalogue of movement
+        types is that page's description, not an exhaustive analysis.
+  form:
+    - id: moment-form
+      statement: >-
+        In moment form a work consists of relatively self-contained sections ("moments") that
+        can be heard on their own terms, not as stages of one directed development.
+        Stockhausen formulated the idea in his essay "Momentform"; scholars disagree how far
+        moment form is anti-narrative (Dack argues it imposes a different kind of narrative).
+      sources:
+        - {id: SRC-DACK-1999, locator: "section \"Moment Form as Antinarrative\""}
+        - {id: SRC-STOCKHAUSEN-TEXTE1-1963, locator: "essay \"Momentform\" (title only)"}
+        - {id: SRC-KRAMER-1978}
+      status: supported
+      confidence: medium
+  timbre:
+    - id: contacts
+      statement: >-
+        The title refers to contacts between instrumental and electronic sound: electronic
+        sounds approach, imitate or move away from piano and percussion timbres, and spatial
+        placement can strengthen or weaken such a contact.
+      sources: [{id: SRC-DACK-1999, locator: "sections \"Relevant Features of Kontakte\", \"Technology as Narrative\""}]
+      status: supported
+      confidence: medium
+  rhythm:
+    - id: time-continuum
+      statement: >-
+        Pitch, rhythm and form are treated as one continuum of musical time: in a well-known
+        passage of Kontakte a sound descends until, around 16 cycles per second, it is no
+        longer heard as a pitch but as a series of impulses, i.e. as rhythm. Stockhausen's
+        essay "Die Einheit der musikalischen Zeit" sets out the idea.
+      sources:
+        - {id: SRC-DACK-1999, locator: "section \"Technology as Narrative\""}
+        - {id: SRC-STOCKHAUSEN-TEXTE1-1963, locator: "essay \"Die Einheit der musikalischen Zeit\" (title only)"}
+      status: supported
+      confidence: medium
+  orchestration:
+    - id: kontakte-versions
+      statement: >-
+        Kontakte exists as an electronic work alone and as a version for electronic sounds,
+        piano and percussion; in the latter the tape is fixed and the two players follow a
+        fixed score, after an earlier plan with more players was abandoned.
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}, {id: SRC-ZHDK-KONTAKTE}]
+      status: established
+      confidence: medium
+limitations:
+  - >-
+    Supported features: none in the theory engine. No analysis tool is bound: the theory engine has no tool for spatial trajectories,
+    moment segmentation or electronic timbre. MusicaScript can write spatial trajectories
+    (azimuth/distance curves on a loudspeaker layout, standalone VBAP rendering), but the
+    loudspeaker setups of these works (4 x 2 loudspeakers, rotation table) are not
+    reproduced and the IR's layouts are horizontal only.
+  - >-
+    No tuning is declared because the electronic material is not organised in an equal
+    temperament; consequently 12-EDO rules and pitch-class tools cannot be bound here.
+  - >-
+    Kontakte claims rest mainly on Dack (1999) and one ZHdK performance-practice page;
+    Stockhausen's own essays are cited by title only. No recording or realisation score was
+    used or is stored.

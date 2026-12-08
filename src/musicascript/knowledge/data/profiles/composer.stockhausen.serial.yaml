@@ -1,0 +1,110 @@
+# Stockhausen: serial and "point" music, 1951 onwards (work group, issue #18).
+# Our own summaries; see composer.stockhausen.yaml for the access notes on the sources.
+format_version: "0.1.0"
+id: composer.stockhausen.serial
+kind: work-group
+parent: composer.stockhausen
+name: Stockhausen — serial and point music (Kreuzspiel, Kontra-Punkte, Gruppen)
+summary: >-
+  Works the composer himself files under "serial music" and "point music" (from 1951), and
+  Gruppen for three orchestras (1955-57). Series organise pitch and other parameters; the
+  twelve-tone row tools of the theory engine can analyse the pitch dimension only.
+scope:
+  # Serial tags only (a subset of the theory engine's SERIAL_STYLES), 12-EDO for the pitch
+  # tools. Common-practice rules and tools are refused for these styles, and the serial
+  # tools are refused for common-practice profiles.
+  styles: [serial, integral_serialism]
+  tunings: [edo12]
+  period: {start: 1951, end: 1957, label: "1951-1957"}
+dimensions:
+  melody:
+    - id: series-in-pitch
+      statement: >-
+        The pitch dimension of these works is organised by series: ordered sets of pitch
+        classes that are transposed, inverted and read backwards. In MusicaScript terms a
+        series can be checked with the row-form tools (P/I/R/RI); their 48-form model is a
+        simplification of Stockhausen's practice, which also permutes, segments and rotates
+        series.
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}, {id: SRC-MACONIE-2005}]
+      status: supported
+      confidence: medium
+      notes: >-
+        The brochure establishes the "serial music" label (1951); the description of serial
+        operations is general knowledge of post-war serialism, not taken from a page of
+        Maconie, whose full text was not consulted.
+      algorithms:
+        - {id: theory.serial.row_forms, status: implemented}
+        - {id: theory.serial.row_matrix, status: implemented}
+        - {id: theory.serial.identify_row_form, status: implemented}
+  harmony:
+    - id: set-classes-not-functions
+      statement: >-
+        Vertical and horizontal pitch collections are not triadic functions; they can be
+        described as pitch-class sets (normal form, prime form, interval-class vector), which
+        is a neutral description and makes no claim about compositional intent.
+      sources: [{id: SRC-MACONIE-2005}, {id: SRC-DACK-1999}]
+      status: supported
+      confidence: low
+      notes: >-
+        The absence of functional harmony is uncontroversial; set-class description is our
+        modelling choice, not a reading taken from these sources.
+      algorithms:
+        - {id: theory.posttonal.pitch_classes, status: implemented}
+        - {id: theory.pcset.normal_form, status: implemented}
+        - {id: theory.pcset.prime_form, status: implemented}
+        - {id: theory.pcset.interval_class_vector, status: implemented}
+  rhythm:
+    - id: point-music
+      statement: >-
+        In "point music" (Kreuzspiel, Spiel, Kontra-Punkte, 1951-53) the texture is made of
+        isolated tones, each with its own register, duration, loudness and timbre, rather
+        than of themes or continuous lines.
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}, {id: SRC-MACONIE-2005}]
+      status: supported
+      confidence: medium
+      notes: >-
+        The label and dates are from the brochure; the description of the texture is a
+        general characterisation not checked against a page of Maconie.
+  meter:
+    - id: gruppen-tempo-scale
+      statement: >-
+        The score of Gruppen uses a scale of tempi between metronome 60 and 120 whose steps
+        are meant to be heard as equal (that is, roughly geometric), so tempo is treated as a
+        graded scale rather than as a single pulse; the three orchestras can run at
+        different tempi.
+      sources:
+        - {id: SRC-STOCKHAUSEN-GRUPPEN-NOTES}
+        - {id: SRC-STOCKHAUSEN-TEXTE1-1963, locator: "essay \"... wie die Zeit vergeht ...\" (title only)"}
+      status: supported
+      confidence: medium
+      notes: >-
+        The tempo scale is on the composer's Gruppen page. That different orchestras run at
+        different tempi is widely documented but was not checked in a source read for this
+        profile; the essay on musical time is cited by title only.
+  spatial_composition:
+    - id: gruppen-three-orchestras
+      statement: >-
+        Gruppen (1955-57) is scored for three orchestras with three conductors, placed to the
+        front, left and right of the audience; the spatial separation is part of the
+        composition and makes the work hard to stage in ordinary concert halls.
+      sources: [{id: SRC-MIVAL-2012}, {id: SRC-STOCKHAUSEN-WORKS-BROCHURE}]
+      status: established
+      confidence: high
+limitations:
+  - >-
+    The bound row and set-class tools model only the pitch dimension in 12-EDO: one ordered
+    12-tone row and its 48 P/I/R/RI forms. Stockhausen's series of durations, dynamics,
+    registers and tempi, his series shorter than twelve notes and his permutation and
+    group-formation techniques are not modelled; a row-form mismatch is not evidence of a
+    stylistic error.
+  - >-
+    The serial.twelve_tone ruleset is deliberately not bound: its row-adherence check
+    (complete successive row statements per track) would misdescribe point music. Pieces
+    declaring a serial style may still be checked with it on request.
+  - >-
+    Supported features: theory.serial.row_forms, row_matrix and identify_row_form (scoped to
+    serial styles), theory.pcset.* and theory.posttonal.pitch_classes (12-EDO). Not
+    supported: analysis of spatial placement, tempo layers or statistical ("group")
+    structure.
+  - >-
+    No score is stored or quoted; no rows or series of Stockhausen's works are reproduced.

@@ -3,7 +3,10 @@
 `musicascript.knowledge` defines the **format** and the **loader** for composer, period,
 work-group and culture profiles (PRODUCT_SPEC §A). Built-in profiles shipped so far (#17):
 `composer.machaut` (+ work groups `.motets`, `.messe`) and `composer.bach` (+ `.chorales`
-with measured corpus statistics, `.fugue`); see [Built-in profiles](#built-in-profiles).
+with measured corpus statistics, `.fugue`) and, from #19, the culture profile
+`culture.hindustani` (+ rāg work groups `.raga.yaman`, `.raga.bhairav`, `.raga.bhimpalasi`)
+and, from #18, `composer.stockhausen` (+ `.serial`, `.space-and-moment`), `composer.takemitsu`
+and `composer.sakamoto` (late period); see [Built-in profiles](#built-in-profiles).
 It depends only on `theory`, `ir` and `tuning`, never on `lang` or `runtime` (checked by a
 test).
 
@@ -166,6 +169,12 @@ uv run python -m musicascript.knowledge.schema schemas/
 | `theory.rhythm.detect_isorhythm`, `theory.rhythm.augment`, `theory.rhythm.diminish` | any |
 | `theory.modes.diatonic_mode`, `theory.modes.diatonic_mode_name`, `theory.modes.scale_from_ratios` | any |
 | `theory.harmony.analyze_harmony`, `theory.harmony.identify_chord`, `theory.harmony.roman_numeral` | `edo12`; `COMMON_PRACTICE_STYLES` |
+| `theory.hindustani.check_raga_sequence`, `theory.hindustani.validate_tala_rhythm`, `theory.hindustani.tala_check_track` | any tuning; `HINDUSTANI_STYLES` |
+| `theory.pcset.prime_form`, `theory.pcset.normal_form`, `theory.pcset.interval_class_vector`, `theory.pcset.forte_number` | any (integer pitch classes, explicit modulus) |
+| `theory.posttonal.pitch_classes` | `edo12`; any style |
+| `theory.modes.scale_edo` | any |
+| `theory.serial.row_forms`, `theory.serial.row_matrix`, `theory.serial.identify_row_form` | any tuning; `SERIAL_STYLES` |
+| `theory.hindustani.raga_grammar_from_track` | `edo12`, `ratios12`, `cents12`; `HINDUSTANI_STYLES` |
 
 ## Built-in profiles
 
@@ -177,11 +186,46 @@ uv run python -m musicascript.knowledge.schema schemas/
 | `composer.bach` | composer | literature | — |
 | `composer.bach.chorales` | work-group | literature + measured statistics | `common_practice.chorale.*`, `common_practice.basic` parallels, harmony analysis |
 | `composer.bach.fugue` | work-group | literature | augmentation / diminution |
+| `culture.hindustani` | culture | literature | rāg grammar, tāl checker, JI ratio scale |
+| `culture.hindustani.raga.yaman` | work-group | literature | rāg grammar |
+| `culture.hindustani.raga.bhairav` | work-group | literature | rāg grammar |
+| `culture.hindustani.raga.bhimpalasi` | work-group | literature | rāg grammar |
+| `composer.stockhausen` | composer | literature + composer's catalogue | — |
+| `composer.stockhausen.serial` | work-group | literature | row forms / matrix, pitch-class sets |
+| `composer.stockhausen.space-and-moment` | work-group | literature | — (no spatial analysis tool) |
+| `composer.takemitsu` | composer | literature | octatonic / whole-tone EDO scales, pitch-class sets |
+| `composer.sakamoto` | composer (late period) | composer's statements + press | — (no noise/resonance tool) |
 
 Machaut profiles declare only medieval style tags (`ars_nova`, `medieval`, `isorhythmic`), so
 binding any common-practice rule or tonal-harmony tool to them is a validation error, and the
 theory engine refuses those rulesets for pieces declaring these styles (tests in
 `tests/test_composer_profiles.py`).
+
+Hindustani profiles declare `scope.tunings: [ratios12, edo12]` and the styles `hindustani`,
+`hindustani_classical`, `khayal` (all in `HINDUSTANI_STYLES`, disjoint from
+`COMMON_PRACTICE_STYLES` and `MEDIEVAL_STYLES`). Binding a common-practice rule or
+tonal-harmony tool to them is a validation error (12-EDO and style scope), and binding a rāg
+or tāl tool to a common-practice profile (e.g. `composer.bach.chorales`) is an error too; the
+tools themselves refuse pieces that declare another `meta.style`. The rāg and tāl data and
+checkers live in `musicascript.theory.hindustani` (svara notation, 5-limit JI svara model,
+grammar rules and their limits are documented in its module docstring); the example
+`examples/raga_yaman.msc` renders in that JI model (measured results in
+[docs/evidence/19-hindustani-raga.md](evidence/19-hindustani-raga.md)). Tests:
+`tests/test_hindustani.py`.
+
+Twentieth/twenty-first-century profiles (#18) declare only post-war / post-tonal style tags.
+`composer.stockhausen.serial` declares `[serial, integral_serialism]` (inside `SERIAL_STYLES`)
+and `edo12`, so it may bind the serial row tools; every other profile is refused them, and a
+common-practice profile binding them is an error. `composer.takemitsu` declares
+`[post_tonal, modernist, japanese_contemporary]` and `edo12` (set-class and EDO-scale tools,
+no tonal or serial tools). `composer.stockhausen.space-and-moment` and `composer.sakamoto`
+declare no tuning and bind no tools: the theory engine has no analysis of spatial
+trajectories, moment segmentation, noise or resonance, and these claims are descriptive.
+Examples written from these principles (not imitations of any work) are
+`examples/stockhausen_principles.msc`, `examples/takemitsu_principles.msc` and
+`examples/sakamoto_principles.msc` (render metrics in
+[docs/evidence/18-20c-profiles.md](evidence/18-20c-profiles.md)). Tests:
+`tests/test_20c_profiles.py`.
 
 The chorale statistics are produced by `scripts/knowledge/derive_bach_chorale_stats.py` from
 the music21 corpus (optional extra `corpus`, ADR-0007) and committed only as aggregates in
@@ -201,7 +245,8 @@ quoted in the chorale claims equal those in the derived file.
 
 ## Limitations
 
-- Built-in profiles exist for Machaut and Bach only (#17); culture profiles are #18–#19.
+- Built-in profiles exist for Machaut and Bach (#17), the Hindustani rāg/tāl system (#19) and
+  Stockhausen, Takemitsu and late Sakamoto (#18).
 - Rule bindings are validated for existence, kind and scope, but the loader does not yet
   *select* rulesets for a piece from a profile; that wiring belongs to the agent/theory work.
 - There is no generator algorithm registry populated yet; `implemented` bindings resolve only

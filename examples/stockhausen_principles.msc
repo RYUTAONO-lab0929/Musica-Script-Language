@@ -1,0 +1,50 @@
+// Inspired by principles documented in profile composer.stockhausen(.serial, .space-and-moment):
+// a twelve-tone series in "point" texture, three groups placed front / left / right of the
+// listener at three tempi from an equal-step tempo scale, and one sound rotating around the
+// ring. Our own row and material; not an imitation or reconstruction of any work.
+piece "Series in space (principles study)" {
+  meta { seed: 18, style: "serial", row: [0, 1, 4, 2, 9, 5, 11, 3, 8, 10, 7, 6] }
+  tempo 60
+  tuning edo(12, a4: 440hz)
+  length 20s
+  channels 8
+  speakers ring8
+
+  // P0 of our row, every tone in its own register, duration and loudness ("points")
+  let p0 = seq [C5:0.2s {dynamic: "f"}, rest:0.3s, C#3:0.4s {dynamic: "pp"}, E6:0.15s, rest:0.6s,
+                D4:0.3s {dynamic: "mf"}, A2:0.5s, rest:0.2s, F5:0.2s {dynamic: "ppp"}, B3:0.35s,
+                rest:0.4s, D#6:0.15s {dynamic: "ff"}, G#2:0.6s, A#4:0.25s, rest:0.3s, G3:0.3s,
+                F#5:0.5s {dynamic: "p"}]
+
+  instrument bell = synth.additive(partials: [1, 0.5, 0.3, 0.15], inharmonicity: 0.002, decay: 1.2s, release: 300ms)
+  instrument reed = synth.fm(ratio: 1.5, index: 2, index_decay: 400ms, release: 250ms)
+  instrument glass = synth.fm(ratio: 3.5, index: 1.2, release: 400ms)
+  instrument orbit = synth.subtractive(wave: "saw", cutoff: 700hz, resonance: 0.3, attack: 1s, release: 2s)
+  bus hall = fx.reverb(size: 0.6, mix: 0.18)
+
+  // group I, front: tempo 60 (unit 1)
+  part group_front on bell -> hall {
+    repeat 3 every 6s from 0s: p0 vel 0.6
+    azimuth: 0
+    distance: 2
+  }
+  // group II, left: tempo 60 * 2^(4/12) ~ 75.6, inverted and transposed form
+  part group_left on reed -> hall {
+    repeat 4 every 4.6s from 1s: augment(transpose(invert(p0, C4), 6st), 0.7937) vel 0.5
+    azimuth: 90
+    distance: 2
+  }
+  // group III, right: tempo 60 * 2^(8/12) ~ 95.2, retrograde of a transposition
+  part group_right on glass -> hall {
+    repeat 4 every 3.7s from 2s: augment(retrograde(transpose(p0, 3st)), 0.63) vel 0.45
+    azimuth: -90
+    distance: 2
+  }
+  // a single sustained sound turning twice around the listener while approaching and receding
+  part rotation on orbit -> hall {
+    at 0s: tone 19s at E2 vel 0.5
+    azimuth: curve(0s: -360, 19s: 360)
+    distance: curve(0s: 4, 10s: 1, 19s: 4) interp smooth
+    gain: -9dB
+  }
+}

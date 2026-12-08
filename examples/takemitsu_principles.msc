@@ -1,0 +1,49 @@
+// Inspired by principles documented in profile composer.takemitsu: pitch material drawn only
+// from octatonic collections, a three-note (016) cell restated transposed and inverted, slow
+// unmetred phrases separated by written-out silences in which the resonance is heard, and a
+// faint noise-rich colour beside the pure tones. Our own material; not an imitation of any work.
+piece "Collections and silence (principles study)" {
+  meta { seed: 18, style: "post_tonal" }
+  tempo 40
+  tuning edo(12, a4: 440hz)
+  length 38s
+
+  // (016) cell inside OCT(1,2) = {C#, D, E, F, G, G#, A#, B}: G#-G-C# (pcs 8, 7, 1)
+  let cell = seq [G#4:2s {dynamic: "pp"}, G4:1.5s, C#5:3s {dynamic: "p"}]
+  // a sonority from the same collection: C#, G, A#, D, F  (subset of OCT(1,2))
+  let bloom = chord [C#3, G3, A#3, D4, F4]:5.5s {dynamic: "pp"}
+  // the last phrase moves to OCT(0,1) = {C, C#, D#, E, F#, G, A, A#}
+  let bloom2 = chord [E3, A#3, C#4, G4, C5]:6s {dynamic: "ppp"}
+
+  instrument flute = synth.subtractive(wave: "triangle", cutoff: 2400hz, resonance: 0.1, attack: 400ms, release: 1.5s)
+  instrument strings = synth.additive(partials: [1, 0.35, 0.2, 0.1, 0.05], attack: 1.5s, decay: 9s, release: 3s)
+  instrument breath = synth.noise(color: "pink", cutoff: 1800hz, attack: 300ms, release: 900ms)
+  bus air = fx.reverb(size: 0.88, damp: 0.4, mix: 0.4)
+
+  // phrases: 0-6.5 s, 13-19.5 s, 24-30.5 s; nothing is played in 6.5-13 s, 20-24 s and after
+  // 30.5 s: those written-out silences are left to the release and the room's resonance
+  part line on flute -> air {
+    at 0s: cell vel 0.5
+    at 13s: transpose(cell, 3st) vel 0.45
+    // the cell returns inverted and moved down a semitone (still (016)), now inside OCT(0,1)
+    at 24s: transpose(invert(cell, A4), -1st) vel 0.4
+    gain: -3dB
+  }
+
+  part harmony on strings -> air {
+    at 1s: bloom vel 0.35
+    at 14s: transpose(bloom, 3st) vel 0.3
+    at 24.5s: bloom2 vel 0.28
+    gain: -6dB
+  }
+
+  // a faint breath-noise colour at the line's entries (sawari is only an inspiration for
+  // mixing noise into tone; this is not a model of the biwa)
+  part noise on breath -> air {
+    at 0s: tone 1s vel 0.2
+    at 13s: tone 1s vel 0.15
+    at 24s: tone 1.2s vel 0.18
+    cutoff: curve(0s: 1800hz, 38s: 600hz) interp exp
+    gain: -20dB
+  }
+}

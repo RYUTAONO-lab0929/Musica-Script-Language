@@ -357,12 +357,19 @@ def test_host_allow_list_and_cors(client: TestClient) -> None:
     ok = client.get("/health", headers={"origin": "http://localhost:3000"})
     assert ok.headers.get("access-control-allow-origin") == "http://localhost:3000"
     bad = client.get("/health", headers={"origin": "https://evil.example"})
-    assert "access-control-allow-origin" not in bad.headers
+    assert bad.status_code == 403 and "access-control-allow-origin" not in bad.headers
     pre = client.options(
         "/render",
         headers={"origin": "http://evil.example", "access-control-request-method": "POST"},
     )
-    assert pre.status_code == 400
+    assert pre.status_code == 403
+    local_pre = client.options(
+        "/render",
+        headers={"origin": "http://127.0.0.1:3000", "access-control-request-method": "POST"},
+    )
+    assert local_pre.status_code == 200
+    # [::1] is not offered (Starlette cannot parse "[::1]:port")
+    assert client.get("/health", headers={"host": "[::1]:8765"}).status_code == 400
 
 
 # ---------------------------------------------------------------- assets
@@ -400,8 +407,198 @@ def test_assets_search_returns_ids_not_paths(
 
 # ---------------------------------------------------------------- serve
 def test_serve_is_loopback_only() -> None:
-    for h in ("127.0.0.1", "localhost", "::1", "127.0.0.2"):
+    for h in ("127.0.0.1", "localhost", "127.0.0.2"):
         assert is_loopback(h)
-    for h in ("0.0.0.0", "192.168.1.2", "::", "127.evil.example", "example.com"):
+    for h in ("0.0.0.0", "192.168.1.2", "::", "::1", "127.evil.example", "example.com"):
         assert not is_loopback(h)
     assert main(["serve", "--host", "0.0.0.0"]) == 2
+    assert main(["serve", "--host", "::1"]) == 2
+
+
+# ---------------------------------------------------------------- CSRF / cross-site (review #42)
+def test_cross_site_requests_refused(client: TestClient, hello_src: str) -> None:
+    body = json.dumps({"prompt": "x", "max_iters": 1}).encode()
+    jobs_dir = client.app.state.settings.jobs_dir  # type: ignore[attr-defined]
+    before = set(jobs_dir.iterdir())
+    evil = "https://evil.example"
+    # sendBeacon / no-cors fetch: no or simple content type, foreign Origin
+    for headers in (
+        {"origin": evil},
+        {"origin": evil, "content-type": "text/plain"},
+        {"origin": evil, "content-type": "application/json"},
+        {"origin": "null", "content-type": "application/json"},
+        {"origin": "http://localhost.evil.example:3000", "content-type": "application/json"},
+        {"sec-fetch-site": "cross-site", "content-type": "application/json"},
+    ):
+        req = client.build_request("POST", "/compose", content=body, headers=headers)
+        if "content-type" not in headers:
+            req.headers.pop("content-type", None)
+        assert client.send(req).status_code == 403, headers
+    # same-origin-less requests still need a JSON content type (no simple CORS requests)
+    for ctype in (None, "text/plain", "application/x-www-form-urlencoded", "multipart/form-data"):
+        req = client.build_request("POST", "/render", content=json.dumps({"source": hello_src}))
+        req.headers.pop("content-type", None)
+        if ctype:
+            req.headers["content-type"] = ctype
+        assert client.send(req).status_code == 415, ctype
+    assert set(jobs_dir.iterdir()) == before  # nothing was started
+    ok = client.post(
+        "/check", json={"source": hello_src}, headers={"origin": "http://localhost:3000"}
+    )
+    assert ok.status_code == 200
+
+
+def test_ai_providers_need_server_side_opt_in(client: TestClient) -> None:
+    for name in ("claude-code", "anthropic", "openai"):
+        r = client.post("/compose", json={"prompt": "x", "provider": name})
+        assert r.status_code == 403 and "--allow-provider" in r.text
+    d = {p["name"]: p for p in client.get("/diagnostics").json()["providers"]}
+    assert d["rule-based"]["enabled"] is True
+    assert d["anthropic"]["enabled"] is False and d["anthropic"]["available"] is True
+
+
+# ---------------------------------------------------------------- served files (review #42)
+def test_bookkeeping_json_not_served_and_json_redacted(client: TestClient) -> None:
+    job = _wait(
+        client,
+        client.post("/compose", json={"prompt": "x", "max_iters": 1, "sample_rate": 22050}).json()[
+            "id"
+        ],
+    )
+    base = f"/jobs/{job['id']}/files/"
+    for rel in ("result.json", "error.json", "report.json", "stems/x.json", "piece.wav.json"):
+        assert client.get(base + rel).status_code == 404, rel
+    assert client.get(base + "iter1.msc").status_code == 200
+    ir = client.get(base + "piece.ir.json")
+    assert ir.status_code == 200 and ir.json()["schema_version"]
+
+
+def test_asset_error_paths_redacted(client: TestClient, home: Path, tmp_path: Path) -> None:
+    """repro2: a corrupt registered sample must not leak its root path via the job error."""
+    lib = tmp_path / "lib" / "private-folder"
+    lib.mkdir(parents=True)
+    t = np.arange(4410) / 44100
+    sf.write(str(lib / "tone.wav"), 0.5 * np.sin(2 * np.pi * 220 * t), 44100)
+    (home / "config.toml").write_text(f'[[roots]]\nlabel = "lib"\npath = "{lib}"\n')
+    with assets.connect() as con:
+        assets.scan_all(assets.load_roots(), con)
+        aid = assets.list_assets(con, "audio")[0]["id"]
+    (lib / "tone.wav").write_bytes(b"RIFF" + b"\0" * 100)
+    src = (
+        'piece "s" { length 1s '
+        f'instrument smp = sampler(asset: "{aid}", root: 440hz) '
+        "part p on smp { at 0s: seq [A4:500ms] } }"
+    )
+    job = _wait(
+        client, client.post("/render", json={"source": src, "sample_rate": 22050}).json()["id"]
+    )
+    assert job["status"] == "failed"
+    text = json.dumps(job)
+    assert "private-folder" not in text and str(lib) not in text
+    assert client.get(f"/jobs/{job['id']}/files/error.json").status_code == 404
+
+
+def test_redactor_paths(tmp_path: Path, home: Path) -> None:
+    from musicascript.api.security import Redactor
+
+    root = tmp_path / "Volumes" / "Samples"
+    root.mkdir(parents=True)
+    (home / "config.toml").write_text(f'[[roots]]\nlabel = "ext"\npath = "{root}"\n')
+    r = Redactor(Settings(jobs_dir=home / "api" / "jobs"))
+    assert r(f"cannot read {root}/drums/kick.wav") == "cannot read <root:ext>/drums/kick.wav"
+    assert r("x /private/var/folders/ab/T/y.wav z") == "x <path> z"
+    assert r("open ~/Music/secret/a.wav") == "open <path>"
+    assert r(f"{home}/api/jobs/abc") == "<jobs>/abc"
+    for keep in ("meter 3/4", "1/2 step", "stems/a.wav", "http://localhost:3000"):
+        assert r(keep) == keep
+
+
+# ---------------------------------------------------------------- /analyze memory (review #42)
+def test_analyze_reuses_job_analysis_and_caps_stems(
+    tmp_path: Path, home: Path, hello_src: str
+) -> None:
+    with _make_client(tmp_path, max_sync_analyze_samples=1000) as c:
+        job = _wait(
+            c, c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"]
+        )
+        a = c.post("/analyze", json={"job_id": job["id"], "max_frames": 16}).json()
+        assert a["analysis"] == job["result"]["analysis"] and a["analysis_note"] is None
+        s = c.post("/analyze", json={"job_id": job["id"], "file": "stems/wind.wav"}).json()
+        assert s["analysis"] is None and "samples" in s["analysis_note"]
+        assert len(s["spectrogram"]["db"]) == 256
+
+
+# ---------------------------------------------------------------- retention (review #42)
+def test_retention_prunes_old_jobs(tmp_path: Path, home: Path, hello_src: str) -> None:
+    jobs_dir = tmp_path / "home" / "api" / "jobs"
+    stale = jobs_dir / ("a" * 32)
+    stale.mkdir(parents=True)
+    (stale / "mix.wav").write_bytes(b"0" * 1000)  # left over from an earlier server run
+    old = time.time() - 30 * 24 * 3600
+    import os
+
+    os.utime(stale, (old, old))
+    with _make_client(tmp_path, max_retained_jobs=2) as c:
+        ids = []
+        for _ in range(3):
+            j = c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()
+            ids.append(_wait(c, j["id"])["id"])
+        assert not stale.exists()  # TTL
+        assert c.get(f"/jobs/{ids[0]}").status_code == 404  # count limit: oldest pruned
+        assert not (jobs_dir / ids[0]).exists()
+        assert c.get(f"/jobs/{ids[2]}").json()["status"] == "completed"
+        assert len([d for d in jobs_dir.iterdir()]) <= 2
+        assert oct(jobs_dir.stat().st_mode & 0o777) == "0o700"
+    with _make_client(tmp_path, max_jobs_bytes=1) as c:
+        c.post("/render", json={"source": hello_src, "sample_rate": 22050})
+        assert not (jobs_dir / ids[2]).exists()  # byte limit
+    with _make_client(tmp_path, min_free_bytes=1 << 62) as c:
+        assert c.post("/render", json={"source": hello_src}).status_code == 507
+
+
+# ---------------------------------------------------------------- orphan worker (review #42)
+ORPHAN_SCRIPT = """
+import os, sys, time
+from pathlib import Path
+from musicascript.api.jobs import JobManager
+from musicascript.api.settings import Settings
+
+if __name__ == "__main__":
+    m = JobManager(Settings(jobs_dir=Path(sys.argv[1])))
+    job = m.submit("render", {"source": sys.argv[2], "sample_rate": 22050})
+    while job.pid is None:
+        time.sleep(0.02)
+    print(job.pid, flush=True)
+    time.sleep(1.0)
+    os.kill(os.getpid(), 9)  # server dies without cleaning up
+"""
+
+
+def test_worker_dies_with_server(tmp_path: Path, home: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    script = tmp_path / "server.py"
+    script.write_text(ORPHAN_SCRIPT)
+    # Popen + wait(): the orphan inherits stdout, so waiting for EOF would wait for it too
+    p = subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path / "jobs"), LONG_SRC],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    assert p.stdout is not None
+    pid = int(p.stdout.readline())
+    assert p.wait(timeout=60) == -9
+    t0 = time.monotonic()
+    # the orphan would otherwise keep rendering for several more seconds
+    while time.monotonic() - t0 < 2.0:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.killpg(pid, 9)
+        raise AssertionError("worker outlived the server")

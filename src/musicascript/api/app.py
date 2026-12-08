@@ -15,7 +15,8 @@ import json
 import platform
 import re
 import shutil
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+import threading
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -23,14 +24,14 @@ from typing import Any
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from musicascript import assets
 from musicascript.agent import providers as prov
 from musicascript.agent.loop import MAX_ITERS_HARD
-from musicascript.analysis import analyze, spectrogram
+from musicascript.analysis import analyze, spectrogram_file
 from musicascript.assets.registry import PUBLIC_SCHEMA
 from musicascript.assets.scanner import safe_lstat
 from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, music_ir_schema
@@ -41,110 +42,24 @@ from musicascript.lang.formatter import format_source
 from musicascript.lang.parser import MAX_SOURCE_BYTES
 from musicascript.runtime.standalone import renderer
 
-from .jobs import FINAL, Job, JobLimitError, JobManager
+from .jobs import FINAL, Job, JobLimitError, JobManager, JobStorageError
 from .models import AnalyzeBody, ComposeBody, RenderBody, SourceBody
-from .settings import Settings
+from .security import BodyLimitMiddleware, LocalRequestGuard, Redactor
+from .settings import AI_PROVIDERS, Settings
 
 API_VERSION = "0.1.0"
-_FILE_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}(/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99})?$")
+# Only these job files are served; job bookkeeping (result.json, error.json, report.json) is
+# exposed solely through the redacted job view.
+_FILE_RE = re.compile(
+    r"^(mix\.wav|piece\.wav|piece\.msc|piece\.ir\.json|iter[0-9]{1,2}\.msc"
+    r"|stems/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.wav)$"
+)
 _MEDIA = {".wav": "audio/wav", ".msc": "text/plain; charset=utf-8", ".json": "application/json"}
-
-Scope = MutableMapping[str, Any]
-Message = MutableMapping[str, Any]
-Receive = Callable[[], Awaitable[Message]]
-Send = Callable[[Message], Awaitable[None]]
-ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
-
-
-class _TooLarge(Exception):
-    pass
-
-
-class BodyLimitMiddleware:
-    """Reject request bodies above `max_bytes` (declared or streamed) with 413."""
-
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
-        self.app, self.max_bytes = app, max_bytes
-
-    async def _reject(self, send: Send) -> None:
-        body = json.dumps({"detail": f"request body exceeds {self.max_bytes} bytes"}).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 413,
-                "headers": [(b"content-type", b"application/json")],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        declared = dict(scope.get("headers") or []).get(b"content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > self.max_bytes):
-            await self._reject(send)
-            return
-        seen = 0
-        started = overflow = False
-
-        async def limited_receive() -> Message:
-            nonlocal seen, overflow
-            msg = await receive()
-            if msg["type"] == "http.request":
-                seen += len(msg.get("body", b""))
-                if seen > self.max_bytes:
-                    overflow = True
-                    raise _TooLarge
-            return msg
-
-        async def tracking_send(msg: Message) -> None:
-            nonlocal started
-            if overflow:
-                # the app may have turned _TooLarge into its own error response: replace it
-                if not started and msg["type"] == "http.response.start":
-                    started = True
-                    await self._reject(send)
-                return
-            started = started or msg["type"] == "http.response.start"
-            await send(msg)
-
-        try:
-            await self.app(scope, limited_receive, tracking_send)
-        except _TooLarge:
-            if not started:
-                started = True
-                await self._reject(send)
 
 
 def _check_source_size(source: str) -> None:
     if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
         raise HTTPException(413, f"source exceeds {MAX_SOURCE_BYTES} bytes")
-
-
-class _Redactor:
-    """Replace local absolute prefixes in outgoing data with placeholders."""
-
-    def __init__(self, settings: Settings) -> None:
-        pairs = {
-            str(settings.jobs_dir.expanduser()): "<jobs>",
-            str(settings.jobs_dir.expanduser().resolve()): "<jobs>",
-            str(assets.home_dir().expanduser()): "<musicascript-home>",
-            str(assets.home_dir().expanduser().resolve()): "<musicascript-home>",
-            str(Path.home()): "~",
-        }
-        self.pairs = sorted(pairs.items(), key=lambda kv: -len(kv[0]))
-
-    def __call__(self, v: Any) -> Any:
-        if isinstance(v, str):
-            for prefix, repl in self.pairs:
-                v = v.replace(prefix, repl)
-            return v
-        if isinstance(v, dict):
-            return {k: self(x) for k, x in v.items()}
-        if isinstance(v, list | tuple):
-            return [self(x) for x in v]
-        return v
 
 
 def _version(dist: str) -> str | None:
@@ -157,7 +72,8 @@ def _version(dist: str) -> str | None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or Settings()
     jobs = JobManager(cfg)
-    redact = _Redactor(cfg)
+    redact = Redactor(cfg)
+    analyze_slot = threading.Semaphore(1)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -179,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["content-type"],
         allow_credentials=False,
     )
+    app.add_middleware(LocalRequestGuard, origin_regex=cfg.cors_origin_regex)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(cfg.allowed_hosts))
     app.add_middleware(BodyLimitMiddleware, max_bytes=cfg.max_request_bytes)
 
@@ -212,12 +129,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "finished_at": job.finished_at,
             "timeout_s": job.timeout_s,
             "progress": job.progress(),
-            "result": job.result,
-            "error": job.error,
+            # job output may quote local paths (e.g. an asset error): redact those parts only
+            "result": redact(job.result),
+            "error": redact(job.error),
             "files": job_files(job) if job.status in FINAL else None,
             "url": f"/jobs/{job.id}",
         }
-        return redact(view)  # type: ignore[no-any-return]
+        return view
 
     def get_job(job_id: str) -> Job:
         job = jobs.get(job_id)
@@ -230,6 +148,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job = jobs.submit(kind, payload)
         except JobLimitError as e:
             raise HTTPException(429, str(e)) from e
+        except JobStorageError as e:
+            raise HTTPException(507, str(e)) from e
         return JSONResponse(job_view(job), status_code=202)
 
     def resolve_job_file(job: Job, rel: str) -> Path:
@@ -276,6 +196,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "paid_api": True,
             },
         ]
+        for p in providers:
+            p["enabled"] = p["name"] == "rule-based" or p["name"] in cfg.enabled_providers
         return {
             "api_version": API_VERSION,
             "versions": {
@@ -303,6 +225,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "max_running_jobs": cfg.max_running_jobs,
                 "max_pending_jobs": cfg.max_pending_jobs,
                 "render_timeout_s": cfg.render_timeout_s,
+                "max_retained_jobs": cfg.max_retained_jobs,
+                "max_jobs_bytes": cfg.max_jobs_bytes,
+                "job_ttl_s": cfg.job_ttl_s,
+                "max_sync_analyze_samples": cfg.max_sync_analyze_samples,
                 "compose_timeout_s": cfg.compose_timeout_s,
                 "renderer_wall_clock_s": renderer.MAX_RENDER_SECONDS_WALL,
                 "sample_rates": [22050, 44100, 48000, 96000],
@@ -362,6 +288,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def compose_(body: ComposeBody) -> JSONResponse:
         if len(body.prompt) > cfg.max_prompt_chars:
             raise HTTPException(413, f"prompt exceeds {cfg.max_prompt_chars} characters")
+        if body.provider in AI_PROVIDERS and body.provider not in cfg.enabled_providers:
+            raise HTTPException(
+                403,
+                f"provider {body.provider!r} is not enabled on this server; start it with "
+                f"`musica serve --allow-provider {body.provider}`",
+            )
         return submit("compose", body.model_dump())
 
     @app.get("/jobs/{job_id}")
@@ -377,9 +309,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return job_view(job)
 
     @app.get("/jobs/{job_id}/files/{rel:path}")
-    def job_file(job_id: str, rel: str) -> FileResponse:
+    def job_file(job_id: str, rel: str) -> Response:
         job = get_job(job_id)
         path = resolve_job_file(job, rel)
+        if path.suffix == ".json":
+            return JSONResponse(redact(json.loads(path.read_text(encoding="utf-8"))))
         return FileResponse(path, media_type=_MEDIA[path.suffix], filename=path.name)
 
     @app.post("/analyze")
@@ -387,16 +321,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job = get_job(body.job_id)
         if job.status != "completed":
             raise HTTPException(409, f"job is {job.status}, not completed")
-        rel = body.file or ("mix.wav" if job.kind == "render" else "piece.wav")
+        mix = "mix.wav" if job.kind == "render" else "piece.wav"
+        rel = body.file or mix
         if not rel.endswith(".wav"):
             raise HTTPException(404, "no such file")
         path = resolve_job_file(job, rel)
-        x, sr = sf.read(str(path), always_2d=True)
+        if not analyze_slot.acquire(timeout=30):
+            raise HTTPException(429, "another analysis is running; retry later")
+        try:
+            note = None
+            if rel == mix and job.result is not None:
+                analysis = _job_mix_analysis(job.result)  # computed by the job itself
+            else:
+                analysis = None
+            if analysis is None:
+                info = sf.info(str(path))
+                if info.frames * info.channels <= cfg.max_sync_analyze_samples:
+                    x, sr = sf.read(str(path), always_2d=True)
+                    analysis = analyze(x, sr)
+                    del x
+                else:
+                    note = (
+                        f"file has more than {cfg.max_sync_analyze_samples} samples; "
+                        "full analysis is only kept for the mix (computed by the job)"
+                    )
+            spec = spectrogram_file(str(path), max_frames=body.max_frames, n_bands=body.n_bands)
+        finally:
+            analyze_slot.release()
         return {
             "job_id": job.id,
             "file": rel,
-            "analysis": analyze(x, sr),
-            "spectrogram": spectrogram(x, sr, max_frames=body.max_frames, n_bands=body.n_bands),
+            "analysis": analysis,
+            "analysis_note": note,
+            "spectrogram": spec,
         }
 
     # ------------------------------------------------------------ assets
@@ -436,23 +393,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+def _job_mix_analysis(result: dict[str, Any]) -> dict[str, Any] | None:
+    if isinstance(result.get("analysis"), dict):  # render job
+        return result["analysis"]  # type: ignore[no-any-return]
+    for step in reversed(result.get("history") or []):  # compose job: last rendered step
+        if isinstance(step, dict) and isinstance(step.get("analysis"), dict):
+            return step["analysis"]  # type: ignore[no-any-return]
+    return None
+
+
 def is_loopback(host: str) -> bool:
-    """True for `localhost` and literal loopback IPs (127.0.0.0/8, ::1); not for hostnames."""
+    """True for `localhost` and literal IPv4 loopback (127.0.0.0/8). IPv6 (`::1`) is refused:
+    Starlette's Host check cannot parse `[::1]:port`, so every request would fail."""
     if host == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        ip = ipaddress.ip_address(host)
     except ValueError:
         return False
+    return ip.version == 4 and ip.is_loopback
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
-    """Run the API with uvicorn. Only loopback addresses are accepted."""
+def serve(
+    host: str = "127.0.0.1", port: int = 8765, enabled_providers: tuple[str, ...] = ()
+) -> None:
+    """Run the API with uvicorn. Only loopback addresses are accepted. LLM providers are
+    usable only if listed in `enabled_providers` (server-side opt-in, never per request)."""
     import uvicorn
 
     if not is_loopback(host):
         raise ValueError(f"refusing to bind {host!r}: the API is local-only (use 127.0.0.1)")
-    uvicorn.run(create_app(), host=host, port=port, log_level="info", access_log=True)
+    unknown = set(enabled_providers) - set(AI_PROVIDERS)
+    if unknown:
+        raise ValueError(f"unknown provider(s): {', '.join(sorted(unknown))}")
+    app = create_app(Settings(enabled_providers=tuple(enabled_providers)))
+    uvicorn.run(app, host=host, port=port, log_level="info", access_log=True)
 
 
 def openapi_json() -> str:

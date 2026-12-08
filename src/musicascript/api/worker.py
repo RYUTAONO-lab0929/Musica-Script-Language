@@ -8,7 +8,11 @@ A job writes its files into its own directory and finishes by writing `result.js
 from __future__ import annotations
 
 import json
+import math
 import os
+import signal
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +26,33 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
-def run(kind: str, job_dir: str, payload: dict[str, Any]) -> None:
+def _kill_group() -> None:
+    try:
+        os.killpg(0, signal.SIGKILL)  # this worker and e.g. a provider's `claude` process
+    finally:
+        os._exit(1)
+
+
+def _watchdog(parent_pid: int, deadline: float) -> None:
+    """Exit with the whole process group if the server died (we were re-parented) or the
+    job overran its wall-clock limit, even if the server cannot enforce it any more."""
+    while True:
+        if os.getppid() != parent_pid or time.monotonic() > deadline:
+            _kill_group()
+        time.sleep(0.25)
+
+
+def run(
+    kind: str, job_dir: str, payload: dict[str, Any], parent_pid: int, timeout_s: float
+) -> None:
     """Child-process entry point."""
     if hasattr(os, "setsid"):
         os.setsid()  # own process group: cancelling also stops a provider's subprocess
+    # Backstop if the watchdog thread is starved: the kernel ends this process (SIG_DFL).
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    signal.alarm(int(math.ceil(timeout_s)) + 30)
+    deadline = time.monotonic() + timeout_s + 5
+    threading.Thread(target=_watchdog, args=(parent_pid, deadline), daemon=True).start()
     out = Path(job_dir)
     try:
         result = _render(out, payload) if kind == "render" else _compose(out, payload)

@@ -126,7 +126,43 @@ def analyze(x: np.ndarray, sr: int) -> dict[str, Any]:
 
 
 def spectrogram(
-    x: np.ndarray,
+    x: np.ndarray, sr: int, max_frames: int = 256, n_bands: int = 96, **kw: Any
+) -> dict[str, Any]:
+    """Compact log-frequency magnitude spectrogram of an in-memory signal, for display.
+
+    See `_spectrogram` for the method. `spectrogram_file` gives the same result for a sound
+    file while reading only the windows it needs (bounded memory for long files).
+    """
+    m = _mono(x if x.ndim == 2 else x[:, None])
+    nfft = int(kw.get("nfft", 2048))
+    padded = np.pad(m, (0, nfft))
+
+    def read(start: int, count: int) -> np.ndarray:
+        return padded[start : start + count]
+
+    return _spectrogram(read, len(m), sr, max_frames, n_bands, **kw)
+
+
+def spectrogram_file(
+    path: str, max_frames: int = 256, n_bands: int = 96, **kw: Any
+) -> dict[str, Any]:
+    """`spectrogram` for a sound file, reading at most max_frames * windows_per_frame windows."""
+    import soundfile as sf
+
+    with sf.SoundFile(path) as f:
+        n, sr = f.frames, f.samplerate
+
+        def read(start: int, count: int) -> np.ndarray:
+            f.seek(min(start, n))
+            block = f.read(count, dtype="float32", always_2d=True).mean(axis=1)
+            return np.pad(block, (0, count - len(block)))
+
+        return _spectrogram(read, n, sr, max_frames, n_bands, **kw)
+
+
+def _spectrogram(
+    read: Any,
+    n: int,
     sr: int,
     max_frames: int = 256,
     n_bands: int = 96,
@@ -134,18 +170,13 @@ def spectrogram(
     nfft: int = 2048,
     windows_per_frame: int = 4,
 ) -> dict[str, Any]:
-    """Compact log-frequency magnitude spectrogram for display.
-
-    The signal (mono mix) is split into at most `max_frames` equal time columns. Each column
+    """The signal (mono) is split into at most `max_frames` equal time columns. Each column
     averages the power of up to `windows_per_frame` Hann windows of `nfft` samples spread
     evenly across it, so long files stay cheap: this is an overview, not every-sample STFT.
     Power is then summed into `n_bands` log-spaced bands from `fmin` to Nyquist and returned
     in dB relative to full scale (a full-scale sine is about 0 dB), rounded to 0.1 dB.
     """
-    m = _mono(x if x.ndim == 2 else x[:, None])
-    n = len(m)
-    nyq = sr / 2
-    edges = np.geomspace(fmin, nyq, n_bands + 1)
+    edges = np.geomspace(fmin, sr / 2, n_bands + 1)
     freqs = np.fft.rfftfreq(nfft, 1 / sr)
     band_of = np.searchsorted(edges, freqs, side="right") - 1
     valid = (band_of >= 0) & (band_of < n_bands)
@@ -154,14 +185,13 @@ def spectrogram(
     n_frames = int(min(max_frames, max(1, n // (nfft // 2)))) if n else 0
     db: list[list[float]] = []
     times: list[float] = []
-    padded = np.pad(m, (0, nfft)) if n else np.zeros(nfft)
     for i in range(n_frames):
         a, b = i * n / n_frames, (i + 1) * n / n_frames
         k = max(1, min(windows_per_frame, int((b - a) // (nfft // 2)) or 1))
         starts = np.linspace(a, max(a, b - nfft), k).astype(int)
         power = np.zeros(len(freqs))
         for s in starts:
-            power += np.abs(np.fft.rfft(padded[s : s + nfft] * win)) ** 2
+            power += np.abs(np.fft.rfft(read(int(s), nfft) * win)) ** 2
         power /= k * norm
         bands = np.bincount(band_of[valid], weights=power[valid], minlength=n_bands)
         db.append([round(float(10 * np.log10(v + 1e-12)), 1) for v in bands])

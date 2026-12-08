@@ -14,6 +14,7 @@ import json
 import multiprocessing
 import os
 import re
+import shutil
 import signal
 import threading
 import time
@@ -38,6 +39,10 @@ class JobLimitError(RuntimeError):
     """Too many queued or running jobs."""
 
 
+class JobStorageError(RuntimeError):
+    """Not enough free disk space for a new job."""
+
+
 @dataclass
 class Job:
     id: str
@@ -51,6 +56,7 @@ class Job:
     finished_at: float | None = None
     result: dict[str, Any] | None = None
     error: dict[str, Any] | None = None
+    pid: int | None = None
     cancel_requested: threading.Event = field(default_factory=threading.Event)
     done: threading.Event = field(default_factory=threading.Event)
 
@@ -78,6 +84,8 @@ class JobManager:
             max_workers=settings.max_running_jobs, thread_name_prefix="musica-job"
         )
         self._mp = multiprocessing.get_context("spawn")
+        _private_dir(settings.jobs_dir.parent)
+        _private_dir(settings.jobs_dir)
 
     # ------------------------------------------------------------ public API
     def submit(self, kind: JobKind, payload: dict[str, Any]) -> Job:
@@ -90,6 +98,9 @@ class JobManager:
                 raise JobLimitError(
                     f"too many active jobs ({active}); limit is {self.settings.max_pending_jobs}"
                 )
+            self._prune()
+            if shutil.disk_usage(self.settings.jobs_dir).free < self.settings.min_free_bytes:
+                raise JobStorageError("not enough free disk space for a new job")
             job_id = uuid.uuid4().hex
             job_dir = self.settings.jobs_dir / job_id
             job_dir.mkdir(parents=True, mode=0o700)
@@ -132,7 +143,9 @@ class JobManager:
             job.status = "running"
             job.started_at = time.time()
         proc = self._mp.Process(
-            target=worker.run, args=(job.kind, str(job.dir), job.payload), daemon=True
+            target=worker.run,
+            args=(job.kind, str(job.dir), job.payload, os.getpid(), job.timeout_s),
+            daemon=True,
         )
         try:
             proc.start()
@@ -141,6 +154,7 @@ class JobManager:
                 job.error = {"type": "WorkerStartError", "message": str(e)}
                 self._finish(job, "failed")
             return
+        job.pid = proc.pid
         deadline = time.monotonic() + job.timeout_s
         outcome: JobStatus | None = None
         while proc.is_alive():
@@ -164,6 +178,35 @@ class JobManager:
                 outcome = self._collect(job, proc.exitcode)
             self._finish(job, outcome)
 
+    def _prune(self) -> None:
+        """Delete finished job dirs (including ones left by earlier server runs) beyond the
+        retention limits, oldest first. Caller holds self._lock."""
+        s = self.settings
+        active = {j.id for j in self._jobs.values() if j.status not in FINAL}
+        entries = []
+        for d in self.settings.jobs_dir.iterdir():
+            if d.name in active or not JOB_ID_RE.match(d.name) or d.is_symlink() or not d.is_dir():
+                continue
+            entries.append((d.stat().st_mtime, d, _tree_bytes(d)))
+        entries.sort(key=lambda e: e[0])  # oldest first
+        count = len(entries)
+        total = sum(e[2] for e in entries)
+        now = time.time()
+        for mtime, d, size in entries:
+            # keep room for the job about to be created
+            if (
+                count < s.max_retained_jobs
+                and total <= s.max_jobs_bytes
+                and now - mtime <= s.job_ttl_s
+            ):
+                continue
+            shutil.rmtree(d, ignore_errors=True)
+            self._jobs.pop(d.name, None)
+            count -= 1
+            total -= size
+        for jid in [k for k, j in self._jobs.items() if j.status in FINAL and not j.dir.exists()]:
+            del self._jobs[jid]
+
     @staticmethod
     def _collect(job: Job, exitcode: int | None) -> JobStatus:
         res, err = job.dir / worker.RESULT, job.dir / worker.ERROR
@@ -175,6 +218,27 @@ class JobManager:
         else:
             job.error = {"type": "WorkerExit", "message": f"worker exited with code {exitcode}"}
         return "failed"
+
+
+def _private_dir(p: Path) -> None:
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if p.stat().st_mode & 0o077:
+        try:
+            p.chmod(0o700)  # pre-existing dir: tighten (jobs hold the user's renders)
+        except PermissionError:
+            pass
+
+
+def _tree_bytes(d: Path) -> int:
+    total = 0
+    for p in d.rglob("*"):
+        try:
+            st = p.lstat()
+        except OSError:
+            continue
+        if not p.is_symlink() and p.is_file():
+            total += st.st_size
+    return total
 
 
 def _stop(proc: BaseProcess, grace_s: float = 3.0) -> None:

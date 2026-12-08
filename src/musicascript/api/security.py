@@ -1,0 +1,164 @@
+"""HTTP-level protections for the local API: body size limit, cross-site request guard and
+redaction of local paths in outgoing data."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any
+
+from musicascript import assets
+
+from .settings import Settings
+
+Scope = MutableMapping[str, Any]
+Message = MutableMapping[str, Any]
+Receive = Callable[[], Awaitable[Message]]
+Send = Callable[[Message], Awaitable[None]]
+ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+
+class _TooLarge(Exception):
+    pass
+
+
+class BodyLimitMiddleware:
+    """Reject request bodies above `max_bytes` (declared or streamed) with 413."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app, self.max_bytes = app, max_bytes
+
+    async def _reject(self, send: Send) -> None:
+        body = json.dumps({"detail": f"request body exceeds {self.max_bytes} bytes"}).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        declared = dict(scope.get("headers") or []).get(b"content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > self.max_bytes):
+            await self._reject(send)
+            return
+        seen = 0
+        started = overflow = False
+
+        async def limited_receive() -> Message:
+            nonlocal seen, overflow
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > self.max_bytes:
+                    overflow = True
+                    raise _TooLarge
+            return msg
+
+        async def tracking_send(msg: Message) -> None:
+            nonlocal started
+            if overflow:
+                # the app may have turned _TooLarge into its own error response: replace it
+                if not started and msg["type"] == "http.response.start":
+                    started = True
+                    await self._reject(send)
+                return
+            started = started or msg["type"] == "http.response.start"
+            await send(msg)
+
+        try:
+            await self.app(scope, limited_receive, tracking_send)
+        except _TooLarge:
+            if not started:
+                started = True
+                await self._reject(send)
+
+
+async def _send_json(send: Send, status: int, detail: str) -> None:
+    body = json.dumps({"detail": detail}).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", b"application/json")],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class LocalRequestGuard:
+    """CSRF / cross-site protection, independent of CORS (which only hides responses).
+
+    - a request carrying an `Origin` that is not a local dev origin is refused (403);
+    - a browser-declared `Sec-Fetch-Site: cross-site` request is refused (403);
+    - non-empty POST bodies must be `application/json` (415). Browsers cannot send that content type
+      cross-origin without a CORS preflight, which only local origins pass.
+    """
+
+    def __init__(self, app: ASGIApp, origin_regex: str) -> None:
+        self.app = app
+        self.origin_re = re.compile(origin_regex)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = {k.lower(): v for k, v in (scope.get("headers") or [])}
+        origin = headers.get(b"origin")
+        if origin is not None and not self.origin_re.match(origin.decode("latin-1")):
+            await _send_json(send, 403, "cross-origin request refused")
+            return
+        if headers.get(b"sec-fetch-site", b"").lower() == b"cross-site":
+            await _send_json(send, 403, "cross-site request refused")
+            return
+        has_body = headers.get(b"content-length", b"0") != b"0" or (b"transfer-encoding" in headers)
+        if scope["method"] == "POST" and has_body:
+            ctype = headers.get(b"content-type", b"").split(b";")[0].strip().lower()
+            if ctype != b"application/json":
+                await _send_json(send, 415, "POST bodies must be application/json")
+                return
+        await self.app(scope, receive, send)
+
+
+# Absolute POSIX paths with at least two components, and home-relative paths.
+_ABS_PATH_RE = re.compile(r"(?<![\w.~:/<>])/(?:[^\s\"'<>/]+/)+[^\s\"'<>]*|~/[^\s\"'<>]*")
+
+
+class Redactor:
+    """Replace local paths in outgoing data: known prefixes (asset roots, jobs dir, MusicaScript
+    home) become labelled placeholders, any other absolute path becomes `<path>`."""
+
+    def __init__(self, settings: Settings) -> None:
+        pairs: dict[str, str] = {}
+        try:
+            for root in assets.load_roots():
+                pairs[str(root.path)] = f"<root:{root.label}>"
+        except assets.AssetConfigError:
+            pass
+        for p, label in (
+            (settings.jobs_dir.expanduser(), "<jobs>"),
+            (assets.home_dir().expanduser(), "<musicascript-home>"),
+        ):
+            pairs[str(p)] = label
+            pairs[str(p.resolve())] = label
+        self.pairs = sorted(pairs.items(), key=lambda kv: -len(kv[0]))
+
+    def text(self, v: str) -> str:
+        for prefix, repl in self.pairs:
+            v = v.replace(prefix, repl)
+        return _ABS_PATH_RE.sub("<path>", v)
+
+    def __call__(self, v: Any) -> Any:
+        if isinstance(v, str):
+            return self.text(v)
+        if isinstance(v, dict):
+            return {k: self(x) for k, x in v.items()}
+        if isinstance(v, list | tuple):
+            return [self(x) for x in v]
+        return v

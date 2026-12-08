@@ -87,6 +87,13 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("serve", help="run the local HTTP API for the UI (loopback only)")
     c.add_argument("--host", default="127.0.0.1", help="loopback address (default 127.0.0.1)")
     c.add_argument("--port", type=int, default=8765)
+    c.add_argument(
+        "--allow-provider",
+        action="append",
+        default=[],
+        choices=["claude-code", "anthropic", "openai"],
+        help="enable an LLM provider for /compose (repeatable; default: rule-based only)",
+    )
 
     a = ap.parse_args(argv)
     try:
@@ -152,9 +159,13 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.api import is_loopback, serve
 
             if not is_loopback(a.host):
-                print(f"refusing to bind {a.host}: the API is local-only", file=sys.stderr)
+                print(
+                    f"refusing to bind {a.host}: use 127.0.0.1 or localhost "
+                    "(local-only API; IPv6 ::1 is not supported)",
+                    file=sys.stderr,
+                )
                 return 2
-            serve(a.host, a.port)
+            serve(a.host, a.port, tuple(a.allow_provider))
             return 0
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))

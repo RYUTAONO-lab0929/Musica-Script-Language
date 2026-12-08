@@ -64,7 +64,8 @@ UI（Nuxt, #29/#30）が呼ぶローカル専用 HTTP API。既存関数（`lang
 `analysis` / `agent` / `assets`）を呼ぶ薄い層で、音楽ロジックは持たない。
 
 ```bash
-uv run musica serve                 # http://127.0.0.1:8765（ループバック以外は拒否）
+uv run musica serve                 # http://127.0.0.1:8765（127.0.0.1 / localhost 以外は拒否。::1 も非対応）
+uv run musica serve --allow-provider claude-code   # LLM プロバイダはサーバ側で明示的に有効化したものだけ
 uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成（テストでドリフト検査）
 ```
 
@@ -77,22 +78,33 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 | `POST /compile` `{source}` | Music IR と警告。エラー時は `ok:false` と診断 |
 | `POST /format` `{source}` | 整形結果と `changed` |
 | `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` と `files.mix` / `files.stems` / `files.ir` の URL |
-| `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` は明示指定時のみ、`auto` は受け付けない。`max_iters` ≤ 6 |
+| `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6 |
 | `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out`、進捗（compose は反復回数）、結果、ファイル URL |
 | `POST /jobs/{id}/cancel` | ワーカープロセス群を SIGTERM→SIGKILL で停止 |
-| `GET /jobs/{id}/files/{path}` | ジョブディレクトリ内の `.wav` / `.msc` / `.json` のみ |
-| `POST /analyze` `{job_id, file?, max_frames, n_bands}` | 完了ジョブの WAV の `analysis.analyze` と UI 用スペクトログラム（`analysis.spectrogram`: ≤1024 列 × ≤256 対数帯域, dB） |
+| `GET /jobs/{id}/files/{path}` | 許可リストのみ: `mix.wav` `piece.wav` `stems/*.wav` `piece.msc` `iterN.msc` `piece.ir.json`（JSON はパス伏せ字処理して返す）。`result.json` 等の内部ファイルは配信しない |
+| `POST /analyze` `{job_id, file?, max_frames, n_bands}` | UI 用スペクトログラム（`analysis.spectrogram_file`: 必要な窓だけ読むのでファイル長に依らず追加メモリ約 12 MB、≤1024 列 × ≤256 対数帯域, dB）と解析値。mix の解析値はジョブ自身が計算したものを再利用。stem などは 2^21 サンプル以下のときだけサーバ内で `analyze`（それ以上は `analysis: null` と理由）。同時実行 1 |
 | `GET /assets?q=&kind=&limit=` / `GET /assets/{id}` | ローカルレジストリ検索。`assets.to_public` の公開ビュー（安定 ID、パスなし） |
 
 ジョブ: 各ジョブは `MUSICASCRIPT_HOME/api/jobs/<128bit hex id>/` を専有し、`spawn` した子プロセス
 （`setsid` で独立プロセスグループ）で実行する。同時実行数（既定 2）と待ち行列込みの上限（既定 8、超過は 429）、
 ジョブ全体の壁時計上限（render 660 s = レンダラ自身の 600 s + 起動/書き出し、compose 1800 s）を持ち、
 超過・キャンセル時はプロセスグループごと停止する（プロバイダの `claude` 子プロセスも含む）。
-ジョブ状態はメモリ上のみで、サーバ再起動後は過去のジョブ id は 404（ファイルはディスクに残る）。
+ワーカーは監視スレッドで親（サーバ）の消滅とジョブ期限を監視し、どちらかでプロセスグループごと SIGKILL する
+（サーバが SIGKILL されても孤児ワーカーが残らない）。さらに `signal.alarm` を最終防衛線にする。
+保持: 投入のたびに、終了済みジョブを古い順に削除する（件数 50 / 合計 4 GiB / 7 日。以前のサーバ実行が残した
+ディレクトリも対象）。空きディスクが 1 GiB 未満なら 507。`api/` と `api/jobs/` は 0700。
+ジョブ状態はメモリ上のみで、サーバ再起動後は過去のジョブ id は 404（永続的な履歴は #44）。
 
 安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、
-CORS は `http://localhost|127.0.0.1|[::1]:<port>` のみ、リクエスト本文上限 `8 × MAX_SOURCE_BYTES`
+CSRF 対策として Origin がローカル開発オリジン以外のリクエストと `Sec-Fetch-Site: cross-site` を 403、
+本文付き POST は `application/json` 必須（415。ブラウザはプリフライト無しでこの型を送れない）、
+CORS は `http://localhost|127.0.0.1|[::1]:<port>` のみ（**任意のポート**を許すので、同じマシンの他のローカル
+Web アプリからは呼べる）、リクエスト本文上限 `8 × MAX_SOURCE_BYTES`
 （ストリーミング本文も計数）と `source` 単体の `MAX_SOURCE_BYTES` 上限（413）、未知フィールドは 422
 （API キー等を受け取る欄は存在しない）、ファイル配信はジョブ id/ファイル名の正規表現・`..` 拒否・
-シンボリックリンク拒否・解決後のディレクトリ包含検査、レスポンス中のローカル絶対パスはプレースホルダに置換。
-リクエスト由来の値でシェルを実行しない。
+シンボリックリンク拒否・解決後のディレクトリ包含検査、ジョブ結果・エラー中のローカルパスは置換（資産ルートは
+`<root:label>`、ジョブ/ホームは `<jobs>` / `<musicascript-home>`、その他の絶対パスや `~/…` は `<path>`）。
+リクエスト由来の値でシェルを実行しない。`/check` `/compile` `/format` には壁時計上限がなく、
+ソース長・イベント数・繰り返し・再帰深さのコンパイラ上限に依存する。
+既知の残余: ファイル配信は検査後に `FileResponse` で開くため、ジョブディレクトリに書き込めるローカル攻撃者による
+TOCTOU（検査と open の間の差し替え）は理論上残る（Range 再生対応を優先）。認証トークンは無い。

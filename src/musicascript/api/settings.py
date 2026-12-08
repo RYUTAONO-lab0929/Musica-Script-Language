@@ -8,7 +8,12 @@ from pathlib import Path
 from musicascript.assets.config import home_dir
 from musicascript.lang.parser import MAX_SOURCE_BYTES
 
-LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+# IPv6 loopback is not offered: Starlette's Host check cannot parse "[::1]:port".
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+
+# Providers that call an LLM. A request alone can never enable them: the server operator must
+# list them (`musica serve --allow-provider NAME`). rule-based is always available.
+AI_PROVIDERS = ("claude-code", "anthropic", "openai")
 
 # Music IR JSON is much larger than its source (one object per event), so the body limit is a
 # multiple of the source limit. Source fields themselves are still capped at MAX_SOURCE_BYTES.
@@ -33,5 +38,17 @@ class Settings:
     # The renderer has its own 600 s limit; the job limit adds process start-up and export.
     render_timeout_s: float = 660.0
     compose_timeout_s: float = 1800.0
+    # Server-side opt-in for LLM providers (see AI_PROVIDERS). Default: none.
+    enabled_providers: tuple[str, ...] = ()
+    # Retention, applied on every submit: finished job dirs beyond these are deleted, oldest
+    # first. Submissions are refused (507) when the disk has less than min_free_bytes free.
+    max_retained_jobs: int = 50
+    max_jobs_bytes: int = 4 * 1024**3
+    job_ttl_s: float = 7 * 24 * 3600.0
+    min_free_bytes: int = 1024**3
+    # /analyze runs in the server process: one at a time, and the full `analyze` (float64,
+    # whole file in memory) only for files up to this many samples (frames x channels).
+    # The mix analysis computed by the job itself is reused instead.
+    max_sync_analyze_samples: int = 2**21  # ~22 s stereo 48 kHz, ~0.3 GB peak
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
     cors_origin_regex: str = LOCAL_ORIGIN_REGEX

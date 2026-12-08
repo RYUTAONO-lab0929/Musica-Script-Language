@@ -11,7 +11,7 @@ import os
 import shutil
 import subprocess
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 DEFAULT_TIMEOUT_S = 300
@@ -33,7 +33,10 @@ class ClaudeCodeProvider:
     """Uses the locally installed, user-authenticated Claude Code CLI in print mode, with all
     tools disabled. Usage counts against the user's own Claude plan/limits."""
 
-    model: str | None = None
+    # Explicit model id: older CLI builds default to model ids that the API no longer serves.
+    model: str | None = field(
+        default_factory=lambda: os.environ.get("MUSICASCRIPT_CLAUDE_MODEL", "claude-sonnet-5-5")
+    )
     timeout: int = DEFAULT_TIMEOUT_S
     name: str = "claude-code"
     is_ai: bool = True

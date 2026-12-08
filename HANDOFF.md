@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 02:05 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 05:08 JST by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -23,12 +23,15 @@ _Last updated: 2026-12-09 02:05 JST by the orchestrator (Claude Code session, /l
 - PR #64: audio material processing F2 (#22): slicing, loop xfade, varispeed, phase-vocoder stretch/pitch; IR 0.4.0.
 - PR #65: Machaut + Bach profiles (#17), 13 verified sources, Bach chorale stats from music21 (opt-in `corpus` extra, ADR-0007).
 - PR #72: fixed flaky test_one_server_per_home (#69).
+- PR #67: job pruning order / `.trash` symlink hardening (#61).
+- PR #71: exports (#31): MIDI SMF1 with per-note pitch bend, MusicXML 4.0, MEI 5.0, PDF via engraver, provenance report. Follow-ups #74/#75.
+- PR #70: language v0.2 (#7): sections/form, seeded `choose`, pure `def` with depth/step/width/param limits; IR 0.5.0. Follow-up #78.
 
 ## In flight
-- #7 language v0.2 (PR #70): fixes for adversarial-program findings pushed; IR re-versioned to 0.5.0; in re-review.
-- #31 exports (PR #71): fixing review (schema-version test after main merge, tempo ramp clamp + onset warning, PDF/symlink hardening). Don't run MuseScore/LilyPond in tests (they write app settings under HOME).
-- #61 (PR #67): approved; needs main merged for green CI.
-- #29 UI Composition Studio (Nuxt, feat/29-ui-studio), #26 multi-role AI agent (feat/26-multi-role-agent, one capped real claude-code run), #19 Hindustani raga profile (feat/19-hindustani-raga).
+- #29 UI Composition Studio (PR #76): CI python/ui/ui-e2e green; independent review running.
+- #26 multi-role AI agent (PR #77): main merged; needs review (check committed evidence for personal content).
+- #19 Hindustani raga profile (PR #79): independent review verifying the 9 cited sources.
+- #18 Stockhausen/Takemitsu/Sakamoto profiles: research agent working.
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.
@@ -41,7 +44,7 @@ _Last updated: 2026-12-09 02:05 JST by the orchestrator (Claude Code session, /l
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#15 canon/fugue (after #7), #18 profiles, #27 evaluation v2, #30 UI, #32 demo works, #5, #60, #63, #68, #59, #57, #52, #48, #41.
+#15 canon/fugue (now unblocked), #27 evaluation v2, #30 UI, #32 demo works, #5, #60, #63, #68, #74, #75, #78, #59, #57, #52, #48, #41.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

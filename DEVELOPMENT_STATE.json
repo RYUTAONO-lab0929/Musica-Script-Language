@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T02:05:00+09:00",
+  "updated_at": "2026-12-09T05:08:00+09:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,52 +10,39 @@
   },
   "locks": [
     {
-      "issue": "#7 MS-015",
-      "worker": "language agent",
-      "branch": "feat/7-language-v0.2",
-      "started_at": "2026-12-09T01:23:00+09:00",
-      "heartbeat": "2026-12-09T02:05:00+09:00",
-      "pr": 70,
-      "state": "re-review after fixes (IR 0.5.0)"
-    },
-    {
-      "issue": "#31 MS-073",
-      "worker": "export agent",
-      "branch": "feat/31-exports",
-      "started_at": "2026-12-09T01:35:00+09:00",
-      "heartbeat": "2026-12-09T02:05:00+09:00",
-      "pr": 71,
-      "state": "fixing review"
-    },
-    {
-      "issue": "#61",
-      "worker": "backend agent",
-      "branch": "fix/61-jobs-prune-order",
-      "started_at": "2026-12-09T01:40:00+09:00",
-      "heartbeat": "2026-12-09T02:05:00+09:00",
-      "pr": 67,
-      "state": "approved; merging main for green CI"
-    },
-    {
       "issue": "#29 MS-071",
       "worker": "frontend agent",
       "branch": "feat/29-ui-studio",
       "started_at": "2026-12-09T02:05:00+09:00",
-      "heartbeat": "2026-12-09T02:05:00+09:00"
+      "heartbeat": "2026-12-09T05:08:00+09:00",
+      "pr": 76,
+      "state": "CI green; independent review in progress"
     },
     {
       "issue": "#26 MS-060",
       "worker": "ai agent",
       "branch": "feat/26-multi-role-agent",
       "started_at": "2026-12-09T02:05:00+09:00",
-      "heartbeat": "2026-12-09T02:05:00+09:00"
+      "heartbeat": "2026-12-09T05:08:00+09:00",
+      "pr": 77,
+      "state": "main merged; review pending"
     },
     {
       "issue": "#19 MS-037",
       "worker": "research agent",
       "branch": "feat/19-hindustani-raga",
       "started_at": "2026-12-09T02:05:00+09:00",
-      "heartbeat": "2026-12-09T02:05:00+09:00"
+      "heartbeat": "2026-12-09T05:08:00+09:00",
+      "pr": 79,
+      "state": "independent review (source verification) in progress"
+    },
+    {
+      "issue": "#18",
+      "worker": "research agent",
+      "branch": "feat/18-modern-profiles",
+      "started_at": "2026-12-09T05:08:00+09:00",
+      "heartbeat": "2026-12-09T05:08:00+09:00",
+      "state": "in progress"
     }
   ],
   "issues": {
@@ -72,7 +59,10 @@
       "#6 (PR #66)",
       "#22 (PR #64)",
       "#17 (PR #65)",
-      "#69 (PR #72)"
+      "#69 (PR #72)",
+      "#61 (PR #67)",
+      "#31 (PR #71)",
+      "#7 (PR #70)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -86,8 +76,7 @@
       }
     ],
     "next_ready": [
-      "#15 (after #7)",
-      "#18 profiles",
+      "#15 canon/fugue (unblocked by #7)",
       "#27 evaluation v2",
       "#30 UI",
       "#32 demo works",
@@ -95,6 +84,9 @@
       "#60",
       "#63",
       "#68",
+      "#74",
+      "#75",
+      "#78",
       "#59",
       "#57",
       "#52",

@@ -29,7 +29,7 @@ MAX_LET_DEPTH = 32  # chain of let references (catches recursive lets)
 # compiles or never does, on every machine (a time budget would make output machine-dependent).
 MAX_NESTING = 400  # expression nesting depth, function calls included
 MAX_CALL_DEPTH = 64  # user function (def) recursion depth
-MAX_EVAL_STEPS = 1_000_000  # expression evaluation steps per compilation
+MAX_EVAL_STEPS = 2_000_000  # evaluation steps per compilation (AST nodes + notes copied)
 MAX_DEF_PARAMS = 16
 MAX_CHOICES = 256  # candidates of one choose(...)
 MAX_NOTE_PARAMS = 32  # entries of one per-note parameter map
@@ -157,21 +157,11 @@ class _Ctx:
     let_stack: list[str] = field(default_factory=list)
     call_depth: int = 0
     steps: int = 0
+    over_duration_reported: bool = False
 
     def tick(self, depth: int, span: A.Span) -> None:
         """Count one evaluation step; stop compilation when a limit is exceeded."""
-        self.steps += 1
-        if self.steps > MAX_EVAL_STEPS:
-            raise _LimitExceeded(
-                Diagnostic(
-                    "MS907",
-                    "error",
-                    f"evaluation step budget exceeded ({MAX_EVAL_STEPS} steps)",
-                    span[0],
-                    span[1],
-                    "a def recursion or choose() is doing too much work; simplify it",
-                )
-            )
+        self.charge(1, span)
         if depth > MAX_NESTING:
             raise _LimitExceeded(
                 Diagnostic(
@@ -180,6 +170,29 @@ class _Ctx:
                     f"expression nesting too deep (> {MAX_NESTING})",
                     span[0],
                     span[1],
+                )
+            )
+
+    def over_duration(self, what: str, span: A.Span) -> None:
+        """MS904, reported once per compilation (a long form can overrun with every event)."""
+        if not self.over_duration_reported:
+            self.over_duration_reported = True
+            self.err("MS904", f"{what} ends after the {MAX_DURATION_S:.0f}s limit", span)
+
+    def charge(self, n: int, span: A.Span) -> None:
+        """Count `n` steps of work. Every note a sequence operation creates or copies costs
+        one step, so the budget bounds real work, not just the number of AST nodes."""
+        self.steps += n
+        if self.steps > MAX_EVAL_STEPS:
+            raise _LimitExceeded(
+                Diagnostic(
+                    "MS907",
+                    "error",
+                    f"evaluation step budget exceeded ({MAX_EVAL_STEPS} steps)",
+                    span[0],
+                    span[1],
+                    "a def recursion, choose() or large sequence copies are doing too much "
+                    "work; simplify it",
                 )
             )
 
@@ -674,8 +687,8 @@ def _choose_sites(piece: A.Piece) -> dict[A.Span, int]:
     """Number every `choose(...)` call site in source order.
 
     Draws are keyed by (seed, site ordinal, draw count at that site). Ordinals depend only on
-    the order of the calls in the source, so reformatting never changes a piece, and adding
-    code elsewhere does not reshuffle the draws of other sites.
+    the order of the `choose` calls in the source, so reformatting never changes a piece;
+    adding or removing a `choose` call renumbers the calls after it (see LANGUAGE_SPEC).
     """
     spans: set[A.Span] = set()
 
@@ -725,6 +738,7 @@ def _expand(
         return [_chord(expr, ctx, env, depth + 1)]
     v = _value(expr, ctx, env, depth + 1)
     if isinstance(v, _Notes):
+        ctx.charge(len(v.notes), getattr(expr, "span", (0, 0)))
         return list(v.notes)
     if isinstance(v, A.NameRef):
         ctx.err("MS250", f"undefined name '{v.name}'", v.span)
@@ -740,6 +754,7 @@ def _kind(v: object) -> str:
         A.String: "a string",
         A.ListValue: "a list",
         A.Tone: "Tone",
+        _Notes: "a sequence",
     }.get(type(v), type(v).__name__)
 
 
@@ -774,7 +789,9 @@ def _value(v: A.Value | A.Expr | RValue, ctx: _Ctx, env: dict[str, RValue], dept
         if v.name in env:
             return env[v.name]
         if v.name in ctx.lets:
-            return _Notes(tuple(_let_notes(v, ctx, depth + 1)))
+            let_notes = _let_notes(v, ctx, depth + 1)
+            ctx.charge(len(let_notes), v.span)
+            return _Notes(tuple(let_notes))
         return v
     if isinstance(v, A.ListValue):
         items = tuple(_value(x, ctx, env, depth + 1) for x in v.items)
@@ -788,13 +805,17 @@ def _value(v: A.Value | A.Expr | RValue, ctx: _Ctx, env: dict[str, RValue], dept
             return _Notes(())
         return _value(v.then if cond.value != 0 else v.other, ctx, env, depth + 1)
     if isinstance(v, A.Seq | A.ChordItem):
-        return _Notes(tuple(_expand(v, ctx, depth + 1, env)))
+        seq_notes = _expand(v, ctx, depth + 1, env)
+        ctx.charge(len(seq_notes), v.span)
+        return _Notes(tuple(seq_notes))
     if isinstance(v, A.Call):
         if v.func == "choose":
             return _value(_choose(v, ctx, env, depth + 1), ctx, env, depth + 1)
         if v.func in ctx.defs:
             return _call_user(v, ctx, env, depth + 1)
-        return _Notes(tuple(_call(v, ctx, depth + 1, env)))
+        call_notes = _call(v, ctx, depth + 1, env)
+        ctx.charge(len(call_notes), v.span)
+        return _Notes(tuple(call_notes))
     ctx.err("MS251", f"unexpected {type(v).__name__}", getattr(v, "span", (0, 0)))
     return _Notes(())
 
@@ -892,8 +913,13 @@ def _choose(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> A.Value
                 c.span,
             )
             return _Notes(())
-        if any(x < 0 or not math.isfinite(x) for x in weights) or sum(weights) <= 0:
-            ctx.err("MS265", "choose: weights must be >= 0 with a positive sum", c.span)
+        total_w = sum(weights)
+        if (
+            any(x < 0 or not math.isfinite(x) for x in weights)
+            or not math.isfinite(total_w)
+            or total_w <= 0
+        ):
+            ctx.err("MS265", "choose: weights must be >= 0 with a positive, finite sum", c.span)
             return _Notes(())
     u = _draw(ctx, c.span)
     total = sum(weights)
@@ -980,18 +1006,20 @@ def _note_params(
         v = _value(raw, ctx, env, depth + 1)
         pv: IR.ParamValue | None = None
         if isinstance(v, A.Number):
-            pv = v.value
+            pv = v.value if math.isfinite(v.value) else None
         elif isinstance(v, A.String):
             pv = v.value
         elif isinstance(v, A.NameRef):
             pv = v.name  # a bare word, e.g. articulation: staccato
-        elif isinstance(v, A.ListValue) and all(isinstance(x, A.Number) for x in v.items):
+        elif isinstance(v, A.ListValue) and all(
+            isinstance(x, A.Number) and math.isfinite(x.value) for x in v.items
+        ):
             pv = [x.value for x in v.items if isinstance(x, A.Number)]
         if pv is None:
             ctx.err(
                 "MS272",
-                f"per-note parameter '{name}' must be a number, string, word or list of "
-                f"numbers, got {_kind(v)}",
+                f"per-note parameter '{name}' must be a finite number, string, word or list "
+                f"of finite numbers, got {_kind(v)}",
                 _span_of(raw),
                 "units are not kept in per-note parameters; write plain numbers",
             )
@@ -1536,7 +1564,7 @@ def _place(
         aev = _audio_event(audio_call, start, vel, inst, ctx)
         if aev is not None:
             if start + aev.dur > MAX_DURATION_S:
-                ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
+                ctx.over_duration("event", span)
                 return
             ref = IR.SourceRef(line=span[0], beat=round(ctx.tempo.beats(start), 6))
             events.append(aev.model_copy(update={"source": ref}))
@@ -1548,7 +1576,7 @@ def _place(
         if f is not None and not _in_ir_range(f, ctx, span):
             return
         if start + dur > MAX_DURATION_S:
-            ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
+            ctx.over_duration("event", span)
             return
         if dur > 0:
             events.append(
@@ -1569,7 +1597,7 @@ def _place(
             ctx.err("MS271", "durations must be positive", (n.line, 0))
             continue
         if t + dur > MAX_DURATION_S:
-            ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
+            ctx.over_duration("event", span)
             return
         if n.freq is not None:
             beat = ctx.tempo.beats(t)
@@ -1738,7 +1766,7 @@ def _form(
                 )
                 return out
             if end > MAX_DURATION_S:
-                ctx.err("MS904", f"form ends after the {MAX_DURATION_S:.0f}s limit", it.span)
+                ctx.over_duration("form", it.span)
                 return out
             occurrences[sec.name] = occurrences.get(sec.name, 0) + 1
             out.append(

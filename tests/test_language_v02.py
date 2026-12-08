@@ -4,6 +4,7 @@ per-note parameters, and the Music IR 0.5.0 fields that carry them."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -303,13 +304,13 @@ def test_evaluation_step_budget() -> None:
 def test_step_budget_leaves_room_for_large_v01_programs(monkeypatch: pytest.MonkeyPatch) -> None:
     """A v0.1-style program near the event limit must not hit the v0.2 step budget."""
     steps = {"n": 0}
-    orig = C._Ctx.tick
+    orig = C._Ctx.charge
 
-    def counting_tick(self: C._Ctx, depth: int, span: A.Span) -> None:
-        steps["n"] += 1
-        orig(self, depth, span)
+    def counting_charge(self: C._Ctx, n: int, span: A.Span) -> None:
+        steps["n"] += n
+        orig(self, n, span)
 
-    monkeypatch.setattr(C._Ctx, "tick", counting_tick)
+    monkeypatch.setattr(C._Ctx, "charge", counting_charge)
     reps = " ".join(
         f"repeat 2000 every 0.25b from {i}b: transpose(m, {i % 12}st) vel 0.5" for i in range(24)
     )
@@ -319,8 +320,8 @@ def test_step_budget_leaves_room_for_large_v01_programs(monkeypatch: pytest.Monk
     )
     ir, diags = compile_source(src)
     assert diags == [] and len(notes(ir)) == 48_000
-    assert steps["n"] == 288_001
-    assert steps["n"] * 3 < C.MAX_EVAL_STEPS
+    assert steps["n"] == 480_001  # 288,001 node steps + 192,000 notes materialised
+    assert steps["n"] * 4 < C.MAX_EVAL_STEPS
 
 
 @pytest.mark.parametrize("n", [300, 5000])
@@ -330,6 +331,92 @@ def test_nesting_limit_without_recursion_error(n: int) -> None:
     src = BASE.format(decl=f"def f() = loop(seq [C4:1b], {deep})", body="at 0b: f()")
     got = [d.code for d in check_source(src)]
     assert got == ["MS903"]
+
+
+def test_deep_if_nesting_is_a_diagnostic_not_a_crash() -> None:
+    deep = "if 1 then " * 3000 + "1" + " else 0" * 3000
+    src = BASE.format(decl=f"def f() = loop(seq [C4:1b], {deep})", body="at 0b: f()")
+    assert [d.code for d in check_source(src)] == ["MS903"]
+
+
+def test_note_copies_count_against_the_step_budget() -> None:
+    """Copying large sequences costs one step per note: a program that does little AST
+    work but transposes a 50 000-note let over and over stops quickly with MS907."""
+    decl = (
+        "let c = loop(seq [C4:0.001b], 2000) "
+        "let big = concat(" + ", ".join(["c"] * 25) + ") "
+        "def z(x) = 0 "
+        "def w(n) = if n == 0 then 0 else w(n - 1) + z(transpose(big, 1st)) "
+        "def k(n) = if n <= 0 then w(40) else k(n - 1) + k(n - 1)"
+    )
+    t0 = time.perf_counter()
+    got = codes("at 0b: loop(seq [C4:1b], k(4))", decl=decl)
+    assert got == ["MS907"]
+    assert time.perf_counter() - t0 < 10  # ~0.6 s here; minutes before notes were counted
+
+
+HUGE = "9" * 400  # overflows a float
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"at 0b: seq [C4:1b {{x: {HUGE}}}]",
+        f"at 0b: seq [^{HUGE}:1b]",
+        f"at 0b: loop(seq [C4:1b], ^{HUGE})",
+        f"at 0b: seq [C4:{HUGE}b]",
+        f"repeat {HUGE} every 1b from 0b: seq [C4:1b]",
+    ],
+)
+def test_overflowing_number_literals_are_rejected(body: str) -> None:
+    assert codes(body) == ["MS002"]
+
+
+def test_overflowing_or_fractional_form_counts() -> None:
+    assert [d.code for d in check_source(SECTIONS.format(form=f"form [X * {HUGE}]"))] == ["MS002"]
+    assert [d.code for d in check_source(SECTIONS.format(form="form [X * 2.7]"))] == ["MS263"]
+
+
+def test_choose_weights_with_infinite_sum() -> None:
+    w = "17" + "0" * 307  # 1.7e308: finite, but two of them overflow
+    assert "MS265" in codes(f"at 0b: seq [choose([C4, D4], [{w}, {w}]):1b]")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "at 0b: transpose(seq [C4:1b], 200st)",
+        "at 0b: invert(seq [C0:1b], C9)",
+        "at 0b: seq [^400:1b]",
+    ],
+)
+def test_out_of_range_frequencies_are_ms240_not_a_crash(body: str) -> None:
+    got = codes(body)
+    assert "MS240" in got
+
+
+def test_out_of_range_frequencies_inside_sections() -> None:
+    src = (
+        'piece "t" { tempo 120 instrument s = synth.sine() part p on s { } '
+        "section A { p { at 0b: transpose(seq [C4:1b], 200st) } } form [A] }"
+    )
+    assert "MS240" in [d.code for d in check_source(src)]
+
+
+def test_sequence_as_if_condition_names_the_kind() -> None:
+    d = check_source(
+        BASE.format(
+            decl="def f() = if seq [C4:1b] then seq [C4:1b] else seq [D4:1b]", body="at 0b: f()"
+        )
+    )
+    msg = next(x.message for x in d if x.code == "MS253")
+    assert "a sequence" in msg and "_Notes" not in msg
+
+
+def test_over_duration_is_reported_once() -> None:
+    # 1000 notes, 4b apart at 120 bpm: the last ~400 start after the 1200 s limit
+    got = codes("repeat 1000 every 4b from 0b: seq [C4:1b]")
+    assert got.count("MS904") == 1
 
 
 @pytest.mark.parametrize(

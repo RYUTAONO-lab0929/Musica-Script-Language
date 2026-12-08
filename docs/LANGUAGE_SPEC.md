@@ -43,7 +43,7 @@ piece "<title>" {
   length <time>
   channels <1..16>
   speakers stereo | ring8          // optional loudspeaker layout (Music IR 0.3.0)
-  let <name> = <expr>
+  let <name> = <expr>               // binds a sequence; for numbers use def <name>() = <value>
   instrument <name> = <device>(<named args>)
   bus <name> = <fx>(...) | <fx>(...) ... [{ <effect>.<param>: <value> | curve(...) ... }]
   part <name> on <instrument> [-> <bus>] { <part items> }
@@ -199,8 +199,8 @@ form [A * 2, B, A]                             // order and repetition; without 
 
 - A section groups material for already declared parts (`<part> { at ... repeat ... }`; unknown part: MS311). Controls
   (`gain`, curves, …) stay in the `part` declaration and cover the whole piece.
-- `form [X, Y * n, ...]` plays sections back to back from time 0; `* n` repeats (1..2000, MS263; at most 2000 section
-  instances in all). Unknown names: MS310. A second `form` is an error (MS201). Without `form`, sections play once each in
+- `form [X, Y * n, ...]` plays sections back to back from time 0; `* n` repeats (a whole number 1..2000, MS263; at most
+  2000 section instances in all). Unknown names: MS310. A second `form` is an error (MS201). Without `form`, sections play once each in
   declaration order. A part's own `at`/`repeat` statements stay at absolute times and are merged with the form.
 - Each instance starts where the previous one ends. Its span is `length` (a duration measured where the instance starts,
   so `b` follows tempo ramps), or, without `length`, the end of its last sound. Material sounding past `length` is
@@ -249,7 +249,9 @@ part a on bell { at 0b: ladder(seq [C4:1b], 4, 2st)  at 8b: hit(choose([C4, E4])
   user functions only compute values. `def` names may not shadow built-ins (MS266) or other `def`/`let` names (MS201).
 - Termination is guaranteed by counted limits (§5), never by wall-clock time, so a program compiles identically on every
   machine: recursion depth (MS906), evaluation steps per compilation (MS907) and expression nesting (MS903). Hitting
-  one stops the compilation with that diagnostic.
+  one stops the compilation with that diagnostic. A step is one evaluated expression node **or one note created or
+  copied** by a sequence operation (a `let` reference, `seq`, `transpose`, `loop`, `concat`, …), so the budget bounds
+  the real work even when a few calls move very large sequences.
 
 ### Per-note parameters (v0.2)
 
@@ -310,7 +312,7 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | `let` reference depth | 32 (catches recursion) |
 | Expression nesting (incl. calls) | 400 (MS903; deeper sources are refused by the parser, also MS903) |
 | `def` recursion depth | 64 nested calls (MS906) |
-| Evaluation steps per compilation | 1 000 000 (MS907) |
+| Evaluation steps per compilation (nodes + notes copied) | 2 000 000 (MS907) |
 | `def` parameters | 16 |
 | `choose` candidates | 256 |
 | Per-note parameters per note | 32 |
@@ -320,15 +322,18 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 
 Every limit is a count, not a time budget: a time budget would make the same program compile on one machine and
 fail on another, breaking reproducibility. The step budget bounds compile time instead: a naive `fib(40)` stops with
-MS907 after 0.91–0.98 s on the development laptop (Apple silicon, Python 3.12; 3 runs), which is a measurement, not a
-guarantee for other machines. The budget leaves room for v0.1-style programs at the event limit: 24 `repeat 2000`
-statements of `transpose(m, k)` (48 000 notes) take 288 001 steps (tested).
+MS907 after 1.72–1.85 s on the development laptop (Apple silicon, Python 3.12; 3 runs), and a program that
+repeatedly transposes a 50 000-note `let` inside doubly recursive `def`s stops after 0.57 s (3 runs); these are
+measurements, not guarantees for other machines. The budget leaves room for v0.1-style programs at the event limit:
+24 `repeat 2000` statements of `transpose(m, k)` (48 000 notes) take 480 001 steps, under a quarter of the budget
+(tested). Number literals that overflow a 64-bit float are rejected when parsing (MS002).
 
 ## 6. Diagnostics
 
 | Code | Meaning |
 |---|---|
 | MS001 | source too large |
+| MS002 | number literal too large (overflows a 64-bit float) |
 | MS100 | syntax error (with expected tokens) |
 | MS201–204 | duplicate / unknown declarations, bad channel count |
 | MS205 | unknown speaker layout, or `channels` differs from its speaker count |
@@ -366,7 +371,7 @@ statements of `transpose(m, k)` (48 000 notes) take 288 001 steps (tested).
 | MS311 | a section uses an unknown part |
 | MS312 | (warning) a section's material sounds past its `length` |
 | MS313 | a section has neither material nor `length` |
-| MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |
+| MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s; MS904 is reported once per compilation) |
 | MS905 | bus has more than 16 effects or 64 controls |
 | MS906 | `def` recursion deeper than 64 |
 | MS907 | evaluation step budget exceeded |

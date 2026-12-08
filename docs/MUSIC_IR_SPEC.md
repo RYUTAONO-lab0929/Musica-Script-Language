@@ -30,6 +30,8 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | `tracks` | `Track[]` | `{id, instrument, bus, events[], controls[]}` |
 | `provenance` | `Provenance` | compiler id, sha256 of source, profile, notes |
 
+`plugin.<registry id>` devices (track instruments and bus effects) are rendered by `runtime.plugin` (ADR-0005). Their `params` keys must be keys the real plugin reported at run time (recorded only in the local registry); values must lie inside the reported range. `component` (string) is reserved: it picks one AU component / VST3 sub-plugin of a bundle. Track control curves whose `target` is a plugin parameter key become continuous plugin automation.
+
 ## Events (discriminated by `kind`)
 
 - `note`: `start, dur, freq, label?, velocity, source`

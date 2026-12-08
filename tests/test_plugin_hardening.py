@@ -1,0 +1,326 @@
+"""Plugin runtime hardening: MIDI channel policy, worker isolation and confinement,
+timeouts with fallback, host-library isolation. CI-safe (fake backends only)."""
+
+from __future__ import annotations
+
+import ast
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from test_plugin_runtime import _ir, registry  # noqa: F401  (fixture re-export)
+
+import musicascript.runtime.plugin.renderer as R
+from musicascript.ir.models import ControlCurve, NoteEvent
+from musicascript.runtime.plugin import (
+    InProcessExecutor,
+    PluginParamError,
+    PluginTimeoutError,
+    SubprocessExecutor,
+    render,
+)
+from musicascript.runtime.plugin.base import PluginSpec
+from musicascript.runtime.plugin.executor import Job
+from musicascript.runtime.plugin.midi import NoteSpec, freq_to_key, plan_midi
+from musicascript.runtime.standalone.renderer import RenderError
+
+TESTS = (str(Path(__file__).parent),)
+Q = 440.0 * 2 ** (0.5 / 12)  # a quarter tone above A4
+
+
+# ---------------------------------------------------------------- M4: MIDI channel policy
+def _chs(plan, status: int) -> list[int]:  # type: ignore[no-untyped-def]
+    return [m.data[0] & 0x0F for m in plan.messages if m.data[0] & 0xF0 == status]
+
+
+def test_midi_mapping_from_hz() -> None:
+    assert freq_to_key(440.0) == (69, pytest.approx(0.0))
+    key, cents = freq_to_key(Q)
+    assert key in (69, 70) and abs(cents) == pytest.approx(50.0)
+    with pytest.raises(PluginParamError, match="MIDI key range"):
+        plan_midi([NoteSpec(0.0, 0.1, 20000.0, 1.0)], 1000, 1000)
+
+
+def test_sequential_12edo_notes_stay_on_one_channel() -> None:
+    plan = plan_midi([NoteSpec(i * 0.5, 0.4, 440.0, 1.0) for i in range(4)], 1000, 3000)
+    assert set(_chs(plan, 0x90)) == {0} and set(_chs(plan, 0x80)) == {0}
+    assert _chs(plan, 0xE0) == [] and _chs(plan, 0xB0) == []
+    assert plan.channels_used == [1]
+
+
+def test_12edo_chord_on_channel_one_without_bends() -> None:
+    plan = plan_midi([NoteSpec(0, 1, f, 1) for f in (261.6256, 329.6276, 391.9954)], 1000, 2000)
+    assert _chs(plan, 0x90) == [0, 0, 0] and _chs(plan, 0xE0) == []
+    assert plan.microtonal_notes == plan.overlapping_bent_notes == 0
+
+
+def test_lone_microtonal_note_bends_channel_one_and_resets() -> None:
+    plan = plan_midi([NoteSpec(0, 0.4, Q, 1), NoteSpec(0.5, 0.4, 440.0, 1)], 1000, 2000)
+    assert set(_chs(plan, 0x90)) == {0}
+    bends = [m for m in plan.messages if m.data[0] == 0xE0]
+    assert [b.frame for b in bends] == [0, 500]
+    assert bends[1].data[1:] == bytes([0x00, 0x40])  # centre again before the 12-EDO note
+    rpn = [m.data[1:] for m in plan.messages if m.data[0] == 0xB0]
+    assert rpn == [
+        bytes([101, 0]),
+        bytes([100, 0]),
+        bytes([6, 2]),
+        bytes([38, 0]),
+        bytes([101, 127]),
+        bytes([100, 127]),
+    ]
+    assert plan.microtonal_notes == 1 and plan.overlapping_bent_notes == 0
+
+
+def test_overlapping_microtonal_note_gets_its_own_channel() -> None:
+    notes = [NoteSpec(0, 1, 440.0, 1), NoteSpec(0, 1, Q, 1), NoteSpec(0, 1, 659.2551, 1)]
+    plan = plan_midi(notes, 1000, 2000)
+    assert sorted(_chs(plan, 0x90)) == [0, 0, 1]
+    assert _chs(plan, 0xE0) == [1]  # channel 1 itself is never bent here
+    assert plan.overlapping_bent_notes == 1 and plan.channels_used == [1, 2]
+    first_bend = next(i for i, m in enumerate(plan.messages) if m.data[0] == 0xE1)
+    assert any(m.data[0] == 0xB1 for m in plan.messages[:first_bend])  # RPN 0 first
+
+
+def test_midi_stealing_retrigger_and_silent_notes() -> None:
+    notes = [NoteSpec(0.0, 1.0, 440.0 * 2 ** ((i + 0.5) / 12), 0.5) for i in range(16)]
+    notes.append(NoteSpec(0.0, 1.0, 220.0, 0.0))  # velocity 0: skipped, not played at 1
+    notes += [NoteSpec(0.0, 1.0, 329.6276, 0.5), NoteSpec(0.5, 1.0, 329.6276, 0.5)]  # same key
+    plan = plan_midi(notes, 100, 300)
+    assert plan.skipped_silent_notes == 1
+    assert plan.stolen_voices == 2  # 14 extra channels for 16 overlapping bent notes
+    assert plan.retriggered_notes == 1
+    assert 10 not in plan.channels_used  # GM drum channel unused
+    frames = [m.frame for m in plan.messages]
+    assert frames == sorted(frames) and max(frames) < 300
+    ons = sum(m.data[0] & 0xF0 == 0x90 for m in plan.messages)
+    offs = sum(m.data[0] & 0xF0 == 0x80 for m in plan.messages)
+    assert ons == offs == 18
+
+
+def test_report_carries_channel_policy(registry: dict[str, str]) -> None:  # noqa: F811
+    res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(_fake()))
+    inst = res.report["plugins"][0]  # type: ignore[index]
+    assert inst["channels_used"] == [1] and inst["overlapping_bent_notes"] == 0
+    assert inst["microtonal_notes"] == 1
+
+
+def _fake():  # type: ignore[no-untyped-def]
+    from _plugin_fakes import FakeBackend
+
+    return FakeBackend()
+
+
+# ---------------------------------------------------------------- M1: timeout -> fallback
+def test_hung_plugin_falls_back_once(
+    registry: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(R, "MAX_RENDER_SECONDS_WALL", 20.0)
+    monkeypatch.setattr(R, "PLUGIN_JOB_TIMEOUT_S", 2.0)
+    ir = _ir(registry["id"])
+    tr = ir.tracks[0]
+    ir = ir.model_copy(update={"tracks": [tr, tr.model_copy(update={"id": "t2"})]})
+    ex = SubprocessExecutor("_plugin_fakes:HangBackend", TESTS)
+    t0 = time.monotonic()
+    res = render(ir, sr=22050, executor=ex, fallback="standalone")
+    took = time.monotonic() - t0
+    fbs = res.report["fallbacks"]
+    # instrument hangs once (cached for the 2nd track), effect hangs once (cached for stems)
+    assert [(f["device"], f["substitute"]) for f in fbs] == [  # type: ignore[union-attr]
+        ("keys", "synth.sine"),
+        ("amp", "bypass"),
+    ]
+    assert all("did not finish" in f["reason"] for f in fbs)  # type: ignore[union-attr]
+    assert took < 2 * 2.0 + 10
+    assert np.sqrt(np.mean(res.mix**2)) > 1e-3 and set(res.stems) == {"t1", "t2"}
+
+
+def test_hung_plugin_without_fallback_is_an_error(
+    registry: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(R, "PLUGIN_JOB_TIMEOUT_S", 1.0)
+    ex = SubprocessExecutor("_plugin_fakes:HangBackend", TESTS)
+    with pytest.raises(RenderError, match="unavailable.*did not finish within 1 s"):
+        render(_ir(registry["id"]), sr=22050, executor=ex)
+
+
+# ---------------------------------------------------------------- M2/M3/M8: the worker
+def _job(n: int = 10, name: str = "x") -> Job:
+    spec = PluginSpec(asset_id="x", format="au", name=name, component="Ex: Gain")
+    return Job(spec, "effect", "amp", {}, [], 22050, n, audio=np.zeros((n, 2)))
+
+
+def test_worker_ignores_modules_in_the_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / "HIJACKED"
+    (tmp_path / "numpy.py").write_text(f"open({str(marker)!r}, 'w').write('x')\n")
+    monkeypatch.chdir(tmp_path)
+    res = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS).run(_job(), timeout=60)
+    assert res.backend == "fake" and not marker.exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="write confinement uses sandbox-exec")
+def test_worker_cannot_write_outside_its_job_dir(tmp_path: Path) -> None:
+    target = tmp_path / "escaped.txt"
+    ex = SubprocessExecutor("_plugin_fakes:WriterBackend", TESTS)
+    res = ex.run(_job(name=str(target)), timeout=60)
+    assert res.backend == "writer" and not target.exists()
+
+
+def test_worker_env_is_allow_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SECRET_TOKEN", "do-not-leak")
+    ex = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS)
+    env = ex._env(tmp_path)
+    assert "SECRET_TOKEN" not in env and env["HOME"].startswith(str(tmp_path))
+    assert env["TMPDIR"].startswith(str(tmp_path)) and env["XDG_CONFIG_HOME"].startswith(
+        str(tmp_path)
+    )
+    assert ex._cmd(tmp_path)[-4:-1] == ["-P", "-m", "musicascript.runtime.plugin.worker"]
+
+
+def test_timeout_kills_helper_processes(tmp_path: Path) -> None:
+    pidfile = tmp_path / "helper.pid"
+    ex = SubprocessExecutor("_plugin_fakes:SpawnHangBackend", TESTS, confine=False)
+    with pytest.raises(PluginTimeoutError):
+        ex.run(_job(name=str(pidfile)), timeout=3)
+    pid = int(pidfile.read_text())
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_large_audio_goes_through_files(registry: dict[str, str]) -> None:  # noqa: F811
+    n = 22050 * 30
+    job = _job(n)
+    job.audio = np.full((n, 2), 0.25)
+    job.params = {"output_gain": 2.0}
+    res = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS).run(job, timeout=60)
+    assert res.audio is not None and res.audio.dtype == np.float32
+    assert np.allclose(res.audio, 0.5)
+
+
+# ---------------------------------------------------------------- M5/M6: isolation, params
+HOST_LIBS = {"pedalboard", "dawdreamer", "AVFoundation", "Foundation", "objc", "PyObjCTools"}
+SRC = Path(__file__).resolve().parents[1] / "src" / "musicascript"
+HOSTS = SRC / "runtime" / "plugin" / "hosts"
+
+
+def _imports(path: Path) -> list[str]:
+    """Absolute module names imported by `path` (relative imports resolved)."""
+    parts = path.relative_to(SRC.parent).with_suffix("").parts
+    pkg = list(parts if path.name == "__init__.py" else parts[:-1])
+    if path.name == "__init__.py":
+        pkg = pkg[:-1]
+    out = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            out += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = pkg[: len(pkg) - node.level + 1]
+                mod = ".".join([*base, node.module] if node.module else base)
+            else:
+                mod = node.module or ""
+            out.append(mod)
+            out += [f"{mod}.{a.name}" for a in node.names]
+    return out
+
+
+def test_imports_resolver_resolves_relative_imports() -> None:
+    mods = _imports(SRC / "runtime" / "plugin" / "params.py")
+    assert "musicascript.runtime.plugin.base" in mods  # from .base import ...
+    mods = _imports(HOSTS / "avfoundation.py")
+    assert "musicascript.runtime.plugin.base" in mods  # from ..base import ...
+
+
+def test_no_module_outside_hosts_imports_a_host_library() -> None:
+    checked = 0
+    for path in SRC.rglob("*.py"):
+        if path.is_relative_to(HOSTS):
+            continue
+        checked += 1
+        for mod in _imports(path):
+            assert mod.split(".")[0] not in HOST_LIBS, (path.name, mod)
+            assert not mod.startswith("musicascript.runtime.plugin.hosts"), (path.name, mod)
+        text = path.read_text(encoding="utf-8")
+        if "plugin.hosts." in text:  # only the backend table may name host modules
+            assert path.name == "executor.py" and text.count("plugin.hosts.") == 2
+    assert checked > 20
+
+
+def test_render_does_not_load_host_libraries(registry: dict[str, str]) -> None:  # noqa: F811
+    code = "\n".join(
+        [
+            "import sys",
+            f"sys.path.insert(0, {TESTS[0]!r})",
+            "from test_plugin_runtime import _ir",
+            "from _plugin_fakes import FakeBackend",
+            "import musicascript.cli",
+            "from musicascript.runtime.plugin import InProcessExecutor, render",
+            f"r = render(_ir({registry['id']!r}), sr=22050,"
+            " executor=InProcessExecutor(FakeBackend()))",
+            "assert r.report['plugins']",
+            f"libs = {sorted(HOST_LIBS)!r}",
+            "bad = sorted(m for m in sys.modules if m.split('.')[0] in libs"
+            " or m.startswith('musicascript.runtime.plugin.hosts'))",
+            "assert not bad, bad",
+        ]
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, env=dict(os.environ))
+
+
+def test_pedalboard_value_errors_are_param_errors() -> None:
+    from musicascript.runtime.plugin.hosts.pedalboard_host import PedalboardPlugin
+
+    class Stub:
+        parameters: dict[str, object] = {}
+
+    p = PedalboardPlugin(Stub())
+
+    class Rejecting:
+        def __setattr__(self, k: str, v: object) -> None:
+            raise ValueError("enum parameter")
+
+    p.plugin = Rejecting()
+    with pytest.raises(PluginParamError, match="rejected"):
+        p._set("mode", 1.0)
+
+
+# ---------------------------------------------------------------- minor: pan on stereo
+def test_pan_is_a_balance_on_plugin_stereo_output(registry: dict[str, str]) -> None:  # noqa: F811
+    pan = ControlCurve(target="pan", points=[(0.0, 1.0)])
+    events = [NoteEvent(start=0.0, dur=0.9, freq=440.0, velocity=1.0)]
+    res = render(_ir(registry["id"], controls=[pan], events=events), sr=22050,
+                 executor=InProcessExecutor(_fake()))  # fmt: skip
+    left, right = np.abs(res.mix[:, 0]).max(), np.abs(res.mix[:, 1]).max()
+    assert right > 0.1 and left < 0.6 * right  # dry left is muted; reverb tail leaks a bit
+
+
+def test_stealing_never_moves_note_offs_of_finished_notes() -> None:
+    from musicascript.runtime.plugin.midi import EXTRA_CHANNELS
+
+    c = 2 ** (0.5 / 12)
+    k = len(EXTRA_CHANNELS)
+    notes = [NoteSpec(0.0, 1.0, 200 * 2 ** (i / 12) * c, 1) for i in range(k)]  # 0-1 s
+    notes += [NoteSpec(1.0, 2.0, 800 * 2 ** (i / 12) * c, 1) for i in range(k)]  # 1-3 s
+    notes.append(NoteSpec(2.0, 0.5, 3000 * c, 1))  # forces one steal at 2 s
+    plan = plan_midi(notes, 100, 400)
+    assert plan.stolen_voices == 1
+    first = {
+        (m.data[0] & 15, m.data[1])
+        for m in plan.messages
+        if m.data[0] & 0xF0 == 0x90 and m.frame == 0
+    }
+    offs = [
+        m.frame
+        for m in plan.messages
+        if m.data[0] & 0xF0 == 0x80 and (m.data[0] & 15, m.data[1]) in first
+    ]
+    assert len(offs) == k and set(offs) == {100}

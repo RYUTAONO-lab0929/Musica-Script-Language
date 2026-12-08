@@ -33,7 +33,7 @@
 | `ir/` | Pydantic v2 モデル、`SCHEMA_VERSION`、JSON シリアライズ、JSON Schema 出力、互換性移行 |
 | `tuning/` | 音律（EDO、純正比、cents 表）。ピッチ名→周波数は必ずここを通す |
 | `runtime/standalone/` | 依存最小の numpy DSP（加算/減算/FM/ノイズ/グラニュラー/共鳴器/サンプル再生）、エフェクト、ミックス、WAV/ステム書き出し |
-| `runtime/plugin/` | pedalboard による VST3/AU ホスト（ローカル専用、CI ではスキップ） |
+| `runtime/plugin/` | VST3/AU ホスト（ADR-0005）。AU は AVAudioEngine＋PyObjC（MIT, extra `au`）、VST3 は pedalboard（GPL-3.0, extra `plugins`、ワーカープロセス内でのみ import）。プラグインはタイムアウト付き別プロセスで実行。MIDI は楽器への内部伝送のみ。実機テストは `local_only` |
 | `runtime/ableton/` | Ableton アダプタ |
 | `theory/` | 規則エンジン（hard/soft/statistical/aesthetic/exception）と規則セット |
 | `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |

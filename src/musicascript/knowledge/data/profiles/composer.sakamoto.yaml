@@ -1,0 +1,156 @@
+# Ryuichi Sakamoto (1952-2023), late period only: async (2017) to 12 (2023). Issue #18.
+# Based on the composer's own statements (an artist Q&A on his official site and published
+# interviews, all read) and, where marked, on critics' descriptions. Our own summaries; no
+# lyrics, spoken texts, scores or recordings are reproduced.
+format_version: "0.1.0"
+id: composer.sakamoto
+kind: composer
+name: Ryuichi Sakamoto (late period)
+summary: >-
+  Japanese composer and musician. This profile covers only his late solo work, from async
+  (2017) to 12 (2023): the dissolving boundary between musical sound and noise, field
+  recordings and sounding objects, a tsunami-damaged piano "tuned by nature", deliberately
+  unsynchronised layers, fewer notes with more resonant space, and the diary-like piano and
+  synthesizer pieces of 12.
+scope:
+  # No tuning is declared (detuned and environmental sound are central), so no 12-EDO tool
+  # or rule can be bound; no style here belongs to a ruleset's or tool's scope.
+  styles: [ambient, electroacoustic, experimental]
+  tunings: []
+  period: {start: 2017, end: 2023, label: "late period: async (2017) to 12 (2023)"}
+dimensions:
+  timbre:
+    - id: sound-noise-music
+      statement: >-
+        Sakamoto described wanting to step away from existing musical forms toward "the
+        sounds of things": from around 2000 the difference between instrumental sound and
+        noise disappeared for him, he enjoyed the indeterminate, turbid quality of noise,
+        and he wanted to return the piano's tone toward noise. Making async was a matter of
+        deciding how much "music" to add to sound and noise.
+      sources:
+        - {id: SRC-SAKAMOTO-ASYNC-QA}
+        - {id: SRC-SAXELBY-2017}
+        - {id: SRC-LOBENFELD-2017}
+      status: established
+      confidence: high
+    - id: field-recordings-and-objects
+      statement: >-
+        He recorded everyday and environmental sounds (rain, heaters, old buildings, poured
+        coffee, city streets, woods) and played sound sculptures (works by the Baschet
+        brothers and by Harry Bertoia) for async, likening recording to gathering raw
+        material to cook with later.
+      sources:
+        - {id: SRC-SAKAMOTO-ASYNC-QA}
+        - {id: SRC-STOSUY-2017}
+        - {id: SRC-LOBENFELD-2017}
+      status: established
+      confidence: high
+      notes: >-
+        The Q&A names the sculptors as "the Baschet Brothers" and "Bertoia"; the first name
+        Harry is our identification of the American sculptor Bertoia.
+  tuning:
+    - id: piano-tuned-by-nature
+      statement: >-
+        For async he played and recorded a piano in Miyagi prefecture that had been
+        submerged by the 2011 tsunami: broken, with silent keys and far out of tune. He
+        described it as tuned by nature, nature having undone a scale imposed by humans, and
+        connected this to a long-standing doubt about the piano's tuning as a symbol of modern
+        European music.
+      sources: [{id: SRC-SAKAMOTO-ASYNC-QA}, {id: SRC-MIKI-2017}]
+      status: established
+      confidence: high
+  rhythm:
+    - id: not-in-sync
+      statement: >-
+        The title async means "not in sync": against the perfectly synchronised computer
+        music of his earlier band, he had long wanted to make music whose parts are not
+        aligned.
+      sources: [{id: SRC-SAKAMOTO-ASYNC-QA}]
+      status: established
+      confidence: high
+      notes: >-
+        The Q&A gives the intention, not a technical description of how layers were
+        de-synchronised on the album.
+  resonance:
+    - id: fewer-notes-more-space
+      statement: >-
+        He spoke of wanting fewer notes and more space, playing more slowly so that each sound
+        can ring and grow before the next one; the space between notes is for him resonant
+        rather than silent.
+      sources: [{id: SRC-STOSUY-2017}]
+      status: established
+      confidence: high
+    - id: decay-into-noise
+      statement: >-
+        Already in 2010 he described listening to a piano tone until he could no longer tell
+        where it ends, the sound fading into noise, as evidence that there is no border
+        between music and noise.
+      sources: [{id: SRC-GASSER-2010}, {id: SRC-SAXELBY-2017}]
+      status: established
+      confidence: medium
+      notes: Predates the late period; cited as continuity of the idea.
+  silence:
+    - id: silence-as-material
+      statement: >-
+        Following John Cage, whom he named as his main inspiration in listening to everyday
+        sound, he treated silence as material for music.
+      sources: [{id: SRC-SAXELBY-2017}]
+      status: established
+      confidence: medium
+  form:
+    - id: imaginary-tarkovsky-soundtrack
+      statement: >-
+        After discarding his old archives and sketches, he organised async as the soundtrack
+        to an imaginary film by Andrei Tarkovsky, built from remembered scenes rather than a
+        new plot; this is an organising image, not a programme for each track.
+      sources: [{id: SRC-SAKAMOTO-ASYNC-QA}, {id: SRC-STOSUY-2017}]
+      status: established
+      confidence: high
+    - id: twelve-as-diary
+      statement: >-
+        12 (released 17 January 2023) collects twelve pieces recorded in Tokyo between March
+        2021 and April 2022, during his cancer treatment, each titled by its date. He
+        described them as a kind of diary, made without the intention of composing.
+      sources: [{id: SRC-LAWSON-2022}]
+      status: established
+      confidence: high
+  orchestration:
+    - id: twelve-piano-and-synth
+      statement: >-
+        A critic describes 12 as opening with a slowly changing synthesizer drone, with piano
+        notes decaying into the synthesizer and some pieces exploring texture and sustain;
+        the synthesizer recedes as the piano becomes more melodic.
+      sources: [{id: SRC-RYCE-2023}]
+      status: supported
+      confidence: medium
+      notes: A critic's listening description, not the composer's statement.
+  historical_context:
+    - id: illness-and-death
+      statement: >-
+        async followed his 2014 cancer diagnosis and reflected, in his account, the 2011
+        earthquake, tsunami and nuclear accident; he died on 28 March 2023 after several
+        years of cancer, about two months after 12 was released.
+      sources: [{id: SRC-LOBENFELD-2017}, {id: SRC-TSIOULCAS-2023}, {id: SRC-LAWSON-2022}]
+      status: established
+      confidence: high
+limitations:
+  - >-
+    Late period only (2017-2023). His work with Yellow Magic Orchestra, film scores, earlier
+    solo albums and collaborations (e.g. with Alva Noto) are not profiled; the 2010 interview
+    is cited only for continuity of an idea.
+  - >-
+    Based on the composer's statements and two journalistic sources; no scholarly
+    musicological study of these albums was consulted, and no recording was analysed. Critics'
+    descriptions are marked as such.
+  - >-
+    Supported features: none in the theory engine. There is no bindable analysis tool for
+    noise, field recording, resonance, decay or asynchrony; pitch-class and modal tools would
+    misrepresent this music and are not bound. The standalone runtime's audio metrics
+    (silence ratio, spectral centroid and flux) can describe a rendered sketch but are not
+    knowledge-layer bindings.
+  - >-
+    Common-practice rulesets and roman-numeral analysis are out of scope by construction: the
+    declared styles are outside their style scopes and no tuning is declared.
+  - >-
+    No lyrics, spoken texts, scores or recordings are reproduced; the spoken-word material
+    on async is not described in detail.

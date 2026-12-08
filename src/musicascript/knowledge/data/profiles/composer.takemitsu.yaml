@@ -1,0 +1,184 @@
+# Tōru Takemitsu (1930-1996). Literature-based profile (issue #18).
+# Our own summaries. Read in full: Hasegawa (2024, author's PDF) and Wolniak (2016, open
+# access). Burt (2001) by table of contents, Koozin (1991) and Takemitsu's Confronting Silence
+# (1995) by bibliographic record and as reported by the two texts read. Takemitsu's own
+# formulations are therefore cited second-hand and marked as such.
+format_version: "0.1.0"
+id: composer.takemitsu
+kind: composer
+name: Tōru Takemitsu
+summary: >-
+  Japanese composer. Principles covered here: pitch material drawn from octatonic and
+  whole-tone collections and their subsets, small recurring pitch-class motives (the "SEA"
+  motive), unmetred and fluid time in some works, the aesthetic ideas of ma (charged
+  silence/interval) and sawari (noise-rich timbre) as he and scholars describe them, and the
+  juxtaposition of Japanese instruments with the Western orchestra.
+scope:
+  # Post-tonal tags only; 12-EDO because the pitch-class tools assume it. Neither
+  # common-practice rules/tools (tonal styles) nor serial row tools (serial styles) can be
+  # bound here.
+  styles: [post_tonal, modernist, japanese_contemporary]
+  tunings: [edo12]
+  period: {start: 1950, end: 1996, label: "c. 1950-1996"}
+dimensions:
+  harmony:
+    - id: octatonic-and-whole-tone
+      statement: >-
+        Much of his pitch material is drawn from the octatonic and whole-tone collections and
+        their characteristic subsets, in a way comparable to Debussy and Messiaen, whom he
+        named as primary influences. Koozin's study of the piano works argues for the
+        importance of the octatonic scale and reports the composer confirming its use.
+      sources:
+        - {id: SRC-HASEGAWA-2024, locator: "author's PDF pp. 1-2, 4"}
+        - {id: SRC-KOOZIN-1991}
+      status: supported
+      confidence: medium
+      notes: >-
+        Hasegawa analyses one work (Itinerant, 1989) and cites Koozin for the wider claim;
+        Koozin was not read directly. "Much" is not quantified.
+      algorithms:
+        - {id: theory.modes.scale_edo, status: implemented}
+        - {id: theory.posttonal.pitch_classes, status: implemented}
+        - {id: theory.pcset.prime_form, status: implemented}
+        - {id: theory.pcset.forte_number, status: implemented}
+    - id: shared-trichords
+      statement: >-
+        The trichord types (026) and its inversion (046) are the only three-note set classes
+        contained in both the octatonic and the whole-tone collection, which Hasegawa offers
+        as one reason for their frequency in Itinerant; they can also combine into larger
+        whole-tone subsets such as (0248) and (0268).
+      sources: [{id: SRC-HASEGAWA-2024, locator: "author's PDF p. 2"}]
+      status: supported
+      confidence: medium
+      notes: >-
+        The set-theoretic fact is checkable with theory.pcset (a test does so); its role in
+        Takemitsu's music is shown for one work only.
+      algorithms:
+        - {id: theory.pcset.normal_form, status: implemented}
+        - {id: theory.pcset.interval_class_vector, status: implemented}
+  motif_development:
+    - id: sea-motive
+      statement: >-
+        Takemitsu wrote about his music in terms of unordered pitch sets, among them the
+        "SEA" motive E-flat, E, A, set class (016), which recurs transposed,
+        inverted and reordered. Burt devotes a chapter of the 1980s works to the idea of a
+        "sea of tonality".
+      sources:
+        - {id: SRC-HASEGAWA-2024, locator: "author's PDF p. 2"}
+        - {id: SRC-BURT-2001, locator: "ch. 10 (title: \"Towards the sea of tonality\")"}
+        - {id: SRC-TAKEMITSU-1995}
+      status: supported
+      confidence: medium
+      notes: >-
+        Hasegawa cites Burt for the SEA motive and Takemitsu's essay "Dream and Number" for
+        pitch sets; neither Burt's text nor the essay was read for this profile.
+      algorithms:
+        - {id: theory.pcset.prime_form, status: implemented}
+        - {id: theory.pcset.forte_number, status: implemented}
+  meter:
+    - id: unmetred-fluid-time
+      statement: >-
+        Some works have no time signature or bar lines; in Itinerant (1989) a slow basic unit
+        is kept but fermatas of varying length and the absence of bar lines obscure metric
+        regularity, giving a sense of drifting time.
+      sources: [{id: SRC-HASEGAWA-2024, locator: "author's PDF p. 1"}]
+      status: supported
+      confidence: medium
+      notes: Shown for one work; not a claim about his output as a whole.
+  silence:
+    - id: ma
+      statement: >-
+        In his own writings Takemitsu describes ma (space, interval, pause) as a silence that
+        is not empty: it is felt as full of sound and gives individual sounds their life, so
+        a silence can carry as much weight as the sounds around it. In some scores the length
+        of a silence is written out precisely.
+      sources: [{id: SRC-WOLNIAK-2016, locator: "section \"Ma\""}, {id: SRC-TAKEMITSU-1995}]
+      status: supported
+      confidence: medium
+      notes: >-
+        Takemitsu's statements are known here through Wolniak's citations (in Polish) of his
+        writings; Confronting Silence itself was not read. Ma is a broad Japanese aesthetic
+        term; this claim concerns only Takemitsu's own use of it, not a general "Japanese"
+        musical principle.
+  timbre:
+    - id: sawari
+      statement: >-
+        Takemitsu valued sawari, the deliberately buzzing, noise-rich sound of instruments
+        such as the biwa and shamisen, as the opposite of the Western ideal of a pure tone;
+        he related such sounds, close to everyday "non-musical" noise, to his idea of a
+        "stream of sound" and to ma.
+      sources: [{id: SRC-WOLNIAK-2016, locator: "section \"Sawari\""}, {id: SRC-TAKEMITSU-1995}]
+      status: supported
+      confidence: medium
+      notes: Takemitsu's own formulations cited second-hand via Wolniak.
+  orchestration:
+    - id: japanese-instruments-with-orchestra
+      statement: >-
+        After Eclipse (1966) for biwa and shakuhachi, November Steps (1967) set the same two
+        instruments against the orchestra (a New York Philharmonic commission); Takemitsu
+        stressed the contrast between the two traditions rather than a blend.
+      sources:
+        - {id: SRC-WOLNIAK-2016}
+        - {id: SRC-BURT-2001, locator: "ch. 7 (title: \"Projections on to an Eastern mirror\")"}
+      status: supported
+      confidence: medium
+  historical_context:
+    - id: jikken-kobo-and-cage
+      statement: >-
+        In the 1950s he belonged to the interdisciplinary group Jikken Kōbō (Experimental
+        Workshop). Hearing John Cage's music in Japan in 1961 (Concert for Piano and
+        Orchestra) affected him strongly; Burt treats this "Cage shock" as a turning point,
+        after which he turned toward Japanese traditional instruments and aesthetics.
+      sources:
+        - {id: SRC-BURT-2001, locator: "chs. 3 and 6 (titles)"}
+        - {id: SRC-WOLNIAK-2016, locator: "section on the influence of John Cage"}
+      status: supported
+      confidence: medium
+      notes: >-
+        The 1961 date and work are from Wolniak, who cites Burt; Burt's text was not read.
+  philosophy:
+    - id: japanese-or-intercultural
+      statement: >-
+        How "Japanese" his music is remains debated: scholarship reads it variously as a
+        synthesis, as an intercultural hybrid, or questions the national framing itself; his
+        Western models (Debussy, Messiaen) and Japanese aesthetic terms coexist.
+      sources:
+        - {id: SRC-WOLNIAK-2016}
+        - {id: SRC-HASEGAWA-2024, locator: "author's PDF p. 9"}
+        - {id: SRC-BURT-2001, locator: "chs. 5, 7, 12 (titles)"}
+      status: contested
+      confidence: medium
+  period_traits:
+    - id: late-tonal-turn
+      statement: >-
+        From the 1980s his music moves toward what Burt calls a "sea of tonality", with
+        more tonal-sounding sonorities and cadential endings, while keeping the modal and
+        octatonic vocabulary.
+      sources:
+        - {id: SRC-BURT-2001, locator: "ch. 10 (title)"}
+        - {id: SRC-WOLNIAK-2016}
+      status: supported
+      confidence: low
+      notes: >-
+        Burt supports this only through a chapter title (text not read); Wolniak mentions it
+        briefly. Tonal-sounding does not mean functional harmony: no common-practice tool is
+        bound.
+limitations:
+  - >-
+    Literature-based only. No score or recording was used or is stored; no motive beyond the
+    three-note SEA set named in the literature is reproduced, and no statistic is measured.
+  - >-
+    Takemitsu's own writings (Confronting Silence) were not read; his formulations of ma,
+    sawari and pitch sets are cited through Hasegawa (2024) and Wolniak (2016). Burt (2001)
+    and Koozin (1991) were seen as table of contents / bibliographic record only.
+  - >-
+    Supported features: octatonic and whole-tone collections as EDO scales
+    (theory.modes.scale_edo), pitch classes of a 12-EDO track (theory.posttonal.pitch_classes)
+    and set-class description (theory.pcset.*). Not supported: any measure of ma/silence,
+    sawari/noise or timbre in the theory engine; motivic transformation tracking.
+  - >-
+    Common-practice rulesets, roman-numeral analysis and the serial row tools are out of
+    scope by construction: the declared post-tonal styles are outside their style scopes.
+  - >-
+    Not covered: film music, popular songs, the late works in detail, his writings on
+    nature and gardens, works for traditional instruments beyond the two named.

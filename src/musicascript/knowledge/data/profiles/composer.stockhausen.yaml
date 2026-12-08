@@ -1,0 +1,107 @@
+# Karlheinz Stockhausen (1928-2007). Literature-based profile (issue #18).
+# Statements are our own short summaries. Sources marked "read" in sources.yaml were read on
+# the retrieved date; the others (Texte vol. 1, Maconie, Kramer) were identified by their
+# bibliographic record / contents list only and are cited for general content, never for
+# quotations or page numbers.
+format_version: "0.1.0"
+id: composer.stockhausen
+kind: composer
+name: Karlheinz Stockhausen
+summary: >-
+  German composer, central to post-war serial, electronic and spatial music. Principles
+  covered here: serial and "point" organisation (1951-), composition with electronic sound at
+  the WDR studio (1953-), music in space (Gesang der Jünglinge, Gruppen, Kontakte) and moment
+  form. Work groups: composer.stockhausen.serial, composer.stockhausen.space-and-moment.
+scope:
+  # Post-war avant-garde tags only. No common-practice rule or tool may be bound here; the
+  # serial row tools are bound in the work group composer.stockhausen.serial, whose styles
+  # lie inside the serial style set.
+  styles: [serial, integral_serialism, point_music, elektronische_musik, spatial_music, moment_form]
+  tunings: []
+  period: {start: 1951, end: 2007, label: "1951-2007 (works list of the Stockhausen foundation)"}
+dimensions:
+  period_traits:
+    - id: self-described-categories
+      statement: >-
+        The composer's own catalogue sorts his early output into named categories, among them
+        "serial music" (Kreuzspiel, 1951), "point music" (Kontra-Punkte, 1952-53),
+        "electronic music" (Studien I-II, Gesang der Jünglinge), "space music" and "moment
+        composition". These labels are the composer's self-description, useful as an index,
+        not as neutral analytical categories.
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}, {id: SRC-MACONIE-2005}]
+      status: established
+      confidence: high
+  historical_context:
+    - id: paris-and-cologne
+      statement: >-
+        In 1952 he attended Olivier Messiaen's courses in Paris and worked briefly with the
+        musique concrète group there; from 1953 he worked at the West German Radio (WDR)
+        studio for electronic music in Cologne, and he co-edited the serial-music journal
+        "die Reihe".
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}]
+      status: established
+      confidence: high
+  timbre:
+    - id: electronic-sound-synthesis
+      statement: >-
+        From 1952-53 he composed sound spectra from electronically generated sine tones,
+        treating timbre itself as something to be composed rather than chosen from existing
+        instruments.
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}, {id: SRC-DACK-1999}]
+      status: established
+      confidence: medium
+  spatial_composition:
+    - id: space-as-parameter
+      statement: >-
+        Spatial placement and movement of sound became a composed dimension in his work
+        (electronic works for several loudspeaker groups, instrumental works for spatially
+        separated orchestras); he set out the idea in the essay "Musik im Raum".
+      sources:
+        - {id: SRC-STOCKHAUSEN-TEXTE1-1963, locator: "essay \"Musik im Raum\" (title only)"}
+        - {id: SRC-STOCKHAUSEN-WORKS-BROCHURE}
+        - {id: SRC-ZHDK-KONTAKTE}
+      status: established
+      confidence: medium
+    - id: sound-projection
+      statement: >-
+        He often took part in performances of his own works as conductor, performer or
+        "sound projectionist" (controlling the loudspeaker diffusion), so the spatial result
+        was partly a matter of performance practice.
+      sources: [{id: SRC-STOCKHAUSEN-WORKS-BROCHURE}]
+      status: established
+      confidence: medium
+  form:
+    - id: moment-form-overview
+      statement: >-
+        "Moment form" builds a work from relatively self-contained sections (moments) rather
+        than from a goal-directed development; details are in the work group
+        composer.stockhausen.space-and-moment.
+      sources:
+        - {id: SRC-DACK-1999}
+        - {id: SRC-STOCKHAUSEN-TEXTE1-1963, locator: "essay \"Momentform\" (title only)"}
+        - {id: SRC-KRAMER-1978}
+      status: supported
+      confidence: medium
+limitations:
+  - >-
+    Literature-based only. No score or recording of Stockhausen was used or is stored; no
+    statistic in this profile is measured.
+  - >-
+    Stockhausen's own essays (Texte vol. 1) and the surveys by Maconie and Kramer were
+    identified only by their bibliographic records or contents lists; claims citing them are
+    general and their confidence reflects this. The texts actually read are the Stockhausen
+    foundation's works brochure and Gruppen page, Dack (1999), the ZHdK Kontakte page and the
+    abstract of Mival (2012).
+  - >-
+    Supported features: pitch-class and twelve-tone row tools (theory.pcset.*,
+    theory.serial.*) are bound in composer.stockhausen.serial only. No analysis tool for
+    spatial trajectories, moment segmentation or electronic timbre exists in the theory
+    engine, so those claims are descriptive. Spatial trajectories can be written in
+    MusicaScript (azimuth/distance curves on a speaker layout) but are not analysed here.
+  - >-
+    Common-practice rulesets and roman-numeral analysis are out of scope by construction:
+    this profile's styles are post-war avant-garde tags, which those tools refuse.
+  - >-
+    Not covered: the later works (Mantra and formula composition, LICHT, KLANG), intuitive
+    music, Stimmung and overtone singing, text and theatre, Stockhausen's spiritual and
+    cosmological writings.

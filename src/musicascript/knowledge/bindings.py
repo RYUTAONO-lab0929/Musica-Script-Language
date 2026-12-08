@@ -26,17 +26,24 @@ from musicascript.theory import (
     COMMON_PRACTICE_STYLES,
     HINDUSTANI_STYLES,
     MEDIEVAL_STYLES,
+    SERIAL_STYLES,
     Rule,
     Ruleset,
     analyze_harmony,
+    forte_number,
     get_ruleset,
     hindustani,
     identify_chord,
+    interval_class_vector,
     isorhythm_from_track,
     modes,
+    normal_form,
+    pitch_classes,
+    prime_form,
     rhythm,
     roman_numeral,
     ruleset_names,
+    serial,
 )
 
 _ALGORITHMS: set[str] = set()
@@ -128,6 +135,58 @@ ANALYSIS_TOOLS: dict[str, ToolRef] = {
             "locate a Music IR track's onsets on a tal cycle (vibhag, tali/khali); "
             "Hindustani styles only",
             styles=HINDUSTANI_STYLES,
+        ),
+        # post-tonal / serial tools (issue #18). Set-class tools take integer pitch classes
+        # with an explicit modulus, so they are tuning- and style-neutral; reading pitch
+        # classes from a Music IR track needs 12-EDO; row tools are scoped to serial styles.
+        ToolRef(
+            "theory.pcset.prime_form",
+            prime_form,
+            "prime form of a pitch-class set (any modulus); style-neutral",
+        ),
+        ToolRef(
+            "theory.pcset.normal_form",
+            normal_form,
+            "normal form of a pitch-class set (any modulus); style-neutral",
+        ),
+        ToolRef(
+            "theory.pcset.interval_class_vector",
+            interval_class_vector,
+            "interval-class vector of a pitch-class set; style-neutral",
+        ),
+        ToolRef(
+            "theory.pcset.forte_number",
+            forte_number,
+            "Forte set-class name of a 12-tone pitch-class set (e.g. 3-5 for (016))",
+        ),
+        ToolRef(
+            "theory.posttonal.pitch_classes",
+            pitch_classes,
+            "12-EDO pitch classes of a Music IR track's notes (off-grid notes raise, never round)",
+            tunings=_EDO12,
+        ),
+        ToolRef(
+            "theory.modes.scale_edo",
+            modes.Scale.edo,
+            "scale from integer steps of n-EDO (e.g. octatonic or whole-tone collections)",
+        ),
+        ToolRef(
+            "theory.serial.row_forms",
+            serial.row_forms,
+            "the 48 P/I/R/RI forms of a row; serial styles only",
+            styles=SERIAL_STYLES,
+        ),
+        ToolRef(
+            "theory.serial.row_matrix",
+            serial.row_matrix,
+            "twelve-tone matrix of a row; serial styles only",
+            styles=SERIAL_STYLES,
+        ),
+        ToolRef(
+            "theory.serial.identify_row_form",
+            serial.identify_row_form,
+            "labels of the row forms a pitch-class sequence states; serial styles only",
+            styles=SERIAL_STYLES,
         ),
         ToolRef(
             "theory.harmony.analyze_harmony",

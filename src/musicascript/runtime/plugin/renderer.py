@@ -28,12 +28,14 @@ from musicascript.runtime.standalone.renderer import (
     _render_track,
     _spatialize,
     curve_values,
+    layout_spatialize,
+    speaker_report,
 )
 
 from .base import PluginError, PluginParamError, PluginUnavailableError, Role
 from .executor import Executor, Job, JobResult, SubprocessExecutor
 from .midi import BEND_RANGE_SEMITONES, NoteSpec
-from .params import MIXER_TARGETS
+from .params import is_mixer_control
 from .resolve import PLUGIN_KIND_PREFIX, record_parameters, registry_id, resolve_spec
 
 ENGINE_ID = "musicascript-plugin/0.1.0"
@@ -144,11 +146,15 @@ def _to_bus_channels(stereo: np.ndarray, tr: Track, ir: MusicIR, sr: int) -> np.
     Stereo pieces: gain, and `pan` as a balance control (left gain min(1, 1 - pan), right
     gain min(1, 1 + pan); centre is unity). `azimuth` only applies to pieces with more than
     two channels, as in the standalone runtime. Other channel counts: downmix + spatialise.
+    With a speaker layout (IR 0.3.0) the plugin output is folded to mono and panned by VBAP
+    with distance attenuation, exactly like a standalone track (see `layout_spatialize`).
     """
     n = len(stereo)
     stereo = np.asarray(stereo, dtype=np.float64)
     ctrl = {c.target: c for c in tr.controls}
     gain = 10 ** (curve_values(ctrl["gain"], n, sr) / 20) if "gain" in ctrl else np.ones(n)
+    if ir.speakers is not None:
+        return layout_spatialize(ir, tr, stereo.mean(axis=1) * gain, sr)
     pan = np.clip(curve_values(ctrl["pan"], n, sr), -1, 1) if "pan" in ctrl else np.zeros(n)
     if ir.channels == 2:
         bal = np.stack([np.minimum(1.0, 1.0 - pan), np.minimum(1.0, 1.0 + pan)], axis=1)
@@ -162,7 +168,7 @@ def _plugin_track(
 ) -> np.ndarray:
     try:
         notes = _notes(tr)
-        curves = [c for c in tr.controls if c.target not in MIXER_TARGETS]
+        curves = [c for c in tr.controls if not is_mixer_control(c)]
         res = ctx.run(dev, "instrument", notes=notes, curves=curves)
         assert res.audio is not None
         return _to_bus_channels(res.audio, tr, ctx.ir, ctx.sr)
@@ -170,7 +176,7 @@ def _plugin_track(
         ctx.unavailable(dev, "instrument", e)
     sub = DeviceDef(id=dev.id, kind=FALLBACK_INSTRUMENT)
     ir2 = ctx.ir.model_copy(update={"instruments": [sub]})
-    tr2 = tr.model_copy(update={"controls": [c for c in tr.controls if c.target in MIXER_TARGETS]})
+    tr2 = tr.model_copy(update={"controls": [c for c in tr.controls if is_mixer_control(c)]})
     return _render_track(ir2, tr2, ctx.sr, ctx.n, load_asset, ctx.t0 + MAX_RENDER_SECONDS_WALL)
 
 
@@ -265,6 +271,7 @@ def render(
         "pre_ceiling_peak_dbfs": 20 * np.log10(peak) if peak > 0 else None,
         "safety_gain_db": 20 * np.log10(safety_gain),
         "tracks": [t.id for t in ir.tracks],
+        "speakers": speaker_report(ir),
         "render_seconds": round(time.monotonic() - ctx.t0, 3),
         "plugins": ctx.plugins,
         "fallbacks": ctx.fallbacks,

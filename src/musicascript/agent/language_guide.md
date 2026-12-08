@@ -9,6 +9,7 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 - `tuning edo(12, a4: 440hz)` | `tuning edo(19)` | `tuning ratios([1, 1.0667, 1.125, ...], a4: 440hz, tonic: 261.63hz)` | `tuning cents([0, 90, 204, ...], tonic: C4)`
   First step must be 1 (ratios) or 0 (cents). Note names need 12-step scales; use degree pitches `^n` for others.
 - `length 30s` (optional; otherwise last event + 2s). `channels 8` for multichannel (default 2).
+- `speakers ring8` (with `channels 8`) or `speakers stereo`: loudspeaker layout; enables `elevation`/`distance` controls; `pan` is then not allowed.
 - `let name = seq [...]` — reusable material.
 - `instrument name = <kind>(param: value, ...)` — arguments are always named.
 - `bus name = fx.reverb(size: 0.8, mix: 0.3) | fx.delay(time: 0.5b, feedback: 0.4, mix: 0.2)`
@@ -26,7 +27,7 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 - `at <time>: <event> [vel 0..1]`
 - `repeat <n> every <time> from <time>: <event> [vel x]`
 - `<control>: <number>` or `<control>: curve(0s: -60dB, 4s: -12dB, 10s: -60dB) [interp linear|exp|step|smooth]`
-  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, for channels > 2), or any numeric instrument parameter.
+  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, 0 = front, counter-clockwise), `elevation` (degrees) and `distance` (metres; both need `speakers`; elevation is ignored by horizontal layouts), or any numeric instrument parameter (`<instrument>.<param>` names it explicitly, e.g. a plugin's `distance`).
   These act continuously, even inside one long note/tone: subtractive cutoff/resonance, noise cutoff, fm index/ratio, granular grain/density/jitter/spread. Other params are sampled at each note onset.
 
 ## Events

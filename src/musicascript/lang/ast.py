@@ -205,6 +205,12 @@ class LetDecl:
 
 
 @dataclass(frozen=True)
+class SpeakersDecl:
+    name: str
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
 class TempoDecl:
     bpm: float
     to_bpm: float | None = None
@@ -221,6 +227,7 @@ class Piece:
     tuning: Call | None = None
     length: Quantity | None = None
     channels: int = 2
+    speakers: SpeakersDecl | None = None  # named speaker layout (IR SpeakerLayout preset)
     lets: tuple[LetDecl, ...] = ()
     instruments: tuple[InstrumentDecl, ...] = ()
     buses: tuple[BusDecl, ...] = ()

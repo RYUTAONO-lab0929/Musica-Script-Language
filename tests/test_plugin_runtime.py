@@ -347,3 +347,103 @@ def test_loud_plugin_output_hits_the_ceiling(registry: dict[str, str]) -> None:
     res = render(ir, sr=22050, executor=FAKE)
     assert res.report["safety_gain_db"] < 0  # type: ignore[operator]
     assert 20 * np.log10(np.max(np.abs(res.mix))) == pytest.approx(-1.0, abs=1e-6)
+
+
+# ---------------------------------------------------------------- spatial (IR 0.3.0)
+def _spatial_ir(asset: str, layout: str, controls: list[ControlCurve], bus: str | None) -> MusicIR:
+    from musicascript.ir import speaker_layout
+
+    base = _ir(asset)
+    spk = speaker_layout(layout)
+    data = base.model_dump()
+    data["channels"] = len(spk.speakers)
+    data["speakers"] = spk.model_dump()
+    data["tracks"][0]["bus"] = bus
+    data["tracks"][0]["controls"] = [c.model_dump() for c in controls]
+    return MusicIR.model_validate(data)
+
+
+def _const(target: str, v: float) -> ControlCurve:
+    return ControlCurve(target=target, points=[(0.0, v)])
+
+
+def test_plugin_distance_param_is_addressed_by_device_qualified_curve() -> None:
+    """Plugin keys stay as #46 derived them ("Distance" -> `distance`); a track curve
+    `distance` with device = the instrument is forwarded to the plugin, while the trajectory
+    curve (device null) stays with the mixer."""
+    from musicascript.runtime.plugin.base import ParamInfo
+
+    assert unique_keys(["Distance", "Elevation", "Azimuth", "Level"]) == [
+        "distance",
+        "elevation",
+        "azimuth_2",
+        "level",
+    ]
+    infos = [ParamInfo("distance", "Distance", "9", 0.0, 1.0, 0.5)]
+    as_param = ControlCurve(target="distance", points=[(0.0, 0.2), (1.0, 0.8)], device="keys")
+    trajectory = ControlCurve(target="distance", points=[(0.0, 3.0)])
+    b = bind(infos, {}, [trajectory, as_param], "keys", 22050, 22050)
+    assert b.automated_keys == ["distance"]
+    assert "9" in b.automation and b.automation["9"][0] == pytest.approx(0.2)
+
+
+def test_plugin_track_routes_device_qualified_distance_to_plugin(
+    registry: dict[str, str],
+) -> None:
+    ir = _ir(registry["id"], controls=[ControlCurve(target="distance", points=[(0.0, 0.5)],
+                                                    device="keys")])  # fmt: skip
+    # forwarded to the (fake) plugin, which reports no such parameter -> clear error
+    with pytest.raises(RenderError, match="no parameter 'distance'"):
+        render(ir, sr=22050, executor=FAKE)
+
+
+def test_plugin_instrument_is_spatialized_on_a_layout(registry: dict[str, str]) -> None:
+    """Plugin output is folded to mono and panned by VBAP + distance, like standalone."""
+    near = render(
+        _spatial_ir(registry["id"], "ring8", [_const("azimuth", 90.0)], None),
+        sr=22050,
+        executor=FAKE,
+    )
+    far = render(
+        _spatial_ir(
+            registry["id"], "ring8", [_const("azimuth", 90.0), _const("distance", 4.0)], None
+        ),
+        sr=22050,
+        executor=FAKE,
+    )
+    assert near.mix.shape == (22050, 8)
+    e = np.sum(near.mix**2, axis=0)
+    assert e[2] / e.sum() > 0.999999  # 90 deg = speaker 2 of ring8
+    ratio = np.sqrt(np.sum(far.mix**2) / np.sum(near.mix**2))
+    assert abs(20 * np.log10(ratio) - (-12.0412)) < 0.001  # 1/r law: 4 m -> -12.04 dB
+    assert near.report["speakers"]["layout"] == "ring8"  # type: ignore[index]
+    # between speakers: constant-power pair, equal split at 22.5 deg
+    mid = render(
+        _spatial_ir(registry["id"], "ring8", [_const("azimuth", 22.5)], None),
+        sr=22050,
+        executor=FAKE,
+    )
+    em = np.sum(mid.mix**2, axis=0)
+    assert abs(em[0] / em.sum() - 0.5) < 1e-9 and abs(em[1] / em.sum() - 0.5) < 1e-9
+    assert abs(em.sum() / e.sum() - 1.0) < 1e-9
+
+
+def test_plugin_stereo_layout_with_plugin_effect(registry: dict[str, str]) -> None:
+    res = render(
+        _spatial_ir(registry["id"], "stereo", [_const("azimuth", 30.0)], "b"),
+        sr=22050,
+        executor=FAKE,
+    )
+    assert res.mix.shape == (22050, 2)
+    assert float(np.max(np.abs(res.mix[:, 0]))) > 0.05
+    # only the reverb's (linear, per-channel) output could reach R; source is hard left
+    assert float(np.max(np.abs(res.mix[:, 1]))) == 0.0
+
+
+def test_plugin_effect_on_multichannel_layout_is_rejected(registry: dict[str, str]) -> None:
+    with pytest.raises(RenderError, match="1- or 2-channel"):
+        render(
+            _spatial_ir(registry["id"], "ring8", [_const("azimuth", 0.0)], "b"),
+            sr=22050,
+            executor=FAKE,
+        )

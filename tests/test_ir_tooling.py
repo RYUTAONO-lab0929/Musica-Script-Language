@@ -28,9 +28,17 @@ FIXTURE_DIR = ROOT / "tests" / "fixtures" / "ir"
 FIXTURES = sorted(FIXTURE_DIR.glob("*.json"))
 # `musicascript.ir.migrate` the function shadows the submodule attribute; fetch the module.
 migrate_mod = importlib.import_module("musicascript.ir.migrate")
-EXPECTED_FIXTURES = {"hello", "tone_only", "azimuth_8ch", "ratio_tuning", "param_control"}
+EXPECTED_FIXTURES = {
+    "hello",
+    "tone_only",
+    "azimuth_8ch",
+    "ratio_tuning",
+    "param_control",
+    "spatial_ring",
+}
 # frozen documents of an older schema: they must keep loading through the migration chain
-LEGACY_FIXTURES = {"hello", "tone_only", "azimuth_8ch", "ratio_tuning"}  # schema 0.1.0
+# schema 0.1.0: hello, tone_only, azimuth_8ch, ratio_tuning; schema 0.2.0: param_control
+LEGACY_FIXTURES = {"hello", "tone_only", "azimuth_8ch", "ratio_tuning", "param_control"}
 
 
 def _strings(obj: Any) -> list[str]:
@@ -85,7 +93,7 @@ def _hello() -> dict[str, Any]:
 
 
 def test_migrate_current_version_is_identity_and_copies() -> None:
-    data = json.loads((FIXTURE_DIR / "param_control.json").read_text(encoding="utf-8"))
+    data = json.loads((FIXTURE_DIR / "spatial_ring.json").read_text(encoding="utf-8"))
     assert data["schema_version"] == SCHEMA_VERSION
     out = migrate(data)
     assert out == data
@@ -94,20 +102,21 @@ def test_migrate_current_version_is_identity_and_copies() -> None:
     assert data["tracks"], "migrate must not alias the input"
 
 
-def test_migrate_010_to_020_is_additive() -> None:
+def test_migrate_010_to_current_is_additive() -> None:
     data = _hello()
     assert data["schema_version"] == "0.1.0"
     out = migrate(data)
-    assert out["schema_version"] == "0.2.0"
+    assert out["schema_version"] == SCHEMA_VERSION
     assert {k: v for k, v in out.items() if k != "schema_version"} == {
         k: v for k, v in data.items() if k != "schema_version"
     }
     ir = MusicIR.model_validate(out)
     assert all(b.controls == [] for b in ir.buses)
     assert all(c.device is None for t in ir.tracks for c in t.controls)
+    assert ir.speakers is None
 
 
-@pytest.mark.parametrize("version", ["9.0.0", "0.2.1", "0.3.0", "1.0.0"])
+@pytest.mark.parametrize("version", ["9.0.0", "0.3.1", "0.4.0", "1.0.0"])
 def test_migrate_rejects_newer_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version
@@ -115,7 +124,7 @@ def test_migrate_rejects_newer_versions(version: str) -> None:
         migrate(d)
 
 
-@pytest.mark.parametrize("version", ["0.0.1", "0.0.9", "0.1.1", "banana", ""])
+@pytest.mark.parametrize("version", ["0.0.1", "0.0.9", "0.1.1", "0.2.1", "banana", ""])
 def test_migrate_rejects_unknown_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version

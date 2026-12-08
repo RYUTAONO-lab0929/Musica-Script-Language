@@ -4,6 +4,8 @@ Design rules (see docs/MUSIC_IR_SPEC.md):
 - All times are absolute seconds. The original musical time is kept in `source` for traceability.
 - Pitch is stored as frequency in Hz plus an optional label. MIDI numbers are *derived* at export.
 - Notes, synthesis gestures, audio-file events and continuous control curves are peers.
+- Space is a peer of time: `MusicIR.speakers` declares the loudspeaker layout and the track
+  controls `azimuth` / `elevation` / `distance` are the source's spatial trajectory (0.3.0).
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.2.0"
+SCHEMA_VERSION = "0.3.0"
 
 ParamValue = float | str | list[float]
 
@@ -67,7 +69,8 @@ Event = Annotated[NoteEvent | SynthEvent | AudioEvent, Field(discriminator="kind
 class ControlCurve(_Strict):
     """A continuous control signal over absolute time.
 
-    On a `Track`: `target` is `gain` (dB), `pan` (-1..1), `azimuth` (deg) or a parameter of
+    On a `Track`: `target` is `gain` (dB), `pan` (-1..1), one of the spatial targets
+    `azimuth` (deg), `elevation` (deg, 0.3.0) and `distance` (m, 0.3.0), or a parameter of
     the track's instrument; `device` is null. On a `Bus` (since 0.2.0): `target` is a
     parameter of the effect whose `DeviceDef.id` is `device` (required, must be in that bus).
     """
@@ -121,6 +124,68 @@ class Bus(_Strict):
         return self
 
 
+# Track control targets that form the spatial trajectory of a source (see SpeakerLayout).
+SPATIAL_TARGETS = ("azimuth", "elevation", "distance")
+# 0.3.0: these two are only meaningful with a speaker layout. A track control with one of
+# these targets and `device` null is the trajectory; with `device` = the track's instrument
+# it addresses the instrument parameter of that name (e.g. a plugin's "Distance").
+LAYOUT_TARGETS = frozenset({"elevation", "distance"})
+MAX_DISTANCE_M = 1000.0
+
+
+def is_trajectory(c: ControlCurve) -> bool:
+    """True for the spatial-layout trajectory curves `elevation` / `distance` (device null)."""
+    return c.device is None and c.target in LAYOUT_TARGETS
+
+
+def control_key(c: ControlCurve) -> tuple[str | None, str]:
+    """Uniqueness key of a track control: the target, plus the device for the layout targets
+    (so the `distance` trajectory and an instrument parameter `distance` can coexist)."""
+    return (c.device if c.target in LAYOUT_TARGETS else None, c.target)
+
+
+class Speaker(_Strict):
+    """One loudspeaker. Its position in `SpeakerLayout.speakers` is its output channel.
+
+    `azimuth` is in degrees on the horizontal plane: 0 = front, positive = counter-clockwise
+    seen from above (towards the listener's left), as in Pulkki (1997).
+    """
+
+    azimuth: float = Field(ge=-360, le=360)
+
+
+class SpeakerLayout(_Strict):
+    """A horizontal (2-D) loudspeaker layout; `speakers[i]` feeds output channel `i`.
+
+    Elevated speakers (domes) are not part of schema 0.3.0.
+    """
+
+    name: str
+    speakers: list[Speaker] = Field(min_length=2, max_length=16)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> SpeakerLayout:
+        dirs = [round(s.azimuth % 360.0, 9) for s in self.speakers]
+        if len(set(dirs)) != len(dirs):
+            raise ValueError(f"speaker layout {self.name}: two speakers share a direction")
+        return self
+
+
+SPEAKER_PRESETS: dict[str, tuple[float, ...]] = {
+    # conventional stereo pair: left at +30 deg, right at -30 deg (channel 0 = L, 1 = R)
+    "stereo": (30.0, -30.0),
+    # equally spaced ring, channel k at k * 45 deg counter-clockwise from the front
+    "ring8": tuple(k * 45.0 for k in range(8)),
+}
+
+
+def speaker_layout(name: str) -> SpeakerLayout:
+    """A named preset layout (`stereo`, `ring8`)."""
+    if name not in SPEAKER_PRESETS:
+        raise ValueError(f"unknown speaker layout {name!r} (known: {', '.join(SPEAKER_PRESETS)})")
+    return SpeakerLayout(name=name, speakers=[Speaker(azimuth=a) for a in SPEAKER_PRESETS[name]])
+
+
 class Track(_Strict):
     id: str
     instrument: str
@@ -165,6 +230,7 @@ class MusicIR(_Strict):
     instruments: list[DeviceDef]
     buses: list[Bus] = []
     tracks: list[Track]
+    speakers: SpeakerLayout | None = None  # 0.3.0: null = legacy pan / equal-ring panning
     meta: dict[str, ParamValue] = {}
     provenance: Provenance
 
@@ -177,7 +243,7 @@ class MusicIR(_Strict):
                 raise ValueError(f"track {t.id}: unknown instrument {t.instrument}")
             if t.bus is not None and t.bus not in buses:
                 raise ValueError(f"track {t.id}: unknown bus {t.bus}")
-            if len({c.target for c in t.controls}) != len(t.controls):
+            if len({control_key(c) for c in t.controls}) != len(t.controls):
                 raise ValueError(f"track {t.id}: duplicate control targets")
             for c in t.controls:
                 if c.device is not None and c.device != t.instrument:
@@ -185,7 +251,25 @@ class MusicIR(_Strict):
                         f"track {t.id}: control '{c.target}' device must be null or "
                         f"the track's instrument '{t.instrument}'"
                     )
+            self._check_spatial(t)
+        if self.speakers is not None and len(self.speakers.speakers) != self.channels:
+            raise ValueError(
+                f"speaker layout {self.speakers.name} has {len(self.speakers.speakers)} "
+                f"speakers but channels is {self.channels}"
+            )
         return self
+
+    def _check_spatial(self, t: Track) -> None:
+        ctrl = {c.target: c for c in t.controls if c.device is None}
+        if self.speakers is None:
+            for target in sorted(LAYOUT_TARGETS & set(ctrl)):
+                raise ValueError(f"track {t.id}: '{target}' needs a speaker layout")
+        elif "pan" in ctrl:
+            raise ValueError(f"track {t.id}: 'pan' is not used with a speaker layout; use azimuth")
+        for target, lo, hi in (("elevation", -90.0, 90.0), ("distance", 0.0, MAX_DISTANCE_M)):
+            c = ctrl.get(target)
+            if c is not None and not all(lo <= v <= hi for _, v in c.points):
+                raise ValueError(f"track {t.id}: {target} values must be in [{lo:g}, {hi:g}]")
 
     def to_json(self) -> str:
         return self.model_dump_json(indent=2)

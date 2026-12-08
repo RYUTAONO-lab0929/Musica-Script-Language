@@ -3,6 +3,10 @@
 Signal flow: voice -> track (gain/pan/azimuth curves) -> bus FX chain -> master -> safety ceiling.
 Works without any DAW or commercial plugin.
 
+Spatial (Music IR 0.3.0): with `MusicIR.speakers` set, each track is panned onto that layout
+by pairwise 2-D VBAP from its `azimuth` curve, attenuated by its `distance` curve (see
+spatial.py and `layout_spatialize`). Without a layout the legacy panning is used unchanged.
+
 Continuous parameter control (Music IR 0.2.0): control curves on the parameters listed in
 `CONTINUOUS_PARAMS` are rendered per sample (vectorised `np.interp`) over each voice's span
 (instrument params) or over the whole piece (bus effect params). Values that enter sample-wise
@@ -21,9 +25,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track
+from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track, is_trajectory
 
-from . import dsp
+from . import dsp, spatial
 
 ENGINE_ID = "musicascript-standalone/0.1.0"
 CEILING_DBFS = -1.0
@@ -287,7 +291,8 @@ def _render_track(
     rng = np.random.default_rng(_seed(ir.seed, tr.id))
     mono = np.zeros(n)
     stereo_direct = np.zeros((n, 2))
-    ctrl = {c.target: c for c in tr.controls}
+    # instrument params and legacy mixer targets; the layout trajectory is read separately
+    ctrl = {c.target: c for c in tr.controls if not is_trajectory(c)}
     continuous = CONTINUOUS_PARAMS.get(dev.kind, frozenset())
     cont_ctrl = [k for k in ctrl if k in continuous]
     for ev in tr.events:
@@ -326,8 +331,12 @@ def _render_track(
         else:
             mono[s:e] += v[: e - s]
     gain = 10 ** (curve_values(ctrl["gain"], n, sr) / 20) if "gain" in ctrl else np.ones(n)
-    pan = curve_values(ctrl["pan"], n, sr) if "pan" in ctrl else np.zeros(n)
     az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
+    if ir.speakers is not None:
+        # layout path: granular stereo voices are folded to mono, then panned like the rest
+        src = mono + stereo_direct.mean(axis=1) if np.any(stereo_direct) else mono
+        return layout_spatialize(ir, tr, src * gain, sr)
+    pan = curve_values(ctrl["pan"], n, sr) if "pan" in ctrl else np.zeros(n)
     out = _spatialize(mono * gain, ir.channels, pan, az)
     if np.any(stereo_direct):
         if ir.channels == 2:
@@ -462,10 +471,39 @@ def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bo
         "pre_ceiling_peak_dbfs": 20 * np.log10(peak) if peak > 0 else None,
         "safety_gain_db": 20 * np.log10(safety_gain),
         "tracks": [t.id for t in ir.tracks],
+        "speakers": speaker_report(ir),
         "render_seconds": round(time.monotonic() - t0, 3),
         "midi_used": False,
     }
     return RenderResult(sr, mix, stems, report)
+
+
+def layout_spatialize(ir: MusicIR, tr: Track, mono: np.ndarray, sr: int) -> np.ndarray:
+    """Pan a track's (already gain-scaled) mono signal onto `ir.speakers` from its
+    `azimuth` / `distance` curves. Shared with the plugin runtime."""
+    if ir.speakers is None:
+        raise RenderError("layout_spatialize needs a speaker layout")
+    n = len(mono)
+    ctrl = {c.target: c for c in tr.controls if c.device is None}
+    az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
+    dist = curve_values(ctrl["distance"], n, sr) if "distance" in ctrl else None
+    spk = [s.azimuth for s in ir.speakers.speakers]
+    return spatial.spatialize(mono, spk, az, dist)
+
+
+def speaker_report(ir: MusicIR) -> dict[str, object] | None:
+    if ir.speakers is None:
+        return None
+    return {
+        "layout": ir.speakers.name,
+        "azimuths_deg": [sp.azimuth for sp in ir.speakers.speakers],
+        "panning": "vbap-2d-pairwise-constant-power",
+        "distance_law": "inverse-distance, unity within 1 m",
+        # horizontal layouts: elevation is carried in the IR but does not change the gains
+        "elevation_ignored_tracks": [
+            t.id for t in ir.tracks if any(c.target == "elevation" for c in t.controls)
+        ],
+    }
 
 
 def write_wav(path: Path, audio: np.ndarray, sr: int) -> None:

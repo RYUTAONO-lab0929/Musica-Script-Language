@@ -1,0 +1,492 @@
+{
+  "$defs": {
+    "AlgorithmBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "implemented",
+            "planned"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ],
+      "title": "AlgorithmBinding",
+      "type": "object"
+    },
+    "Citation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "locator": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "page, section, bar, track...",
+          "title": "Locator"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "Claim": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithms": {
+          "items": {
+            "$ref": "#/$defs/AlgorithmBinding"
+          },
+          "title": "Algorithms",
+          "type": "array"
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/RuleBinding"
+          },
+          "title": "Rules",
+          "type": "array"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        },
+        "statement": {
+          "description": "our own summary; never copied text",
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "established",
+            "supported",
+            "contested",
+            "hypothesis"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "statement",
+        "sources",
+        "status",
+        "confidence"
+      ],
+      "title": "Claim",
+      "type": "object"
+    },
+    "Dimensions": {
+      "additionalProperties": false,
+      "properties": {
+        "articulation": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Articulation",
+          "type": "array"
+        },
+        "counterpoint": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Counterpoint",
+          "type": "array"
+        },
+        "dynamics": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Dynamics",
+          "type": "array"
+        },
+        "form": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Form",
+          "type": "array"
+        },
+        "harmony": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Harmony",
+          "type": "array"
+        },
+        "historical_context": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Historical Context",
+          "type": "array"
+        },
+        "melody": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Melody",
+          "type": "array"
+        },
+        "meter": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Meter",
+          "type": "array"
+        },
+        "motif_development": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Motif Development",
+          "type": "array"
+        },
+        "orchestration": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Orchestration",
+          "type": "array"
+        },
+        "period_traits": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Period Traits",
+          "type": "array"
+        },
+        "philosophy": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Philosophy",
+          "type": "array"
+        },
+        "resonance": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Resonance",
+          "type": "array"
+        },
+        "rhythm": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Rhythm",
+          "type": "array"
+        },
+        "silence": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Silence",
+          "type": "array"
+        },
+        "spatial_composition": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Spatial Composition",
+          "type": "array"
+        },
+        "timbre": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Timbre",
+          "type": "array"
+        },
+        "tuning": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Tuning",
+          "type": "array"
+        },
+        "voice_leading": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Voice Leading",
+          "type": "array"
+        }
+      },
+      "title": "Dimensions",
+      "type": "object"
+    },
+    "Period": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "maximum": 2100,
+              "minimum": -3000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "maximum": 2100,
+              "minimum": -3000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        }
+      },
+      "title": "Period",
+      "type": "object"
+    },
+    "RuleBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "hard",
+            "soft",
+            "statistical",
+            "aesthetic",
+            "intentional-exception"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "rule": {
+          "maxLength": 200,
+          "minLength": 3,
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule",
+        "kind"
+      ],
+      "title": "RuleBinding",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "Where the profile applies. Rule bindings must stay inside their ruleset's scope.",
+      "properties": {
+        "cultures": {
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "title": "Cultures",
+          "type": "array"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Period"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "styles": {
+          "description": "style tags matched against a piece's meta.style",
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "title": "Styles",
+          "type": "array"
+        },
+        "tunings": {
+          "description": "tuning keys (edo12, edo19, ratios7...); [] = unspecified",
+          "items": {
+            "pattern": "^(edo|ratios|cents)[1-9][0-9]*$",
+            "type": "string"
+          },
+          "title": "Tunings",
+          "type": "array"
+        }
+      },
+      "title": "Scope",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "dimensions": {
+      "$ref": "#/$defs/Dimensions"
+    },
+    "format_version": {
+      "const": "0.1.0",
+      "title": "Format Version",
+      "type": "string"
+    },
+    "id": {
+      "maxLength": 96,
+      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "composer",
+        "period",
+        "work-group",
+        "culture"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "limitations": {
+      "items": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Limitations",
+      "type": "array"
+    },
+    "name": {
+      "maxLength": 400,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "e.g. a work-group's composer profile; reference only",
+      "title": "Parent"
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Summary"
+    }
+  },
+  "required": [
+    "format_version",
+    "id",
+    "kind",
+    "name",
+    "limitations"
+  ],
+  "title": "Profile",
+  "type": "object",
+  "x-format-version": "0.1.0"
+}

@@ -84,6 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     s = asub.add_parser("show", help="show one asset (local view, includes its path)")
     s.add_argument("id")
 
+    from musicascript.knowledge.cli import add_parser as _add_profiles_parser
+
+    _add_profiles_parser(sub)
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -144,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result.get("ok") else 1
         if a.cmd == "assets":
             return _assets(a)
+        if a.cmd == "profiles":
+            from musicascript.knowledge.cli import run as _profiles
+
+            return _profiles(a)
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
         return 1

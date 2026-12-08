@@ -22,7 +22,7 @@
                                                                     [K] UI (Nuxt) ─▶ [backend API]
 ```
 
-依存の向きは一方向：`agent → lang → ir ← runtime`、`theory → ir`、`analysis → (wav)`。
+依存の向きは一方向：`agent → lang → ir ← runtime`、`theory → ir`、`knowledge → theory`、`analysis → (wav)`。
 `lang` は `runtime` を import しない。`runtime` は `lang` を import しない。
 
 ## Python パッケージ構成（`src/musicascript/`）
@@ -36,7 +36,7 @@
 | `runtime/plugin/` | pedalboard による VST3/AU ホスト（ローカル専用、CI ではスキップ） |
 | `runtime/ableton/` | Ableton アダプタ |
 | `theory/` | 規則エンジン（hard/soft/statistical/aesthetic/exception）と規則セット |
-| `knowledge/` | 作曲家・文化プロファイル（YAML + 出典） |
+| `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |
 | `assets/` | ローカル資産レジストリ（`~/.musicascript/registry.sqlite`） |
 | `analysis/` | 音響特徴量と評価レポート |
 | `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ |

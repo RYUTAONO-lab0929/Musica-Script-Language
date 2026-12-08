@@ -1,0 +1,156 @@
+{
+  "$defs": {
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "items": {
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Author",
+          "type": "array"
+        },
+        "id": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "license": {
+          "description": "license or usage terms as stated by the provider",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "License",
+          "type": "string"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "publisher": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Publisher"
+        },
+        "retrieved": {
+          "description": "date the source was actually accessed",
+          "format": "date",
+          "title": "Retrieved",
+          "type": "string"
+        },
+        "stored_in_repo": {
+          "default": "no",
+          "enum": [
+            "no",
+            "derived-data-only"
+          ],
+          "title": "Stored In Repo",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "book",
+            "article",
+            "thesis",
+            "score-edition",
+            "corpus",
+            "dataset",
+            "recording",
+            "lecture",
+            "composer-writing",
+            "web",
+            "synthetic-test"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "pattern": "^https?://\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "maximum": 2100,
+              "minimum": -3000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "title",
+        "license",
+        "retrieved"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "format_version": {
+      "const": "0.1.0",
+      "title": "Format Version",
+      "type": "string"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/Source"
+      },
+      "title": "Sources",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format_version"
+  ],
+  "title": "SourceRegistry",
+  "type": "object",
+  "x-format-version": "0.1.0"
+}

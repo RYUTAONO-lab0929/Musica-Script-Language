@@ -159,6 +159,63 @@ Conventions and limits:
 - `diatonic_mode_name` names step patterns (modern rotation names), not medieval modal
   practice (finals, ambitus, reciting tones are not modelled).
 
+## Fugue and canon construction (MS-033, #15)
+
+`musicascript.theory.fugue` builds contrapuntal material and returns **Music IR** (one track
+per voice, frequencies in Hz, `NoteEvent.params.role` = `subject` / `answer` /
+`countersubject` / `free` / `episode` / `leader` / `follower n`). Every result is validated
+with `common_practice.chorale` and carries that report (`result.report`: same `rule`, `kind`,
+`location` {track, event_index, time, beat, line}, `reason`, `fix_candidates` as `musica
+validate`). MIDI numbers are only the internal 12-EDO search grid.
+
+| Function | What it does |
+|---|---|
+| `answer(subject, key, kind)` | `real`: subject up a perfect fifth. `tonal`: in the *head* (opening run of tonic/dominant notes) 5̂ is answered by 1̂ and 1̂ by 5̂; the rest up a fifth. `auto`: tonal iff the head contains 5̂ |
+| `sequence(fragment, key, repeats, step)` | diatonic sequence (episode material) |
+| `exposition(subject, key, ...)` | entries alternate subject/answer in `entry_order` (default alto, soprano, tenor, bass; each placed by octave into the voice's conventional range); the previous voice continues with the countersubject, earlier voices with free counterpoint; optional episode (`episode_repeats`) |
+| `canon(key, beats, voices, interval_steps, lag_beats, inversion, augmentation)` | searches a leader whose strict imitations (diatonic interval, lag, diatonic inversion around the first note, integer augmentation) satisfy the constraints |
+| `canon_from_leader(leader, key, ...)` | the strict canon of a given leader, no search, validated (may fail) |
+| `subject_from_track(ir, track)` | reads a subject back from a 12-EDO common-practice IR |
+
+**Search** (`musicascript.theory.counterpoint`): pure-Python beam search (no solver
+dependency; OR-Tools is not a dependency of this project). Each line is searched note by
+note against fixed voices and *derived* voices (transformations of the line itself: the
+countersubject transposed for each entry it accompanies, canon followers). Hard constraints:
+the hard parallel rules of `common_practice.*` reproduced exactly (same comparison of
+consecutive common sonorities, also across rests), consonance on the beat, passing-tone
+dissonance off the beat, voice order, melodic intervals (no tritone, sevenths, augmented
+second). The countersubject is additionally kept within an octave of its partner, with
+fourths and fifths against it treated as dissonances and parallel fourths forbidden, so it is
+usable above and below the subject (invertible at the octave); it is searched against all
+its entries (answer and subject versions) at once. Soft preferences (steps, leap recovery,
+imperfect consonances, spacing, voice ranges) only rank candidates. Free voices may rest for
+single notes at a cost; if a free voice still has no solution it rests for that entry and the
+result says so (`rests`). Bounds: `SearchLimits(beam_width=24, max_nodes=200_000,
+max_seconds=20)` per search (hard caps 5,000,000 nodes / 300 s); a free voice tries at most
+four attempts (wider beam, half notes, crossing allowed at a cost), the countersubject and
+canon at most two. Reaching a limit raises `SearchLimitError`; an empty beam raises
+`SearchFailed`. With the same inputs and seed the output is identical (the seed only drives
+the tie-breaking jitter).
+
+**Scope.** All entry points take `style` and `tuning` and raise `RulesetScopeError` outside
+`COMMON_PRACTICE_STYLES` or for any tuning other than `edo12`. In the knowledge bindings the
+tools are `theory.fugue.answer`, `.sequence`, `.exposition`, `.canon`, `.canon_from_leader`,
+each scoped to `edo12` + common-practice styles, so a profile declaring e.g. a medieval
+style or `edo19` cannot bind them (the loader reports an error). `composer.bach.fugue` binds
+`answer`, `exposition` and `sequence` to its claims about expositions and invertible
+counterpoint (claims sourced to SRC-LEDBETTER-2002 in that profile); the tools are modelling
+aids, not analyses of Bach's fugues.
+
+**Modelling choices (not cited).** The tonal-answer head rule above; a countersubject that
+starts after the tonal head (rounded up to a beat), because against a mutated head the same
+line cannot fit both the subject and the answer; countersubject rhythm (one note per beat
+where the partner moves faster, else two); free counterpoint in quarter notes; episodes in
+the voice that entered first; harmonic minor for fugues, natural minor for canons; the
+6th/7th degrees of minor treated as one degree in either form for diatonic transposition.
+The output satisfies the *hard* chorale rules; soft rules (spacing, overlap, ranges,
+leading-tone resolution) are reported, not guaranteed. No cadence planning or harmonic
+rhythm is modelled.
+
 ## CLI
 
 ```bash

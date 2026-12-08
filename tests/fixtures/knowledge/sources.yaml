@@ -1,0 +1,14 @@
+# SYNTHETIC TEST DATA. These are not real publications; they exist only so the loader tests
+# have something to cite. No musical claim here is attributed to a real person or work.
+format_version: "0.1.0"
+sources:
+  - id: TEST-0001
+    type: synthetic-test
+    title: Synthetic test source A (not a real publication)
+    license: synthetic test data, no third-party content
+    retrieved: 2026-12-08
+  - id: TEST-0002
+    type: synthetic-test
+    title: Synthetic test source B (not a real publication)
+    license: synthetic test data, no third-party content
+    retrieved: 2026-12-08

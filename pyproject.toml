@@ -11,6 +11,9 @@ dependencies = [
   "numpy==2.2.3",
   "scipy==1.15.2",
   "soundfile==0.13.1",
+  "fastapi==0.115.12",
+  "uvicorn==0.34.2",
+  "pyyaml==6.0.3",
 ]
 
 [project.optional-dependencies]
@@ -20,7 +23,14 @@ plugins = ["pedalboard==0.9.16"]
 musica = "musicascript.cli:main"
 
 [dependency-groups]
-dev = ["pytest==8.3.5", "hypothesis==6.127.4", "ruff==0.9.9", "mypy==1.15.0"]
+dev = [
+    "pytest==8.3.5",
+    "hypothesis==6.127.4",
+    "ruff==0.9.9",
+    "mypy==1.15.0",
+    "types-pyyaml==6.0.12.20250915",
+    "httpx==0.28.1",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -84,6 +84,28 @@ def main(argv: list[str] | None = None) -> int:
     s = asub.add_parser("show", help="show one asset (local view, includes its path)")
     s.add_argument("id")
 
+    c = sub.add_parser("serve", help="run the local HTTP API for the UI (loopback only)")
+    c.add_argument("--host", default="127.0.0.1", help="loopback address (default 127.0.0.1)")
+    c.add_argument("--port", type=int, default=8765)
+    c.add_argument(
+        "--allow-provider",
+        action="append",
+        default=[],
+        choices=["claude-code", "anthropic", "openai"],
+        help="enable an LLM provider for /compose (repeatable; default: rule-based only)",
+    )
+
+    c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
+    psub = c.add_subparsers(dest="profiles_cmd", required=True)
+    s = psub.add_parser("list", help="list built-in and plugin profiles")
+    s.add_argument("--json", action="store_true")
+    s = psub.add_parser("show", help="show one profile with its resolved sources")
+    s.add_argument("id")
+    s = psub.add_parser("validate", help="validate a pack dir, profile file or sources.yaml")
+    s.add_argument("path", nargs="?", help="default: all built-in and plugin profiles")
+    s.add_argument("--sources", help="source registry for a single profile file")
+    s.add_argument("--json", action="store_true")
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -144,6 +166,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result.get("ok") else 1
         if a.cmd == "assets":
             return _assets(a)
+        if a.cmd == "profiles":
+            from musicascript.knowledge.cli import run as _profiles
+
+            return _profiles(a)
+        if a.cmd == "serve":
+            from musicascript.api import is_loopback, serve
+
+            if not is_loopback(a.host):
+                print(
+                    f"refusing to bind {a.host}: use 127.0.0.1 or localhost "
+                    "(local-only API; IPv6 ::1 is not supported)",
+                    file=sys.stderr,
+                )
+                return 2
+            serve(a.host, a.port, tuple(a.allow_provider))
+            return 0
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
         return 1

@@ -1,0 +1,18 @@
+# SYNTHETIC TEST PROFILE. It describes no real composer, period, work or culture.
+format_version: "0.1.0"
+id: test.synthetic-parent
+kind: composer
+name: Fictional composer (synthetic test fixture)
+scope:
+  tunings: [edo19]
+dimensions:
+  tuning:
+    - id: nineteen-steps
+      statement: The fictional composer writes in 19 equal steps per octave.
+      sources: [{id: TEST-0002}]
+      status: hypothesis
+      confidence: low
+      rules:
+        - {rule: generic.ranges.extreme_leap, kind: soft}
+limitations:
+  - Synthetic fixture for loader tests only; it carries no musical knowledge.

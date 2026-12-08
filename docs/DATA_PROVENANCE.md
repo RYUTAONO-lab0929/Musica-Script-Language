@@ -10,3 +10,21 @@ only derived statistics and our own written summaries with citations.
 
 Fields: stable ID (`SRC-0001`), full citation or URL, what it supports (profile + feature), license or
 terms as stated by the provider, access date (YYYY-MM-DD), and whether any file is stored (normally "no — derived data only").
+
+## Knowledge profile sources
+
+Sources cited by knowledge profiles are also kept machine-readably in a source registry
+(`src/musicascript/knowledge/data/sources.yaml` for built-in profiles; format in
+[KNOWLEDGE_PROFILES.md](KNOWLEDGE_PROFILES.md)). Rules:
+
+- Each registry entry records id, type, title, author, year, publisher and/or URL,
+  license / usage terms and retrieval date.
+- Every id in the built-in registry must have a row in the table above with the same id; a
+  test (`tests/test_knowledge_profiles.py`) fails otherwise.
+- `musica profiles validate` fails if any claim cites an id missing from the loaded registries.
+- `type: synthetic-test` (ids `TEST-*`) is reserved for test fixtures under `tests/fixtures/`
+  and is rejected in the built-in registry. Those fixtures describe no real person or work.
+- Profiles contain our own summaries with citations only — never copied text, scores or
+  recordings.
+
+As of this change the built-in registry is empty: no external source has been accessed yet.

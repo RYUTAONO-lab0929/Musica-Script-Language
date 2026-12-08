@@ -103,7 +103,10 @@ EFFECT_KINDS = {k for k in DEVICES if k.startswith("fx.")}
 TRACK_CONTROLS: dict[str, Param] = {
     "gain": Param("db", 0.0, -120.0, 12.0),
     "pan": Param("num", 0.0, -1.0, 1.0),
-    "azimuth": Param("num", 0.0, -360.0, 360.0, doc="degrees, for multichannel rings"),
+    "azimuth": Param("num", 0.0, -360.0, 360.0, doc="degrees, 0 = front, counter-clockwise"),
+    # need `speakers <layout>`; elevation is carried in the IR (horizontal layouts ignore it)
+    "elevation": Param("num", 0.0, -90.0, 90.0, doc="degrees above the horizontal plane"),
+    "distance": Param("num", 1.0, 0.0, 1000.0, doc="metres; inverse-distance law beyond 1 m"),
 }
 
 # Pure sequence transforms (tuning-neutral: operate on frequency and duration).

@@ -188,6 +188,9 @@ class _ToAst(Transformer[Token, Any]):
     def channels_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, int]:
         return ("channels", int(float(ch[0])))
 
+    def speakers_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, A.SpeakersDecl]:
+        return ("speakers", A.SpeakersDecl(str(ch[0]), _sp(meta)))
+
     def meta_entry(self, meta: Meta, ch: list[Any]) -> tuple[str, Any]:
         return (str(ch[0]), ch[1])
 

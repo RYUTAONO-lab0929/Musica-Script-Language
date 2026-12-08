@@ -1,0 +1,14 @@
+name: Bug
+description: Something does not work as specified
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "Include the .msc source (no private paths) and command" }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: Expected }
+  - type: textarea
+    id: env
+    attributes: { label: Environment, description: "OS, Python, musicascript version" }

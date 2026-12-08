@@ -1,0 +1,30 @@
+name: Task
+description: An implementable unit of work (one PR)
+title: "[MS-xxx] "
+body:
+  - type: input
+    id: epic
+    attributes: { label: Epic }
+  - type: textarea
+    id: objective
+    attributes: { label: Objective }
+    validations: { required: true }
+  - type: textarea
+    id: scope
+    attributes: { label: Scope }
+  - type: textarea
+    id: deps
+    attributes: { label: Dependencies }
+  - type: textarea
+    id: acceptance
+    attributes: { label: Acceptance criteria }
+    validations: { required: true }
+  - type: textarea
+    id: tests
+    attributes: { label: Test requirements }
+  - type: textarea
+    id: security
+    attributes: { label: Security considerations }
+  - type: textarea
+    id: files
+    attributes: { label: Expected files }

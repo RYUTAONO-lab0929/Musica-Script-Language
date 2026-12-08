@@ -1,0 +1,164 @@
+"""Music IR: the engine-neutral intermediate representation.
+
+Design rules (see docs/MUSIC_IR_SPEC.md):
+- All times are absolute seconds. The original musical time is kept in `source` for traceability.
+- Pitch is stored as frequency in Hz plus an optional label. MIDI numbers are *derived* at export.
+- Notes, synthesis gestures, audio-file events and continuous control curves are peers.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+SCHEMA_VERSION = "0.1.0"
+
+ParamValue = float | str | list[float]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SourceRef(_Strict):
+    line: int = 0
+    beat: float | None = None
+
+
+class NoteEvent(_Strict):
+    kind: Literal["note"] = "note"
+    start: float = Field(ge=0)
+    dur: float = Field(gt=0)
+    freq: float = Field(gt=0, lt=24000)
+    label: str | None = None
+    velocity: float = Field(default=0.8, ge=0, le=1)
+    source: SourceRef = SourceRef()
+
+
+class SynthEvent(_Strict):
+    """A sound gesture without discrete pitch semantics (noise, texture, drone...)."""
+
+    kind: Literal["synth"] = "synth"
+    start: float = Field(ge=0)
+    dur: float = Field(gt=0)
+    freq: float | None = Field(default=None, gt=0, lt=24000)
+    velocity: float = Field(default=0.8, ge=0, le=1)
+    params: dict[str, ParamValue] = {}
+    source: SourceRef = SourceRef()
+
+
+class AudioEvent(_Strict):
+    """Playback of an audio asset referenced by registry id (never a filesystem path)."""
+
+    kind: Literal["audio"] = "audio"
+    start: float = Field(ge=0)
+    dur: float = Field(gt=0)
+    asset: str
+    offset: float = Field(default=0.0, ge=0)
+    rate: float = Field(default=1.0, gt=0)
+    velocity: float = Field(default=0.8, ge=0, le=1)
+    source: SourceRef = SourceRef()
+
+
+Event = Annotated[NoteEvent | SynthEvent | AudioEvent, Field(discriminator="kind")]
+
+
+class ControlCurve(_Strict):
+    target: str  # "gain" (dB), "pan" (-1..1), "azimuth" (deg), or an instrument/effect param
+    points: list[tuple[float, float]]
+    interp: Literal["linear", "exp", "step", "smooth"] = "linear"
+    unit: str | None = None
+
+    @model_validator(mode="after")
+    def _sorted(self) -> ControlCurve:
+        ts = [t for t, _ in self.points]
+        if not self.points:
+            raise ValueError("curve needs at least one point")
+        if ts != sorted(ts):
+            raise ValueError("curve points must be in ascending time order")
+        return self
+
+
+class DeviceDef(_Strict):
+    """An instrument or effect. `kind` is a namespaced id such as `synth.fm` or `fx.reverb`.
+
+    Plugin-backed devices use `plugin.<registry-id>`; their params are only valid if the
+    registry has reported those parameter names from the real plugin.
+    """
+
+    id: str
+    kind: str
+    params: dict[str, ParamValue] = {}
+
+
+class Bus(_Strict):
+    id: str
+    effects: list[DeviceDef] = []
+    gain_db: float = 0.0
+
+
+class Track(_Strict):
+    id: str
+    instrument: str
+    bus: str | None = None
+    events: list[Event] = []
+    controls: list[ControlCurve] = []
+
+
+class TempoSegment(_Strict):
+    start_beat: float
+    start_time: float
+    bpm: float = Field(gt=0, le=1000)
+    bpm_end: float = Field(gt=0, le=1000)
+    end_beat: float | None = None
+
+
+class Tuning(_Strict):
+    kind: Literal["edo", "ratios", "cents"]
+    reference_hz: float = Field(gt=0)
+    reference_label: str = "A4"
+    divisions: int | None = None
+    steps: list[float] = []  # ratios or cents depending on kind
+    tonic_hz: float = Field(default=261.6255653005986, gt=0)  # base of degree pitches (^n)
+
+
+class Provenance(_Strict):
+    compiler: str
+    source_sha256: str
+    profile: str | None = None
+    notes: list[str] = []
+
+
+class MusicIR(_Strict):
+    schema_version: str = SCHEMA_VERSION
+    title: str
+    seed: int = 0
+    duration: float = Field(gt=0, le=3600)
+    channels: int = Field(default=2, ge=1, le=16)
+    meter: tuple[int, int] | None = None
+    tempo: list[TempoSegment]
+    tuning: Tuning
+    instruments: list[DeviceDef]
+    buses: list[Bus] = []
+    tracks: list[Track]
+    meta: dict[str, ParamValue] = {}
+    provenance: Provenance
+
+    @model_validator(mode="after")
+    def _refs(self) -> MusicIR:
+        inst = {i.id for i in self.instruments}
+        buses = {b.id for b in self.buses}
+        for t in self.tracks:
+            if t.instrument not in inst:
+                raise ValueError(f"track {t.id}: unknown instrument {t.instrument}")
+            if t.bus is not None and t.bus not in buses:
+                raise ValueError(f"track {t.id}: unknown bus {t.bus}")
+        return self
+
+    def to_json(self) -> str:
+        return self.model_dump_json(indent=2)
+
+    @classmethod
+    def from_json(cls, data: str) -> MusicIR:
+        return cls.model_validate_json(data)

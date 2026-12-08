@@ -38,7 +38,9 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #32 demo works part 2 (works 7-13, feat/32-demos-part2): agent working. Part 1 (works 1-6) merged in PR #96 (demos/build.py framework; WAVs not committed; review caught a Webern Op.24 row in 05, replaced and now tested against famous rows).
+- #78 language/IR size limits (fix/78-size-limits): agent working.
+- #99 demo follow-ups from PR #98 review (fix/99-demo-followups): agent working.
+- #32 done: all 13 demo works merged (PR #96, #98); DoD item 22 marked done in PR #98. No vocal synthesis exists, so demo 13 models voices additively (stated in its README).
 
 ## Host disk
 - Only ~1.3-1.6 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.

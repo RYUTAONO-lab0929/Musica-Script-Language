@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-08T23:08:00+00:00",
+  "updated_at": "2026-12-08T23:41:26+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,11 +10,19 @@
   },
   "locks": [
     {
-      "issue": "#32 MS-080 (part 2: works 7-13)",
-      "worker": "algorithmic composition agent",
-      "branch": "feat/32-demos-part2",
-      "started_at": "2026-12-08T23:08:00+00:00",
-      "heartbeat": "2026-12-08T23:08:00+00:00",
+      "issue": "#78 size limits",
+      "worker": "language agent",
+      "branch": "fix/78-size-limits",
+      "started_at": "2026-12-08T23:41:26+00:00",
+      "heartbeat": "2026-12-08T23:41:26+00:00",
+      "state": "in progress"
+    },
+    {
+      "issue": "#99 demo follow-ups",
+      "worker": "quality agent",
+      "branch": "fix/99-demo-followups",
+      "started_at": "2026-12-08T23:41:26+00:00",
+      "heartbeat": "2026-12-08T23:41:26+00:00",
       "state": "in progress"
     }
   ],
@@ -46,7 +54,8 @@
       "#60 + #63 (PR #89)",
       "#74 (PR #93)",
       "#91 (PR #94)",
-      "#32 part 1: demos 01-06 (PR #96)"
+      "#32 part 1: demos 01-06 (PR #96)",
+      "#32 part 2: demos 07-13 (PR #98) -> #32 closed"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

@@ -1,0 +1,75 @@
+# Machaut's motets as a work group (issue #17). Literature-based; see composer.machaut.
+format_version: "0.1.0"
+id: composer.machaut.motets
+kind: work-group
+name: Guillaume de Machaut — motets
+parent: composer.machaut
+summary: >-
+  Polytextual motets over a tenor drawn mostly from plainchant, most of them isorhythmic.
+scope:
+  styles: [ars_nova, medieval, isorhythmic]
+  period: {start: 1300, end: 1377, label: "c. 1300-1377 (French ars nova)"}
+dimensions:
+  form:
+    - id: polytextual-layers
+      statement: >-
+        The usual layout is a slow-moving tenor with one or two faster upper voices
+        (motetus, triplum) that sing different texts at the same time, usually in the same
+        language (mostly French, some Latin); mixing French and Latin occurs only occasionally.
+      sources: [{id: SRC-HOPPIN-1978}, {id: SRC-ROBERTSON-2002}]
+      status: established
+      confidence: medium
+  melody:
+    - id: chant-tenor
+      statement: >-
+        Most motet tenors are segments of plainchant (cantus firmus) laid out in long
+        values; the choice of chant can carry meaning read together with the upper texts.
+      sources: [{id: SRC-ROBERTSON-2002}]
+      status: supported
+      confidence: medium
+  rhythm:
+    - id: tenor-talea-color
+      statement: >-
+        The tenor is typically isorhythmic: its talea repeats several times while the chant
+        segment (color) is stated once or more; talea and color periods may differ.
+      sources: [{id: SRC-BENT-2001}, {id: SRC-HOPPIN-1978}]
+      status: established
+      confidence: medium
+      algorithms:
+        - {id: theory.posttonal.isorhythm_from_track, status: implemented}
+        - {id: theory.rhythm.detect_isorhythm, status: implemented}
+    - id: diminution-sections
+      statement: >-
+        In several motets the tenor talea returns in diminished values in a later section,
+        so the second part moves faster over the same rhythmic design.
+      sources: [{id: SRC-BENT-2001}]
+      status: supported
+      confidence: low
+      algorithms:
+        - {id: theory.rhythm.diminish, status: implemented}
+  motif_development:
+    - id: upper-voice-isorhythm
+      statement: >-
+        Isorhythmic correspondence can extend beyond the tenor to the upper voices, at least
+        in parts of a motet (sometimes called pan-isorhythm in modern writing).
+      sources: [{id: SRC-BENT-2001}]
+      status: supported
+      confidence: low
+  historical_context:
+    - id: reims-reading
+      statement: >-
+        Robertson reads the cantus-firmus motets in the context of Reims and of devotional
+        literature, proposing that groups of them form a planned sequence; this is an
+        interpretation, not a consensus.
+      sources: [{id: SRC-ROBERTSON-2002}]
+      status: contested
+      confidence: medium
+limitations:
+  - >-
+    Literature-based; no machine-readable corpus of these motets was used, so no claim is
+    measured. Which motets have diminution or upper-voice isorhythm is not listed here.
+  - >-
+    The isorhythm tools find exact talea/color repetitions in a Music IR track; they do not
+    read mensural notation, coloration or ficta, and require the piece to declare a medieval
+    style (or none).
+  - Sources identified by bibliographic record only (see composer.machaut).

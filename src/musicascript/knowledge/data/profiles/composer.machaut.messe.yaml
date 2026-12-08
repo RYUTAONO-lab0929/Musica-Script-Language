@@ -1,0 +1,63 @@
+# Messe de Nostre Dame as a work group (issue #17). Literature-based; see composer.machaut.
+format_version: "0.1.0"
+id: composer.machaut.messe
+kind: work-group
+name: Guillaume de Machaut — Messe de Nostre Dame
+parent: composer.machaut
+summary: >-
+  Four-voice polyphonic setting of the Mass Ordinary (with the Ite missa est), combining
+  isorhythmic chant-tenor movements with largely syllabic Gloria and Credo.
+scope:
+  styles: [ars_nova, medieval, isorhythmic]
+  period: {start: 1300, end: 1377, label: "composed c. mid-14th century; date uncertain"}
+dimensions:
+  form:
+    - id: cyclic-ordinary
+      statement: >-
+        A complete polyphonic Ordinary (Kyrie, Gloria, Credo, Sanctus, Agnus Dei, Ite missa
+        est) for four voices, the earliest such cycle known to be by a single named composer.
+      sources: [{id: SRC-LEECHWILKINSON-1990}, {id: SRC-HOPPIN-1978}]
+      status: supported
+      confidence: medium
+    - id: two-movement-types
+      statement: >-
+        Kyrie, Sanctus, Agnus Dei and Ite are built on chant tenors with isorhythmic
+        organisation; Gloria and Credo, with long texts, are set mostly syllabically in
+        simultaneous declamation, with more elaborate Amen sections.
+      sources: [{id: SRC-LEECHWILKINSON-1990}]
+      status: supported
+      confidence: medium
+  rhythm:
+    - id: isorhythmic-movements
+      statement: >-
+        In the chant-based movements the tenor (and in places other voices) repeats taleae;
+        talea and color can be analysed separately.
+      sources: [{id: SRC-LEECHWILKINSON-1990}, {id: SRC-BENT-2001}]
+      status: supported
+      confidence: medium
+      algorithms:
+        - {id: theory.posttonal.isorhythm_from_track, status: implemented}
+  orchestration:
+    - id: four-voices
+      statement: >-
+        Four parts (triplum, motetus, tenor, contratenor); the contratenor shares the
+        tenor's range and the two cross.
+      sources: [{id: SRC-LEECHWILKINSON-1990}]
+      status: supported
+      confidence: medium
+  historical_context:
+    - id: reims-foundation
+      statement: >-
+        The Mass is connected with Reims cathedral; Robertson argues that it was associated
+        with a foundation for Machaut and his brother there. Date and occasion remain
+        uncertain.
+      sources: [{id: SRC-ROBERTSON-2002}, {id: SRC-LEECHWILKINSON-1990}]
+      status: contested
+      confidence: medium
+limitations:
+  - >-
+    Literature-based; no machine-readable edition was used, so no claim is measured, and no
+    movement-by-movement talea/color table is given.
+  - >-
+    Common-practice harmony and voice-leading tools never apply (medieval style scope).
+  - Sources identified by bibliographic record only (see composer.machaut).

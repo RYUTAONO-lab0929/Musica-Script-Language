@@ -29,7 +29,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from musicascript.knowledge.bindings import known_algorithms, rule_index
+from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms, rule_index
 from musicascript.knowledge.models import Profile, Source, SourceRegistry
 
 ENTRY_POINT_GROUP = "musicascript.profiles"
@@ -198,41 +198,62 @@ def check_profile(profile: Profile, sources: Mapping[str, Source], file: str) ->
                     f"{ref.rule.kind!r}; use the engine kind or 'intentional-exception'",
                 )
             rs = ref.ruleset
-            if rs.tunings is not None:
-                if not tunings:
-                    err(
-                        where,
-                        f"rule is scoped to tunings {sorted(rs.tunings)}; "
-                        "declare scope.tunings within that set",
-                    )
-                elif not tunings <= rs.tunings:
-                    bad = sorted(tunings - rs.tunings)
-                    what = "12-EDO-only rule" if rs.uses_12edo else "tuning-scoped rule"
-                    err(
-                        where,
-                        f"applies {what} {b.rule!r} (tunings {sorted(rs.tunings)}) "
-                        f"while the profile declares tunings {bad}",
-                    )
-            if rs.styles is not None:
-                if not styles:
-                    err(
-                        where,
-                        f"rule is scoped to styles {sorted(rs.styles)}; "
-                        "declare scope.styles within that set",
-                    )
-                elif not styles <= rs.styles:
-                    err(
-                        where,
-                        f"rule {b.rule!r} is scoped to styles {sorted(rs.styles)}, "
-                        f"profile declares {sorted(styles - rs.styles)}",
-                    )
+            for msg in _scope_problems(
+                "rule", b.rule, rs.tunings, rs.styles, rs.uses_12edo, tunings, styles
+            ):
+                err(where, msg)
         for a in claim.algorithms:
             where = f"{base}.algorithms.{a.id}"
             if a.status == "implemented" and a.id not in algos:
                 err(where, f"algorithm {a.id!r} is marked implemented but is not registered")
             elif a.status == "planned":
                 issues.append(Issue("warning", file, where, f"algorithm {a.id!r} is planned only"))
+            tool = ANALYSIS_TOOLS.get(a.id)
+            if tool is not None:
+                uses_12edo = tool.tunings == frozenset({"edo12"})
+                for msg in _scope_problems(
+                    "tool", a.id, tool.tunings, tool.styles, uses_12edo, tunings, styles
+                ):
+                    err(where, msg)
     return issues
+
+
+def _scope_problems(
+    what: str,
+    ident: str,
+    scope_tunings: frozenset[str] | None,
+    scope_styles: frozenset[str] | None,
+    uses_12edo: bool,
+    tunings: set[str],
+    styles: set[str],
+) -> list[str]:
+    """Messages for a rule/tool whose declared scope does not cover the profile's scope."""
+    out: list[str] = []
+    if scope_tunings is not None:
+        if not tunings:
+            out.append(
+                f"{what} is scoped to tunings {sorted(scope_tunings)}; "
+                "declare scope.tunings within that set"
+            )
+        elif not tunings <= scope_tunings:
+            bad = sorted(tunings - scope_tunings)
+            label = f"12-EDO-only {what}" if uses_12edo else f"tuning-scoped {what}"
+            out.append(
+                f"applies {label} {ident!r} (tunings {sorted(scope_tunings)}) "
+                f"while the profile declares tunings {bad}"
+            )
+    if scope_styles is not None:
+        if not styles:
+            out.append(
+                f"{what} is scoped to styles {sorted(scope_styles)}; "
+                "declare scope.styles within that set"
+            )
+        elif not styles <= scope_styles:
+            out.append(
+                f"{what} {ident!r} is scoped to styles {sorted(scope_styles)}, "
+                f"profile declares {sorted(styles - scope_styles)}"
+            )
+    return out
 
 
 # ------------------------------------------------------------------------ catalog

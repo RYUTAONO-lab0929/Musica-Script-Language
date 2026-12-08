@@ -1,7 +1,8 @@
 """Hindustani rag and tal tools (issue #19): data and deterministic checkers.
 
 Scope: these tools describe *Hindustani* (North Indian classical) concepts and are scoped to
-`HINDUSTANI_STYLES`; the IR entry points refuse pieces that declare another `meta.style`.
+`HINDUSTANI_STYLES`; the IR entry points refuse pieces that declare another `meta.style`
+(a piece that declares no `meta.style` is accepted).
 They never apply common-practice notions (keys, chords, functional harmony), and the
 common-practice rulesets/tools refuse Hindustani pieces in turn (they are scoped to
 `COMMON_PRACTICE_STYLES` and 12-EDO). Everything here is deterministic.
@@ -403,7 +404,7 @@ def check_raga_sequence(
     compute vādī/saṃvādī emphasis statistics. `durations` weight the statistics (default:
     every note weighs 1)."""
     rg = get_raga(raga)
-    seq = parse_svaras(svaras) if isinstance(svaras, str) else tuple(int(s) for s in svaras)
+    seq = parse_svaras(svaras) if isinstance(svaras, str) else _as_svaras(svaras)
     if durations is None:
         weights = [1.0] * len(seq)
     else:
@@ -465,6 +466,20 @@ def check_raga_sequence(
     )
 
 
+def _as_svaras(values: Sequence[object]) -> tuple[int, ...]:
+    """Integer svaras only: non-integral, non-finite or non-numeric values are rejected."""
+    out: list[int] = []
+    for v in values:
+        if isinstance(v, bool) or not isinstance(v, int | float | Fraction):
+            raise TheoryError(f"svara must be an integer, got {v!r}")
+        if isinstance(v, float) and not math.isfinite(v):
+            raise TheoryError(f"svara must be an integer, got {v!r}")
+        if v != int(v):
+            raise TheoryError(f"svara must be an integer, got {v!r}")
+        out.append(int(v))
+    return tuple(out)
+
+
 def _merge_repeats(classes: Sequence[int]) -> list[int]:
     out: list[int] = []
     for c in classes:
@@ -495,7 +510,8 @@ def _svara_positions(t: Tuning) -> list[float]:
         return [100.0 * k for k in range(12)]
     if t.kind == "ratios":
         return [ratio_to_cents(as_fraction(x)) for x in t.steps]
-    return [float(x) - float(t.steps[0]) for x in t.steps]
+    # Used as is, like `tuning.degree_frequency`: degree k sounds steps[k] cents above Sā.
+    return [float(x) for x in t.steps]
 
 
 def raga_grammar_from_track(
@@ -506,7 +522,14 @@ def raga_grammar_from_track(
     Sā is the tuning's `tonic_hz` (the base of degree pitches `^n`). Each note is located at
     the nearest of the tuning's 12 svara positions; notes further than `tolerance_cents`
     from every position are reported as `off_grid` and left out (never snapped).
+    `tolerance_cents` must be finite and in [0, 50): from 50 cents on, neighbouring 12-EDO
+    positions would overlap and every note would be snapped.
+
+    A piece that declares no `meta.style` is accepted; one that declares a style outside
+    `HINDUSTANI_STYLES` is refused (`RulesetScopeError`).
     """
+    if not (math.isfinite(tolerance_cents) and 0 <= tolerance_cents < 50):
+        raise TheoryError(f"tolerance_cents must be finite and in [0, 50), got {tolerance_cents}")
     check_style_scope(ir, HINDUSTANI_STYLES, "rag grammar analysis")
     positions = _svara_positions(ir.tuning)
     sa = ir.tuning.tonic_hz
@@ -519,7 +542,7 @@ def raga_grammar_from_track(
         octave = math.floor(cents / 1200.0 + 1e-9)
         within = cents - 1200.0 * octave
         best_k, best_d = 0, float("inf")
-        for k, p in enumerate([*positions, 1200.0]):
+        for k, p in enumerate([*positions, 1200.0 + positions[0]]):
             if abs(within - p) < best_d:
                 best_k, best_d = k, abs(within - p)
         if best_d > tolerance_cents:
@@ -783,11 +806,16 @@ def tala_check_track(
     Onsets come from each note's source beat (kept by the compiler); a note without a source
     beat is reported in `problems`. Reported: per onset (cycle, mātrā, offset, vibhāg) and
     the number of onsets per vibhāg label; onsets before `sam_beat` are reported as problems.
+
+    A piece that declares no `meta.style` is accepted; one that declares a style outside
+    `HINDUSTANI_STYLES` is refused (`RulesetScopeError`).
     """
     check_style_scope(ir, HINDUSTANI_STYLES, "tāl analysis")
     t = get_tala(tala)
     if not (matra_beats > 0 and math.isfinite(matra_beats)):
         raise TheoryError("matra_beats must be a positive number")
+    if not math.isfinite(sam_beat):
+        raise TheoryError(f"sam_beat must be a finite number, got {sam_beat}")
     problems: list[str] = []
     positions: list[TalaPosition] = []
     for n in ScoreView(ir).track(track).melodic_line():

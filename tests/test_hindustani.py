@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from musicascript.ir.models import MusicIR
+from musicascript.ir.models import MusicIR, Tuning
 from musicascript.knowledge import load_catalog
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms
 from musicascript.knowledge.loader import builtin_pack_dir
@@ -47,6 +47,7 @@ from musicascript.theory.hindustani import (
     validate_tala_rhythm,
 )
 from musicascript.theory.view import tuning_key
+from musicascript.tuning import degree_frequency
 from musicascript.tuning.intervals import prime_limit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -446,3 +447,61 @@ def test_unmodified_copy_is_valid(tmp_path: Path) -> None:
     pack = _pack_with(tmp_path, "culture.hindustani.raga.bhimpalasi.yaml", "test.bp-copy", "")
     cat = load_catalog(builtin=False, plugins=False, paths=[pack])
     assert cat.errors == [], [i.format() for i in cat.errors]
+
+
+# ------------------------------------------------------------------ input validation (review)
+@pytest.mark.parametrize("tol", [math.nan, math.inf, -1.0, 50.0, 80.0])
+def test_raga_grammar_rejects_bad_tolerance(yaman_ir: MusicIR, tol: float) -> None:
+    with pytest.raises(TheoryError):
+        raga_grammar_from_track(yaman_ir, "melody", "yaman", tolerance_cents=tol)
+
+
+def test_raga_grammar_tolerance_zero_and_off_grid_reporting(yaman_ir: MusicIR) -> None:
+    # the example's notes are exact JI degrees: a 0-cent tolerance still locates them all
+    exact = raga_grammar_from_track(yaman_ir, "melody", "yaman", tolerance_cents=0.0)
+    assert exact["off_grid"] == []
+    # read against 12-EDO, the same JI frequencies are up to 15.6 cents off: reported
+    edo = yaman_ir.model_copy(
+        update={"tuning": yaman_ir.tuning.model_copy(update={"kind": "edo", "divisions": 12})}
+    )
+    rep = raga_grammar_from_track(edo, "melody", "yaman", tolerance_cents=10.0)
+    assert rep["off_grid"] and rep["notes"] + len(rep["off_grid"]) == 41
+
+
+@pytest.mark.parametrize("sam", [math.nan, math.inf, -math.inf])
+def test_tala_check_track_rejects_non_finite_sam_beat(yaman_ir: MusicIR, sam: float) -> None:
+    with pytest.raises(TheoryError):
+        tala_check_track(yaman_ir, "tal", "tintal", sam_beat=sam)
+
+
+def test_cents_tuning_positions_follow_how_the_tuning_sounds(yaman_ir: MusicIR) -> None:
+    # a cents12 tuning whose first step is 10 cents: degree k sounds steps[k] cents above Sa
+    steps = [10.0 + 100.0 * k for k in range(12)]
+    t = Tuning(kind="cents", steps=steps, reference_hz=440.0, tonic_hz=220.0)
+    melody = next(tr for tr in yaman_ir.tracks if tr.id == "melody")
+    ji = [float(r) for r in JI_5LIMIT_SVARA_RATIOS]
+    events = []
+    for e in melody.events:
+        ratio = e.freq / 220.0
+        octave = math.floor(math.log2(ratio) + 1e-9)
+        k = min(range(12), key=lambda i: abs(ji[i] * 2**octave - ratio))
+        events.append(e.model_copy(update={"freq": degree_frequency(octave * 12 + k, t, 220.0)}))
+    tracks = [
+        tr.model_copy(update={"events": events}) if tr.id == "melody" else tr
+        for tr in yaman_ir.tracks
+    ]
+    ir = yaman_ir.model_copy(update={"tuning": t, "tracks": tracks})
+    rep = raga_grammar_from_track(ir, "melody", "yaman", tolerance_cents=1.0)
+    assert rep["off_grid"] == [] and rep["conforms"]
+    assert rep["svaras"] == raga_grammar_from_track(yaman_ir, "melody", "yaman")["svaras"]
+
+
+@pytest.mark.parametrize("bad", [[0, 2.5], [0, math.nan], [0, "R"], [True]])
+def test_check_raga_sequence_rejects_non_integral_svaras(bad: list[object]) -> None:
+    with pytest.raises(TheoryError):
+        check_raga_sequence(bad, "yaman")  # type: ignore[arg-type]
+
+
+def test_check_raga_sequence_accepts_integral_numbers() -> None:
+    seq: list[object] = [-1, 2.0, Fraction(4)]
+    assert check_raga_sequence(seq, "yaman").conforms  # type: ignore[arg-type]

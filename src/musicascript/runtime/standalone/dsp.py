@@ -125,6 +125,8 @@ def pluck(
     excite[: len(burst)] = burst
     y = excite.copy()
     P = period
+    if P < n:
+        y[P] += (g / 2) * y[0]  # the y[-1] term lies before the signal start (zero)
     for st in range(P + 1, n, P):
         e = min(st + P, n)
         y[st:e] += (g / 2) * (y[st - P : e - P] + y[st - P - 1 : e - P - 1])

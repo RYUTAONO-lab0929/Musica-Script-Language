@@ -60,6 +60,25 @@ def curve_values(c: ControlCurve, n: int, sr: int) -> np.ndarray:
     return out
 
 
+def curve_at(c: ControlCurve, t: float) -> float:
+    """Value of a curve at a single time t (seconds); O(points), no sample buffer."""
+    ts = [p[0] for p in c.points]
+    vs = [p[1] for p in c.points]
+    if len(ts) == 1 or t <= ts[0]:
+        return float(vs[0])
+    if t >= ts[-1]:
+        return float(vs[-1])
+    i = int(np.searchsorted(ts, t, side="right")) - 1
+    if c.interp == "step":
+        return float(vs[i])
+    u = (t - ts[i]) / max(ts[i + 1] - ts[i], 1e-12)
+    if c.interp == "smooth":
+        u = u * u * (3 - 2 * u)
+    if c.interp == "exp" and vs[i] > 0 and vs[i + 1] > 0:
+        return float(np.exp(np.log(vs[i]) + (np.log(vs[i + 1]) - np.log(vs[i])) * u))
+    return float(vs[i] + (vs[i + 1] - vs[i]) * u)
+
+
 def _spatialize(
     mono: np.ndarray, channels: int, pan: np.ndarray, azimuth: np.ndarray | None
 ) -> np.ndarray:
@@ -93,12 +112,16 @@ def _voice(
     sr: int,
     rng: np.random.Generator,
     load_asset: AssetLoader | None,
+    max_len: int | None = None,
 ) -> np.ndarray:
     p = dev.params
     attack = _num(p, "attack", 0.01)
     release = _num(p, "release", 0.3)
     n_sus = max(1, int(dur * sr))
     n = n_sus + int(release * sr)
+    if max_len is not None:  # never synthesise past the end of the piece
+        n = max(1, min(n, max_len))
+        n_sus = min(n_sus, n)
     f = freq or 220.0
     k = dev.kind
     if k == "synth.sine":
@@ -178,7 +201,12 @@ def _seed(seed: int, name: str) -> int:
 
 # ---------------------------------------------------------------- tracks & buses
 def _render_track(
-    ir: MusicIR, tr: Track, sr: int, n: int, load_asset: AssetLoader | None
+    ir: MusicIR,
+    tr: Track,
+    sr: int,
+    n: int,
+    load_asset: AssetLoader | None,
+    deadline: float | None = None,
 ) -> np.ndarray:
     dev = next(i for i in ir.instruments if i.id == tr.instrument)
     if dev.kind.startswith("plugin."):
@@ -194,12 +222,12 @@ def _render_track(
         freq = getattr(ev, "freq", None)
         params_dev = dev
         # instrument-parameter curves are sampled at note onset (documented limitation)
-        overrides = {
-            k: float(curve_values(c, s + 1, sr)[-1]) for k, c in ctrl.items() if k in dev.params
-        }
+        overrides = {k: curve_at(c, s / sr) for k, c in ctrl.items() if k in dev.params}
         if overrides:
             params_dev = dev.model_copy(update={"params": {**dev.params, **overrides}})
-        v = _voice(params_dev, freq, ev.dur, ev.velocity, sr, rng, load_asset)
+        v = _voice(params_dev, freq, ev.dur, ev.velocity, sr, rng, load_asset, max_len=n - s)
+        if deadline is not None and time.monotonic() > deadline:
+            raise RenderError("render exceeded wall-clock limit")
         e = min(s + len(v), n)
         if v.ndim == 2:
             stereo_direct[s:e] += v[: e - s]
@@ -244,12 +272,16 @@ def render(ir: MusicIR, sr: int = 48000, load_asset: AssetLoader | None = None) 
     bus_in: dict[str | None, np.ndarray] = {}
     stems: dict[str, np.ndarray] = {}
     for tr in ir.tracks:
-        x = _render_track(ir, tr, sr, n, load_asset)
+        x = _render_track(ir, tr, sr, n, load_asset, t0 + MAX_RENDER_SECONDS_WALL)
         bus_in[tr.bus] = bus_in.get(tr.bus, np.zeros_like(x)) + x
+        # Stems are "solo-through-bus" renders: the track alone through its bus chain and
+        # bus gain. For linear bus chains they sum exactly to the mix; for non-linear chains
+        # (e.g. fx.saturate) they cannot, by definition.
         stem = x
         if tr.bus is not None:
             for fx in buses[tr.bus].effects:
                 stem = _apply_fx(stem, fx, sr)
+            stem = stem * 10 ** (buses[tr.bus].gain_db / 20)
         stems[tr.id] = stem
         if time.monotonic() - t0 > MAX_RENDER_SECONDS_WALL:
             raise RenderError("render exceeded wall-clock limit")

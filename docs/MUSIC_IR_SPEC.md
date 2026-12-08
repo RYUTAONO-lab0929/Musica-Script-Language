@@ -46,3 +46,7 @@ JSON Schema: `MusicIR.model_json_schema()`; exported to `schemas/music-ir-0.1.0.
 ## Planned (tracked in Issues)
 
 Spatial trajectories as 3-D points, per-event parameter curves, section/form structure, routing graph beyond bus chains, articulation vocabulary.
+
+## Stems (standalone runtime)
+
+A stem is the track rendered alone through its bus chain and bus gain ("solo-through-bus"). For linear bus chains the stems sum exactly to the mix (tested); for non-linear chains (e.g. `fx.saturate`) they do not, by definition.

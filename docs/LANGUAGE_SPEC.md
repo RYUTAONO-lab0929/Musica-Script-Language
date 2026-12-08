@@ -74,7 +74,7 @@ Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (
 |---|---|
 | Source size | 256 KB |
 | Events after expansion | 50 000 |
-| Piece length | 1200 s |
+| Piece length, and end time of every event | 1200 s |
 | `repeat` / `loop` count | 2 000 |
 | `let` reference depth | 32 (catches recursion) |
 | Channels | 1–16 |
@@ -96,7 +96,7 @@ Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (
 | MS280–284 | control errors |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
-| MS901–903 | resource limits |
+| MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |
 
 ## 7. Tooling
 

@@ -289,6 +289,11 @@ def _tempo(decl: A.TempoDecl | None, diags: list[Diagnostic]) -> TempoMap:
             diags.append(
                 Diagnostic("MS211", "error", "tempo ramp length must be in beats (b)", *decl.span)
             )
+        if decl.over.value <= 0:
+            diags.append(
+                Diagnostic("MS211", "error", "tempo ramp length must be positive", *decl.span)
+            )
+            return TempoMap(decl.bpm)
         ramp = decl.over.value
     return TempoMap(decl.bpm, decl.to_bpm, ramp)
 
@@ -474,6 +479,9 @@ def _expand(expr: A.Expr | A.Value, ctx: _Ctx, depth: int = 0) -> list[_Note]:
                 out.append(_chord(it, ctx))
             else:
                 out.extend(_expand(it, ctx, depth + 1))
+            if len(out) > MAX_EVENTS:
+                ctx.err("MS901", f"sequence expands to more than {MAX_EVENTS} events", expr.span)
+                return []
         return out
     if isinstance(expr, A.ChordItem):
         return [_chord(expr, ctx)]
@@ -552,11 +560,17 @@ def _call(c: A.Call, ctx: _Ctx, depth: int) -> list[_Note]:
             if not isinstance(k, A.Number) or not 1 <= k.value <= MAX_REPEAT:
                 ctx.err("MS263", f"loop times must be 1..{MAX_REPEAT}", c.span)
                 return notes
+            if len(notes) * int(k.value) > MAX_EVENTS:
+                ctx.err("MS901", f"loop would create more than {MAX_EVENTS} events", c.span)
+                return []
             return notes * int(k.value)
     if fn == "concat":
         out: list[_Note] = []
         for p in pos:
             out.extend(_expand(p, ctx, depth + 1))
+            if len(out) > MAX_EVENTS:
+                ctx.err("MS901", f"concat would create more than {MAX_EVENTS} events", c.span)
+                return []
         return out
     ctx.err(
         "MS264",
@@ -588,6 +602,9 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
         if isinstance(ev.expr, A.Tone):
             dur = _dur_seconds_at(ev.expr.dur, start, ctx)
             f = _freq(ev.expr.pitch, ctx)[0] if ev.expr.pitch is not None else None
+            if start + dur > MAX_DURATION_S:
+                ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
+                return
             if dur > 0:
                 events.append(
                     IR.SynthEvent(
@@ -606,6 +623,9 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
             if dur <= 0:
                 ctx.err("MS271", "durations must be positive", (n.line, 0))
                 continue
+            if t + dur > MAX_DURATION_S:
+                ctx.err("MS904", f"event ends after the {MAX_DURATION_S:.0f}s limit", span)
+                return
             if n.freq is not None:
                 beat = ctx.tempo.beats(t)
                 for f in (n.freq, *n.chord):
@@ -642,16 +662,17 @@ def _track(part: A.PartDecl, inst_kind: str, ctx: _Ctx) -> IR.Track:
             if not 1 <= item.count <= MAX_REPEAT:
                 ctx.err("MS263", f"repeat count must be 1..{MAX_REPEAT}", item.span)
                 continue
+            q = item.start
+            cursor = _to_seconds_abs(q, ctx, item.span)
             for i in range(item.count):
-                q = item.start
                 if item.every.unit != q.unit:
-                    s0 = _to_seconds_abs(q, ctx, item.span) + i * _dur_seconds_at(
-                        item.every, 0, ctx
-                    )
-                    place(A.Quantity(s0, "s"), item.event, item.span)
+                    # advance in seconds, measuring each step at its own position (tempo ramps)
+                    if i > 0:
+                        cursor += _dur_seconds_at(item.every, cursor, ctx)
+                    place(A.Quantity(cursor, "s"), item.event, item.span)
                 else:
                     place(A.Quantity(q.value + i * item.every.value, q.unit), item.event, item.span)
-                if ctx.n_events > MAX_EVENTS:
+                if ctx.n_events > MAX_EVENTS or cursor > MAX_DURATION_S:
                     break
         elif isinstance(item, A.ControlStmt):
             c = _control(item, inst_kind, ctx)

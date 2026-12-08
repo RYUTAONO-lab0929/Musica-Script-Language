@@ -1,0 +1,22 @@
+// Music IR 0.4.0 fixture: audio material (registry ids are placeholders; tests supply a
+// synthetic loader for them).
+piece "Audio material" {
+  tempo 120
+  channels 2
+  speakers stereo
+  instrument kit = sampler(asset: "audio_0000000000000000000a")
+  instrument pad = sampler(asset: "audio_0000000000000000000b")
+
+  part hits on kit {
+    at 0b: audio(onset: 0, dur: 1b)
+    at 1b: audio(onset: 2, dur: 1b, reverse: true)
+    at 2b: audio(slice: 1, of: 4, dur: 1b, pitch: 350c)
+    at 3b: audio(slice: 2, cuts: [0.25s, 500ms], dur: 1b, rate: 1.5, gain: -3dB)
+    azimuth: curve(0s: 30, 2s: -30)
+  }
+
+  part bed on pad {
+    at 0s: audio(offset: 0.1s, length: 0.4s, loop: true, xfade: 30ms, dur: 1.5s, fade_out: 200ms)
+    at 1.4s: audio("audio_0000000000000000000b", length: 0.5s, stretch: 1.5, pitch: 1.5, fade_in: 100ms, fade: linear) vel 0.6
+  }
+}

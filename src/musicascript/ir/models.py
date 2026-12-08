@@ -6,6 +6,8 @@ Design rules (see docs/MUSIC_IR_SPEC.md):
 - Notes, synthesis gestures, audio-file events and continuous control curves are peers.
 - Space is a peer of time: `MusicIR.speakers` declares the loudspeaker layout and the track
   controls `azimuth` / `elevation` / `distance` are the source's spatial trajectory (0.3.0).
+- Audio material (0.4.0): `AudioEvent` plays a region / slice of a registered asset with
+  reverse, crossfaded looping, varispeed, time-stretch, pitch-shift, gain and fades.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.3.0"
+SCHEMA_VERSION = "0.4.0"
 
 ParamValue = float | str | list[float]
 
@@ -50,17 +52,97 @@ class SynthEvent(_Strict):
     source: SourceRef = SourceRef()
 
 
+# Registry ids only (e.g. `audio_0123456789abcdef0123`): no slashes, no `~`, no drive letters,
+# so a filesystem path can never be smuggled into an IR as an asset reference (0.4.0).
+ASSET_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+MAX_SLICES = 4096
+
+
+class AudioSlice(_Strict):
+    """Which part of an audio event's source region to play (0.4.0).
+
+    `by` = `onsets`: slice `index` starts at the index-th onset the runtime detects in the
+    region and ends at the next onset (or the region end). `count`: the region is cut into
+    `count` equal slices. `times`: the region is cut at `times` (seconds from the region
+    start, ascending), giving `len(times) + 1` slices.
+    """
+
+    by: Literal["onsets", "count", "times"]
+    index: int = Field(ge=0, lt=MAX_SLICES)
+    count: int | None = Field(default=None, ge=1, le=MAX_SLICES)
+    times: list[float] = Field(default=[], max_length=MAX_SLICES - 1)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> AudioSlice:
+        if self.by == "count":
+            if self.count is None or self.times:
+                raise ValueError("slice by count needs 'count' (and no 'times')")
+            if self.index >= self.count:
+                raise ValueError(f"slice index {self.index} >= count {self.count}")
+        elif self.by == "times":
+            if self.count is not None or not self.times:
+                raise ValueError("slice by times needs 'times' (and no 'count')")
+            if any(t <= 0 for t in self.times) or any(
+                b <= a for a, b in zip(self.times, self.times[1:], strict=False)
+            ):
+                raise ValueError("slice times must be positive and strictly ascending")
+            if self.index > len(self.times):
+                raise ValueError(f"slice index {self.index} > number of cuts {len(self.times)}")
+        elif self.count is not None or self.times:
+            raise ValueError("slice by onsets takes no 'count' or 'times'")
+        return self
+
+
 class AudioEvent(_Strict):
-    """Playback of an audio asset referenced by registry id (never a filesystem path)."""
+    """Playback of an audio asset referenced by registry id (never a filesystem path).
+
+    Source material (0.4.0): the region `[offset, offset + length)` of the asset (`length`
+    null = to the asset end), optionally narrowed to one `slice` of it, optionally reversed,
+    optionally looped (with a crossfade of `loop_xfade` s at the loop point). It is then
+    played with varispeed `rate` (tape-style: pitch and speed together), time-stretched by
+    `stretch` (duration factor, pitch kept) and pitch-shifted by `pitch` cents (duration
+    kept). The event sounds for at most `dur` seconds (less if the material runs out), with
+    `fade_in` / `fade_out` at its edges and amplitude `velocity * 10**(gain_db / 20)`.
+    """
 
     kind: Literal["audio"] = "audio"
     start: float = Field(ge=0)
     dur: float = Field(gt=0)
-    asset: str
+    asset: str = Field(pattern=ASSET_ID_PATTERN)
     offset: float = Field(default=0.0, ge=0)
     rate: float = Field(default=1.0, gt=0)
     velocity: float = Field(default=0.8, ge=0, le=1)
     source: SourceRef = SourceRef()
+    # 0.4.0 -------------------------------------------------------------------------------
+    length: float | None = Field(default=None, gt=0)
+    slice: AudioSlice | None = None
+    reverse: bool = False
+    loop: bool = False
+    loop_xfade: float = Field(default=0.01, ge=0, le=10)
+    stretch: float = Field(default=1.0, ge=1 / 16, le=16)
+    pitch: float = Field(default=0.0, ge=-4800, le=4800)  # cents
+    gain_db: float = Field(default=0.0, ge=-120, le=24)
+    fade_in: float = Field(default=0.002, ge=0)
+    fade_out: float = Field(default=0.002, ge=0)
+    fade_shape: Literal["equal_power", "linear"] = "equal_power"
+
+
+# Fields an AudioEvent gained in 0.4.0 (a document declaring an older version must not use them).
+AUDIO_FIELDS_040 = frozenset(
+    {
+        "length",
+        "slice",
+        "reverse",
+        "loop",
+        "loop_xfade",
+        "stretch",
+        "pitch",
+        "gain_db",
+        "fade_in",
+        "fade_out",
+        "fade_shape",
+    }
+)
 
 
 Event = Annotated[NoteEvent | SynthEvent | AudioEvent, Field(discriminator="kind")]

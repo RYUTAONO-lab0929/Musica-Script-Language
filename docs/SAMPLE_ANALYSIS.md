@@ -155,6 +155,11 @@ Search on that set (top 3 with scores):
 - Inharmonicity uses the lowest strong spectral peak as reference (or the YIN f0 when the
   lowest peak is near one of its multiples); for noise it is meaningless (~0.25–0.55).
 - `attack_s` is not meaningful for textures without a clear initial rise (e.g. rain: 0.85 s).
+- The onset detector is also exposed as `assets.analysis.detect_onsets(mono, sr)` (onset sample
+  positions, refined to the start of the energy rise in 32-sample sub-frames) and drives onset
+  slicing of audio events (MUSIC_IR_SPEC "Audio material"). On abrupt synthetic bursts it is
+  0.5 ms early at 48/96 kHz and 1.0–1.3 ms early at 22.05 kHz; onsets less than ~50 ms after
+  the start of the analysed signal merge with the start.
 - No timbre embeddings. CLAP (and other learned audio-text models) is a follow-up that needs
   a licence review of the code *and* model weights and a decision on model download size;
   see ADR-0006.

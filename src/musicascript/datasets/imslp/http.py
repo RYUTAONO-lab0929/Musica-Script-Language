@@ -295,6 +295,7 @@ class PoliteClient:
         *,
         require: tuple[str, ...] = ("query",),
         count_failure: bool = True,
+        cache_if: Callable[[dict[str, Any]], bool] | None = None,
     ) -> dict[str, Any]:
         """Call api.php (format=json) with an on-disk cache so reruns resume cheaply.
 
@@ -305,7 +306,8 @@ class PoliteClient:
         Circuit breaker: 401/403/429 (429 after retries) raise CollectorStopped at once, and
         so do `max_consecutive_failures` failed calls in a row. With `count_failure=False` the
         caller decides (via `record_failure`) whether a failure counts, e.g. while it retries
-        with smaller batches.
+        with smaller batches. `cache_if(data)` False means the response is incomplete: it is
+        neither written to nor served from the cache, so a later run asks again.
         """
         q = dict(params)
         q.setdefault("format", "json")
@@ -313,9 +315,12 @@ class PoliteClient:
         path = self._cache_path(url)
         if path is not None and path.exists():
             try:
-                return _parse_api(gzip.decompress(path.read_bytes()), require)
+                cached = _parse_api(gzip.decompress(path.read_bytes()), require)
             except (FetchError, OSError, EOFError, zlib.error):
                 self.log("warning", f"ignoring unreadable cache entry {path.name}")
+            else:
+                if cache_if is None or cache_if(cached):
+                    return cached
         try:
             body = self.get(url)
             data = _parse_api(body, require)
@@ -328,7 +333,7 @@ class PoliteClient:
                 self.record_failure(exc)
             raise
         self.failure_streak = 0
-        if path is not None:
+        if path is not None and (cache_if is None or cache_if(data)):
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(gzip.compress(body))

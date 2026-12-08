@@ -18,7 +18,9 @@ No region restrictions, rate limits or access controls are circumvented. The cli
 - fetches robots.txt first and **fails closed**: if it cannot be parsed, no longer disallows
   `/images/`, or uses `*` / `$` patterns in any `Allow`/`Disallow` line (Python's
   `urllib.robotparser` does not implement them, so such a rule might not block what it should),
-  collection stops; hosts other than `imslp.org` over https are never allowed;
+  collection stops; hosts other than `imslp.org` over https are never allowed. Note that a
+  single `*`/`$` rule anywhere in robots.txt stops **all** collection until the code is
+  updated (as of 2026-12-09 the live robots.txt has 17 `Disallow` lines and none uses `*`/`$`);
 - **never follows redirects** (3xx is an error, not retried), so a redirect cannot lead to a
   disallowed path or another host without the robots/host check;
 - waits `max(2 s, Crawl-delay)` between requests, honours `Retry-After` (seconds or HTTP date,
@@ -26,7 +28,8 @@ No region restrictions, rate limits or access controls are circumvented. The cli
   waits are slept in 1 s slices so SIGINT/SIGTERM stops promptly even during a long wait;
 - **circuit breaker**: HTTP 401/403, 429 still returned after all retries, or 3 consecutive
   failed API calls (5xx after retries, network errors, non-JSON bodies such as an HTML
-  maintenance page, API errors, responses missing expected keys) stop the run safely;
+  maintenance page, API errors, responses missing expected keys) stop the run safely; with
+  `--allow-downloads`, 3 download failures in a row from 5xx/network errors stop it too;
   file-metadata batches are split into smaller batches only for 5xx/network errors and 414;
 - refuses response bodies over 20 MB, before and after gzip/deflate decoding (incremental
   decompression, so a small compressed body cannot expand without bound);
@@ -49,8 +52,12 @@ rows are recorded as `blocked_robots` with an explanatory note in the state data
 The storage root must be on a mounted external volume (`/Volumes/<name>/...`, different device
 from `/`). The root is resolved with `realpath` first (so `/Volumes/<boot volume>`, which is a
 symlink to `/`, or any other symlink, is judged by where it really points), and on macOS
-`diskutil info -plist` must not report the volume as `Internal` (if `diskutil` is unavailable
-the other checks still apply). Before each step the collector checks the volume is still
+`diskutil info -plist` must report the volume as not `Internal`; if diskutil cannot confirm
+that (not mounted, diskutil missing or failing), the collector refuses to start on macOS (on
+other systems the remaining checks apply). Limitation: a disk image (DMG / sparsebundle) stored
+on the internal disk and mounted under `/Volumes` looks like a separate, non-internal volume and
+passes these checks; do not point the root at one. The probe runs once at start, not at each
+checkpoint (each checkpoint re-checks mount point, device and `realpath`). Before each step the collector checks the volume is still
 mounted, the root still resolves to the same place, and free space stays above
 `max(50 GB, 10 % of the volume)`; otherwise it stops safely (also on SIGINT/SIGTERM). The
 SQLite database is closed on every exit path.
@@ -61,18 +68,24 @@ SQLite database is closed on every exit path.
   cache/api/            # gzip API responses (resume without refetch)
   files/<sha256[:2]>/<sha256>.<ext>   # content-addressed files (manual imports only)
   incoming/             # temporary
+  quarantine/           # bad unreferenced blobs moved aside (never deleted)
   logs/collector-YYYYMMDD.log
 ```
 
-Existing files are never overwritten: new blobs are written to a temporary name, flushed
-(`F_FULLFSYNC` on macOS, else `fsync`) and linked into place with `os.link`, which fails if the
-target exists. On volumes without hard links (exFAT/FAT) the blob is instead copied into a file
-created with `O_CREAT|O_EXCL`. If another writer created the same blob meanwhile, it is
-re-verified and treated as a duplicate. The directory is fsynced after the new entry appears.
-If the new blob fails verification after copying, only that just-created blob is removed;
-pre-existing files are never removed (a pre-existing blob with wrong content is reported and
-left untouched). An existing blob with the same hash is re-verified and reused (deduplication by
-SHA-256).
+Existing files are never overwritten. A new blob is first copied to a temporary
+`<blob>.part-<pid>` in the same directory and flushed (`F_FULLFSYNC` on macOS, else `fsync`),
+then published without overwriting: an atomic `renamex_np(RENAME_EXCL)` on macOS, else
+`os.link` (fails if the target exists), else — on volumes with neither, e.g. some exFAT/FAT
+setups — a copy into a file created with `O_CREAT|O_EXCL`. Only that last path can leave a
+partial blob after a crash or power loss. The directory is fsynced after publishing. If another
+writer created the same blob meanwhile, it is re-verified and treated as a duplicate. If the new
+blob fails verification, only that just-created blob is removed.
+
+A pre-existing blob with wrong content is never deleted: if a file row references it, it is
+reported and left untouched; if nothing references it (e.g. a partial copy left by a crash),
+it is moved to `<root>/quarantine/` and the good copy is stored. `verify` re-hashes every
+referenced blob and also reports orphans (anything under `files/` no row references, including
+leftover `.part-*` files) and blobs whose content hash does not match their name.
 
 Existing state databases are upgraded in place on open (`ALTER TABLE ... ADD COLUMN`, e.g. the
 `parser_version` columns); no rows are rewritten or dropped. Stored wikitext is re-parsed offline
@@ -83,7 +96,10 @@ only for rows whose `parser_version` differs from the current parser.
 - composers: name, birth/death date and year, period, nationality, source URL, raw wikitext
 - works: title, opus/catalogue number, composition year, instrumentation, genre/tags, piece
   style, key, language, source URL, revision id, status (`listed` / `parsed` / `redirect` /
-  `missing` — deleted pages or pages without a readable revision), parser version
+  `missing` — only pages the API flags `missing`/`invalid`), parser version. Pages returned
+  without content because the API response size limit was hit stay `listed`: they are asked for
+  again in smaller requests in the same run, and such incomplete responses are never cached, so
+  a later run retries them
 - files: kind (`score` / `recording` / `midi` / `other`), file name, section, description,
   edition (publisher information), editor, arranger, image type, performers, recording year
   (only when a recording/year field exists), licence, notes, format, MIME, size, IMSLP SHA-1,

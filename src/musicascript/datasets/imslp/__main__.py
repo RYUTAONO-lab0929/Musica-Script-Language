@@ -7,9 +7,9 @@ import json
 import sys
 from pathlib import Path
 
-from .collector import CollectorConfig, collect, status, store_file
+from .collector import CollectorConfig, collect, status, store_file, verify_store
 from .storage import CollectorStopped, StorageGuard, open_db
-from .verify import CorruptFile, check_file, hashes
+from .verify import CorruptFile
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,21 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(status(con, guard.root), indent=2, ensure_ascii=False))
         return 0
     if args.cmd == "verify":
-        bad = 0
-        stored = con.execute(
-            "SELECT DISTINCT sha256, local_path, format FROM files WHERE sha256 IS NOT NULL"
-        ).fetchall()
-        for r in stored:
-            p = guard.root / r["local_path"]
-            try:
-                if hashes(p)[1] != r["sha256"]:
-                    raise CorruptFile("sha256 mismatch")
-                check_file(p, r["format"])
-            except (OSError, RuntimeError, CorruptFile) as exc:
-                bad += 1
-                print(f"BAD {r['local_path']}: {exc}")
-        print(json.dumps({"checked": True, "bad": bad}))
-        return 1 if bad else 0
+        problems = verify_store(con, guard.root)
+        for line in problems:
+            print(line)
+        print(json.dumps({"checked": True, "bad": len(problems)}))
+        return 1 if problems else 0
     rows = con.execute("SELECT id FROM files WHERE file_name=?", (args.file_name,)).fetchall()
     if len(rows) != 1:
         print(

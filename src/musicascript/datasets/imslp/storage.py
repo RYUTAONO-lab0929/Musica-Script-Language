@@ -7,6 +7,7 @@ import plistlib
 import shutil
 import sqlite3
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -68,6 +69,7 @@ class StorageGuard:
     reserve_fraction: float = RESERVE_FRACTION
     allow_internal: bool = False  # tests only
     internal_probe: Callable[[Path], bool | None] = diskutil_internal
+    platform: str = sys.platform
 
     def __post_init__(self) -> None:
         # Resolve symlinks first: /Volumes/<boot volume> is a symlink to "/", and a root
@@ -75,8 +77,12 @@ class StorageGuard:
         self.root = Path(os.path.realpath(self.root))
         if not self.allow_internal:
             self.mount = volume_mount(self.root)
-            if self.internal_probe(self.mount) is True:
+            internal = self.internal_probe(self.mount)
+            if internal is True:
                 raise ValueError(f"{self.mount} is an internal disk (diskutil)")
+            if internal is None and self.platform == "darwin":
+                # Fail closed on macOS: unknown (not mounted, diskutil failed) is not external.
+                raise ValueError(f"could not confirm {self.mount} is external (diskutil)")
         else:
             self.mount = self.root
 

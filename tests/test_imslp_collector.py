@@ -11,6 +11,7 @@ import os
 import random
 import sqlite3
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 import urllib.response
@@ -608,7 +609,7 @@ def test_duplicate_file_names_across_works_all_get_metadata(tmp_path: Path) -> N
     assert [r[0] for r in rows] == [hashes_bytes(PDF)[0]] * 2
 
 
-def test_pages_without_revisions_are_marked_missing(tmp_path: Path) -> None:
+def test_pages_flagged_missing_are_marked_missing(tmp_path: Path) -> None:
     fake = FakeIMSLP()
 
     def gone(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
@@ -628,6 +629,42 @@ def test_pages_without_revisions_are_marked_missing(tmp_path: Path) -> None:
         guard=guard(tmp_path),
     )
     assert s["works_parsed"] == 1 and s["works_missing"] == 1 and s["works_listed_pending"] == 0
+
+
+def test_pages_cut_by_size_limit_stay_listed_and_are_retried(tmp_path: Path) -> None:
+    """MediaWiki omits content (and adds `continue`) when the response size limit is hit."""
+    fake = FakeIMSLP()
+    truncated = [True]
+
+    def limited(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if "pageids" in q and truncated[0]:
+            fake.calls.append(req.full_url)
+            pages: dict[str, object] = {}
+            for pid in q["pageids"].split("|"):
+                if pid == "1":
+                    pages[pid] = {
+                        "pageid": 1,
+                        "title": "P1",
+                        "revisions": [{"revid": 9, "*": WORK}],
+                    }
+                else:
+                    pages[pid] = {"pageid": int(pid), "title": f"P{pid}"}  # no content, no flag
+            body = {"continue": {"rvcontinue": "2|9", "continue": "||"}, "query": {"pages": pages}}
+            return 200, {}, json.dumps(body).encode()
+        return fake(req, timeout)
+
+    cfg = CollectorConfig(root=tmp_path, composers=["X"], max_works=None)
+    client = make_client(tmp_path, fake, [])
+    client.transport = limited
+    s = collect(cfg, client=client, guard=guard(tmp_path))
+    assert (s["works_parsed"], s["works_missing"], s["works_listed_pending"]) == (1, 0, 1)
+    assert sum("pageids" in u for u in fake.calls) == 2  # batch, then the left-out page again
+    truncated[0] = False  # next run: the server answers in full (incomplete answer not cached)
+    client = make_client(tmp_path, fake, [])
+    client.transport = limited
+    s = collect(cfg, client=client, guard=guard(tmp_path))
+    assert (s["works_parsed"], s["works_missing"], s["works_listed_pending"]) == (2, 0, 0)
 
 
 def test_verify_tiny_and_garbage_audio(tmp_path: Path) -> None:
@@ -661,12 +698,30 @@ def _blob(tmp_path: Path) -> Path:
     return tmp_path / "files" / sha[:2] / f"{sha}.pdf"
 
 
+def _no_rename_excl(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(collector_mod, "_rename_excl", lambda a, b: False)
+
+
+def test_store_file_publishes_by_exclusive_rename(tmp_path: Path) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert _blob(tmp_path).read_bytes() == PDF
+    assert not list((tmp_path / "files").rglob("*.part-*"))
+    if sys.platform == "darwin":  # renamex_np(RENAME_EXCL) never overwrites
+        other = tmp_path / "other"
+        other.write_bytes(b"x")
+        with pytest.raises(FileExistsError):
+            collector_mod._rename_excl(other, _blob(tmp_path))
+        assert _blob(tmp_path).read_bytes() == PDF
+
+
 def test_store_file_without_hard_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     g, con, fid, src = _file_row(tmp_path)
 
     def no_links(a: object, b: object) -> None:
         raise OSError(errno.EPERM, "Operation not permitted")  # exFAT / FAT
 
+    _no_rename_excl(monkeypatch)
     monkeypatch.setattr(os, "link", no_links)
     assert store_file(g, con, fid, src, "imported") == "stored"
     assert _blob(tmp_path).read_bytes() == PDF
@@ -677,11 +732,11 @@ def test_store_file_without_hard_links(tmp_path: Path, monkeypatch: pytest.Monke
 def test_store_file_race_is_duplicate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     g, con, fid, src = _file_row(tmp_path)
 
-    def racer(a: object, b: object) -> None:
+    def racer(a: object, b: object) -> bool:
         Path(str(b)).write_bytes(PDF)  # another writer won
         raise FileExistsError(errno.EEXIST, "exists")
 
-    monkeypatch.setattr(os, "link", racer)
+    monkeypatch.setattr(collector_mod, "_rename_excl", racer)
     assert store_file(g, con, fid, src, "imported") == "duplicate"
 
 
@@ -689,17 +744,53 @@ def test_store_file_removes_only_its_own_bad_blob(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     g, con, fid, src = _file_row(tmp_path)
+    _no_rename_excl(monkeypatch)
     monkeypatch.setattr(os, "link", lambda a, b: (_ for _ in ()).throw(OSError(errno.ENOTSUP, "")))
     monkeypatch.setattr(collector_mod, "_copy_exclusive", lambda a, b: b.write_bytes(b"bad"))
     with pytest.raises(CorruptFile, match="removed the new blob"):
         store_file(g, con, fid, src, "imported")
     assert not _blob(tmp_path).exists()
-    monkeypatch.undo()
-    _blob(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+
+
+def test_bad_referenced_blob_is_left_untouched(tmp_path: Path) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    rel = _blob(tmp_path).relative_to(tmp_path)
+    _blob(tmp_path).parent.mkdir(parents=True)
     _blob(tmp_path).write_bytes(b"pre-existing, wrong")
+    con.execute("UPDATE files SET local_path=? WHERE id=?", (str(rel), fid))
+    con.commit()
     with pytest.raises(CorruptFile, match="left untouched"):
         store_file(g, con, fid, src, "imported")
     assert _blob(tmp_path).read_bytes() == b"pre-existing, wrong"
+
+
+def test_truncated_orphan_blob_is_quarantined_and_replaced(tmp_path: Path) -> None:
+    """A crash during an exFAT copy can leave a partial, unreferenced blob."""
+    g, con, fid, src = _file_row(tmp_path)
+    _blob(tmp_path).parent.mkdir(parents=True)
+    _blob(tmp_path).write_bytes(PDF[:10])
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert _blob(tmp_path).read_bytes() == PDF
+    quarantined = list((tmp_path / "quarantine").iterdir())
+    assert [q.read_bytes() for q in quarantined] == [PDF[:10]]  # moved, never deleted
+
+
+def test_verify_reports_orphans_and_name_mismatch(tmp_path: Path) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    store_file(g, con, fid, src, "imported")
+    assert collector_mod.verify_store(con, tmp_path) == []
+    d = tmp_path / "files" / "ab"
+    d.mkdir()
+    (d / ("ab" + "0" * 62 + ".pdf")).write_bytes(PDF)  # name hash != content hash
+    (d / "leftover.pdf.part-123").write_bytes(b"x")
+    problems = collector_mod.verify_store(con, tmp_path)
+    assert sum(p.startswith("ORPHAN") for p in problems) == 2
+    assert any("does not match blob name" in p for p in problems)
+    _blob(tmp_path).write_bytes(PDF + b"tampered")
+    assert any(
+        p.startswith("BAD files/") and "sha256" in p
+        for p in collector_mod.verify_store(con, tmp_path)
+    )
 
 
 def test_downloads_skip_files_too_big_for_headroom(tmp_path: Path) -> None:
@@ -734,7 +825,11 @@ def test_storage_guard_realpath_and_internal_probe(
 ) -> None:
     with pytest.raises(ValueError, match="internal"):
         StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: True)
-    g = StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: None)
+    with pytest.raises(ValueError, match="could not confirm"):  # unknown on macOS: refuse
+        StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: None, platform="darwin")
+    g = StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: None, platform="linux")
+    assert g.mount == Path("/Volumes/Fake")
+    g = StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: False)
     assert g.mount == Path("/Volumes/Fake")
     real = tmp_path / "real"
     real.mkdir()
@@ -800,3 +895,23 @@ def test_section_index() -> None:
     assert idx.at(text.index("x")) == "A"
     assert idx.at(text.index("y")) == "A / B"
     assert idx.at(text.index("z")) == "C"
+
+
+def test_download_server_errors_in_a_row_stop_the_run(tmp_path: Path) -> None:
+    g = guard(tmp_path)
+    g.ensure_dirs()
+    con = open_db(tmp_path)
+    for i in range(4):
+        con.execute(
+            "INSERT INTO files(work_pageid, file_name, format, size_bytes, remote_url)"
+            " VALUES (1, ?, 'pdf', 10, ?)",
+            (f"f{i}.pdf", f"https://imslp.org/api.php?f={i}"),
+        )
+    con.commit()
+    client = make_client(tmp_path, _api_only((503, {}, b"")), [])
+    client.max_retries = 1
+    cfg = CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+    with pytest.raises(CollectorStopped, match="3 consecutive"):
+        collector_mod._downloads(client, g, con, cfg)
+    statuses = [r[0] for r in con.execute("SELECT status FROM files ORDER BY id")]
+    assert statuses == ["failed", "failed", "failed", "metadata"]

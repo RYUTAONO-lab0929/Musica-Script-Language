@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import fcntl
+import functools
 import json
 import logging
 import os
@@ -12,6 +14,7 @@ import re
 import shutil
 import signal
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -192,6 +195,23 @@ def _recording_year(f: dict[str, str]) -> str | None:
     return None
 
 
+def _incomplete_pages(data: dict[str, Any]) -> set[int]:
+    """Page ids returned without content and without a `missing`/`invalid` flag.
+
+    MediaWiki does this when the response size limit is hit (and adds `continue`); such
+    pages exist and must be asked for again, never marked missing.
+    """
+    out: set[int] = set()
+    for page in data["query"]["pages"].values():
+        if not isinstance(page, dict) or "pageid" not in page:
+            continue
+        if "missing" in page or "invalid" in page:
+            continue
+        if _revision_text(page) is None:
+            out.add(int(page["pageid"]))
+    return out
+
+
 def _parse_works(
     client: PoliteClient, guard: StorageGuard, con: sqlite3.Connection, name: str, cap: int | None
 ) -> None:
@@ -203,35 +223,50 @@ def _parse_works(
         ).fetchone()[0]
         pending = pending[: max(0, cap - done)]
     for i in range(0, len(pending), WORK_BATCH):
-        _checkpoint(guard)
         batch = pending[i : i + WORK_BATCH]
-        data = client.api(
-            {
-                "action": "query",
-                "prop": "revisions",
-                "rvprop": "content|ids",
-                "pageids": "|".join(map(str, batch)),
-            },
-            require=("query", "pages"),
-        )
-        seen: set[int] = set()
-        for page in data["query"]["pages"].values():
-            if not isinstance(page, dict) or "pageid" not in page:
-                continue
-            pid = int(page["pageid"])
-            text = None if "missing" in page else _revision_text(page)
-            if pid not in batch or text is None:
-                continue
-            seen.add(pid)
-            rev = page["revisions"][0]
-            _apply_work(con, pid, page.get("title", ""), rev.get("revid"), text)
-        for pid in batch:
-            if pid not in seen:  # deleted page or no readable revision: do not retry forever
-                con.execute(
-                    "UPDATE works SET status='missing', fetched_at=? WHERE pageid=?",
-                    (now_iso(), pid),
-                )
-        con.commit()
+        while batch:  # re-ask for pages left out by the response size limit
+            _checkpoint(guard)
+            unresolved = _parse_work_batch(client, con, batch)
+            if len(unresolved) >= len(batch):
+                if unresolved:  # no progress: leave them 'listed' for a later run
+                    log.warning("%d works returned without content; will retry", len(unresolved))
+                break
+            batch = unresolved
+
+
+def _parse_work_batch(client: PoliteClient, con: sqlite3.Connection, batch: list[int]) -> list[int]:
+    """Fetch and apply one batch; return page ids still unresolved (left 'listed')."""
+    data = client.api(
+        {
+            "action": "query",
+            "prop": "revisions",
+            "rvprop": "content|ids",
+            "pageids": "|".join(map(str, batch)),
+        },
+        require=("query", "pages"),
+        cache_if=lambda d: not _incomplete_pages(d),
+    )
+    wanted = set(batch)
+    for page in data["query"]["pages"].values():
+        if not isinstance(page, dict) or "pageid" not in page:
+            continue
+        pid = int(page["pageid"])
+        if pid not in wanted:
+            continue
+        if "missing" in page or "invalid" in page:  # deleted / invalid page: do not retry
+            con.execute(
+                "UPDATE works SET status='missing', fetched_at=? WHERE pageid=?", (now_iso(), pid)
+            )
+            wanted.discard(pid)
+            continue
+        text = _revision_text(page)
+        if text is None:
+            continue  # truncated by the response size limit: stays 'listed'
+        rev = page["revisions"][0]
+        _apply_work(con, pid, page.get("title", ""), rev.get("revid"), text)
+        wanted.discard(pid)
+    con.commit()
+    return [pid for pid in batch if pid in wanted]
 
 
 REDIRECT = re.compile(r"^\s*#REDIRECT\s*\[\[([^\]]+)\]\]", re.I)
@@ -460,30 +495,88 @@ def _copy_exclusive(src: Path, dest: Path) -> None:
         raise
 
 
-def _place_new(tmp: Path, dest: Path) -> bool:
-    """Put `tmp`'s content at `dest` without ever overwriting; True if we created `dest`."""
+RENAME_EXCL = 0x00000004  # <sys/stdio.h> on macOS
+
+
+def _rename_excl(src: Path, dest: Path) -> bool:
+    """Atomically rename without overwriting (macOS `renamex_np(RENAME_EXCL)`).
+
+    Returns False when unavailable/unsupported here; raises FileExistsError if `dest` exists.
+    """
+    fn = getattr(_libc(), "renamex_np", None) if sys.platform == "darwin" else None
+    if fn is None:
+        return False
+    if fn(os.fsencode(src), os.fsencode(dest), ctypes.c_uint(RENAME_EXCL)) == 0:
+        return True
+    err = ctypes.get_errno()
+    if err == errno.EEXIST:
+        raise FileExistsError(err, os.strerror(err), str(dest))
+    if err in _UNSUPPORTED:
+        return False
+    raise OSError(err, os.strerror(err), str(dest))
+
+
+@functools.cache
+def _libc() -> Any:
     try:
-        os.link(tmp, dest)  # fails if dest exists: never overwrite
+        return ctypes.CDLL(None, use_errno=True)
+    except OSError:
+        return None
+
+
+_UNSUPPORTED = (
+    errno.EPERM,
+    errno.ENOTSUP,
+    errno.EOPNOTSUPP,
+    errno.EXDEV,
+    errno.EMLINK,
+    errno.ENOSYS,
+    errno.EINVAL,
+)
+
+
+def _publish(tmp: Path, dest: Path) -> bool:
+    """Move the complete, fsynced `tmp` to `dest` without overwriting; True if we created it.
+
+    Order: atomic exclusive rename, then hard link, then (volumes with neither) an O_EXCL copy.
+    Only the last can leave a partial `dest` after a crash; such a blob is not referenced by
+    any row, `verify` reports it and the next store of that content quarantines it.
+    """
+    try:
+        if _rename_excl(tmp, dest):
+            _fsync_path(dest.parent, directory=True)
+            return True
+        try:
+            os.link(tmp, dest)
+        except OSError as exc:
+            if isinstance(exc, FileExistsError) or exc.errno not in _UNSUPPORTED:
+                raise
+            log.info("no exclusive rename or hard links here (%s); using exclusive copy", exc)
+            _copy_exclusive(tmp, dest)
     except FileExistsError:
         return False
-    except OSError as exc:
-        if exc.errno not in (
-            errno.EPERM,
-            errno.ENOTSUP,
-            errno.EOPNOTSUPP,
-            errno.EXDEV,
-            errno.EMLINK,
-            errno.ENOSYS,
-            errno.EINVAL,
-        ):
-            raise
-        log.info("hard links unsupported on this volume (%s); using exclusive copy", exc)
-        try:
-            _copy_exclusive(tmp, dest)
-        except FileExistsError:
-            return False
     _fsync_path(dest.parent, directory=True)
     return True
+
+
+def _quarantine(root: Path, blob: Path) -> Path:
+    """Move a bad, unreferenced blob aside (never delete). Returns its new path."""
+    qdir = root / "quarantine"
+    qdir.mkdir(exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    n = 0
+    while True:
+        target = qdir / f"{blob.name}.{stamp}.{n}"
+        try:
+            if not _rename_excl(blob, target):
+                if target.exists():
+                    raise FileExistsError(str(target))
+                os.rename(blob, target)  # same volume; target checked just above
+        except FileExistsError:
+            n += 1
+            continue
+        _fsync_path(qdir, directory=True)
+        return target
 
 
 def store_file(
@@ -503,6 +596,13 @@ def store_file(
     check_file(src, row["format"])
     rel = Path("files") / sha256[:2] / f"{sha256}.{row['format']}"
     dest = guard.root / rel
+    if dest.exists() and hashes(dest)[1] != sha256:
+        if _referenced(con, rel):
+            raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
+        # e.g. a partial copy left by a crash: nothing points at it, so move it aside
+        moved = _quarantine(guard.root, dest)
+        log.warning("quarantined unreferenced bad blob %s -> %s", rel, moved)
+        log_event(con, "warning", "quarantined bad blob", json.dumps({"blob": str(rel)}))
     created = False
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -510,7 +610,7 @@ def store_file(
         try:
             shutil.copyfile(src, tmp)
             _fsync_path(tmp)
-            created = _place_new(tmp, dest)  # False: another writer created it meanwhile
+            created = _publish(tmp, dest)  # False: another writer created it meanwhile
         finally:
             tmp.unlink(missing_ok=True)
     if hashes(dest)[1] != sha256:
@@ -525,6 +625,65 @@ def store_file(
     )
     con.commit()
     return outcome
+
+
+def _referenced(con: sqlite3.Connection, rel: Path) -> bool:
+    return (
+        con.execute("SELECT 1 FROM files WHERE local_path=? LIMIT 1", (str(rel),)).fetchone()
+        is not None
+    )
+
+
+_BLOB_NAME = re.compile(r"^[0-9a-f]{64}\.[A-Za-z0-9]+$")
+
+
+def verify_store(con: sqlite3.Connection, root: Path) -> list[str]:
+    """Re-check stored files; return problems (empty list = all good).
+
+    Checks every referenced blob (SHA-256 and format), and every file under ``files/``:
+    unreferenced blobs (orphans, e.g. left by a crash), leftover ``.part-*`` temp files and
+    blobs whose content hash does not match their name.
+    """
+    problems: list[str] = []
+    digests: dict[str, str] = {}
+
+    def sha(path: Path) -> str:
+        key = str(path)
+        if key not in digests:
+            digests[key] = hashes(path)[1]
+        return digests[key]
+
+    referenced: set[str] = set()
+    stored = con.execute(
+        "SELECT DISTINCT sha256, local_path, format FROM files WHERE sha256 IS NOT NULL"
+    ).fetchall()
+    for r in stored:
+        referenced.add(r["local_path"])
+        p = root / r["local_path"]
+        try:
+            if sha(p) != r["sha256"]:
+                raise CorruptFile("sha256 mismatch")
+            check_file(p, r["format"])
+        except (OSError, RuntimeError, CorruptFile) as exc:
+            problems.append(f"BAD {r['local_path']}: {exc}")
+    files_dir = root / "files"
+    if files_dir.is_dir():
+        for p in sorted(files_dir.rglob("*")):
+            if not p.is_file() or p.is_symlink():
+                continue
+            rel = str(p.relative_to(root))
+            if rel not in referenced:
+                problems.append(f"ORPHAN {rel}: not referenced by any file row")
+            if not _BLOB_NAME.match(p.name):
+                if rel in referenced:
+                    problems.append(f"BAD {rel}: unexpected blob name")
+                continue
+            try:
+                if sha(p) != p.name.split(".", 1)[0]:
+                    problems.append(f"BAD {rel}: content hash does not match blob name")
+            except OSError as exc:
+                problems.append(f"BAD {rel}: {exc}")
+    return problems
 
 
 def _downloads(
@@ -551,6 +710,7 @@ def _downloads(
         tmp = guard.root / "incoming" / f"dl-{r['id']}.{r['format']}"
         try:
             body = client.get(r["remote_url"])
+            client.failure_streak = 0
             if len(body) > guard.headroom():
                 _skip_space(con, r["id"], len(body))
                 continue
@@ -559,9 +719,13 @@ def _downloads(
         except RobotsDisallowed:
             con.execute("UPDATE files SET status='blocked_robots' WHERE id=?", (r["id"],))
         except (FetchError, CorruptFile, OSError) as exc:
-            if isinstance(exc, FetchError) and exc.status in STOP_STATUSES:
-                raise CollectorStopped(f"server refused access ({exc}); stopping") from exc
             con.execute("UPDATE files SET status='failed', error=? WHERE id=?", (str(exc), r["id"]))
+            con.commit()
+            if isinstance(exc, FetchError):
+                if exc.status in STOP_STATUSES:
+                    raise CollectorStopped(f"server refused access ({exc}); stopping") from exc
+                if is_transient(exc):
+                    client.record_failure(exc)  # 5xx/network in a row: safe stop
         finally:
             with contextlib.suppress(OSError):
                 tmp.unlink(missing_ok=True)

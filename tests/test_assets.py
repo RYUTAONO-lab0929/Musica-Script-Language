@@ -322,6 +322,135 @@ def test_sampler_renders_registry_asset(env: tuple[Path, Path]) -> None:
     assert peak > 0.05 and rms > 0.01
 
 
+def test_symlinks_inside_bundles_not_followed(env: tuple[Path, Path], tmp_path: Path) -> None:
+    _, lib = env
+    outside = tmp_path / "outside_bundle"
+    _plist(
+        outside / "Contents" / "Info.plist",
+        {"CFBundleName": "Leaked", "CFBundleIdentifier": "com.outside.leak"},
+    )
+    evil = lib / "Plugins" / "Evil.vst3"
+    evil.mkdir()
+    (evil / "Contents").symlink_to(outside / "Contents", target_is_directory=True)
+    evil2 = lib / "Plugins" / "Evil2.component" / "Contents"
+    evil2.mkdir(parents=True)
+    (evil2 / "Info.plist").symlink_to(outside / "Contents" / "Info.plist")
+    _scan()
+    items = _by_name()
+    assert items["Evil"]["meta"] == {"info_plist": False}
+    assert items["Evil2"]["meta"] == {"info_plist": False}
+    with assets.connect() as con:
+        assert "leak" not in json.dumps(assets.list_assets(con)).lower()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
+def test_fifo_with_audio_extension_is_skipped_quickly(env: tuple[Path, Path]) -> None:
+    import time
+
+    _, lib = env
+    os.mkfifo(lib / "Samples" / "pipe.wav")
+    os.mkfifo(lib / "Plugins" / "pipe.vst3")
+    os.mkfifo(lib / "Racks" / "pipe.adg")
+    t0 = time.monotonic()
+    _scan()
+    assert time.monotonic() - t0 < 10
+    assert "pipe" not in _by_name()
+    # a registry entry pointed at a FIFO must be refused by the loader, not hang it
+    aid = _by_name()["tone"]["id"]
+    with assets.connect() as con:
+        con.execute(
+            "UPDATE assets SET abs_path = ? WHERE id = ?", (str(lib / "Samples" / "pipe.wav"), aid)
+        )
+    t0 = time.monotonic()
+    with pytest.raises(assets.AssetError):
+        assets.load_asset(aid, 48000)
+    assert time.monotonic() - t0 < 10
+
+
+def test_missing_root_or_errors_keep_registry_entries(
+    env: tuple[Path, Path], tmp_path: Path
+) -> None:
+    _, lib = env
+    (first,) = _scan()
+    n = len(first.assets)
+    hidden = tmp_path / "unmounted"
+    lib.rename(hidden)  # root disappears (e.g. external drive unplugged)
+    (res,) = _scan()
+    assert res.errors == 1 and res.assets == []
+    with assets.connect() as con:
+        assert len(assets.list_assets(con)) == n
+    hidden.rename(lib)
+    # an unreadable sub-directory is an error too: nothing gets deleted
+    (lib / "Samples" / "tone.wav").unlink()
+    locked = lib / "Racks"
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("running with privileges that ignore permissions")
+        (res,) = _scan()
+        assert res.errors >= 1
+        with assets.connect() as con:
+            assert len(assets.list_assets(con)) == n
+    finally:
+        locked.chmod(0o755)
+    (res,) = _scan()  # clean scan: the vanished file is removed now
+    assert res.errors == 0
+    with assets.connect() as con:
+        assert len(assets.list_assets(con)) == n - 1
+
+
+def test_file_cap_enforced_within_flat_directory(env: tuple[Path, Path], tmp_path: Path) -> None:
+    flat = tmp_path / "flat"
+    flat.mkdir()
+    for i in range(50):
+        (flat / f"k{i:03d}.nki").write_bytes(b"x")
+    res = assets.scan_root(assets.Root("flat", flat), max_files=10)
+    assert res.truncated
+    assert res.files_seen == 10
+    assert len(res.assets) == 10
+
+
+def test_loader_cache_bounded_by_bytes(env: tuple[Path, Path]) -> None:
+    from musicascript.assets import loader
+
+    _scan()
+    ids = [_by_name()[n]["id"] for n in ("tone", "mono")]
+    cache = loader._ByteBoundedCache(max_bytes=300_000)
+    orig = loader._cache
+    loader._cache = cache
+    try:
+        for sr in (22050, 44100, 48000, 96000):
+            for aid in ids:
+                assets.load_asset(aid, sr)
+                assert cache.nbytes <= 300_000
+    finally:
+        loader._cache = orig
+
+
+def test_resolve_path_uses_the_assets_own_root(env: tuple[Path, Path], tmp_path: Path) -> None:
+    home, lib = env
+    _scan()
+    aid = _by_name()["tone"]["id"]
+    # same directory allow-listed under another label: the asset's own root label is gone
+    _write_config(home, {"renamed": lib})
+    with pytest.raises(assets.AssetError, match="outside"):
+        assets.resolve_path(aid)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "file:///Volumes/x/y.wav",
+        "C:\\Users\\me\\x.wav",
+        "see D:/Samples/kick.wav",
+        "\\\\server\\share",
+    ],
+)
+def test_public_scrub_catches_urls_and_windows_paths(value: str) -> None:
+    pub = assets.to_public({"id": "x", "kind": "audio", "name": "n", "meta": {"v": value}})
+    assert pub["meta"]["v"] == "<redacted>"
+
+
 @pytest.mark.local_only
 def test_local_scan_real_vst3_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real = Path("/Library/Audio/Plug-Ins/VST3")

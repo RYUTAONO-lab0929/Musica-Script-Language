@@ -2,7 +2,9 @@
 
 Guarantees:
 - only allow-listed roots are walked; symlinks are never followed (nor recorded);
-- files are opened read-only (`open(..., "rb")` / `soundfile.info`); nothing is written in a root;
+- every path component below the root is `lstat`-ed and symlinks are rejected;
+- only regular files are opened (FIFOs/devices are skipped), read-only, with O_NOFOLLOW;
+- nothing is written in a root;
 - walking is bounded by a file-count cap and a depth cap.
 
 Plugin parameters are *not* read here: they are unknown until a real plugin host reports them.
@@ -13,6 +15,9 @@ from __future__ import annotations
 import hashlib
 import os
 import plistlib
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -57,11 +62,61 @@ def asset_id(kind: str, root_label: str, rel_path: str) -> str:
     return f"{kind}_{h[:20]}"
 
 
-def _read_plist(path: Path) -> dict[str, Any] | None:
+_OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+
+
+def safe_lstat(base: Path, p: Path) -> os.stat_result | None:
+    """lstat every component from `base` down to `p`; None if any is a symlink or missing,
+    or if `p` is not inside `base`."""
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLIST_BYTES:
-            return None
-        with path.open("rb") as f:
+        rel = p.relative_to(base)
+    except ValueError:
+        return None
+    cur = base
+    st: os.stat_result | None = None
+    try:
+        for part in rel.parts:
+            if part in ("..", "."):
+                return None
+            cur = cur / part
+            st = cur.lstat()
+            if stat.S_ISLNK(st.st_mode):
+                return None
+    except OSError:
+        return None
+    return st
+
+
+@contextmanager
+def open_regular(base: Path, p: Path) -> Iterator[Any]:
+    """Open `p` read-only if it is a regular, non-symlinked file inside `base`.
+
+    Raises OSError otherwise. O_NONBLOCK keeps a FIFO from blocking; the fstat check then
+    rejects it before any read.
+    """
+    st = safe_lstat(base, p)
+    if st is None or not stat.S_ISREG(st.st_mode):
+        raise OSError(f"not a regular file inside its root: {p.name}")
+    fd = os.open(p, _OPEN_FLAGS)
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+            raise OSError(f"file changed while opening: {p.name}")
+        if hasattr(os, "set_blocking"):
+            os.set_blocking(fd, True)
+        f = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with f:
+        yield f
+
+
+def _read_plist(base: Path, path: Path) -> dict[str, Any] | None:
+    try:
+        with open_regular(base, path) as f:
+            if os.fstat(f.fileno()).st_size > MAX_PLIST_BYTES:
+                return None
             data = plistlib.load(f)
     except (OSError, ValueError, plistlib.InvalidFileException):
         return None
@@ -81,8 +136,8 @@ def _fourcc(v: Any) -> str | None:
     return None
 
 
-def _bundle_meta(path: Path, kind: str) -> tuple[str | None, dict[str, Any]]:
-    info = _read_plist(path / "Contents" / "Info.plist")
+def _bundle_meta(base: Path, path: Path, kind: str) -> tuple[str | None, dict[str, Any]]:
+    info = _read_plist(base, path / "Contents" / "Info.plist")
     if info is None:
         return None, {"info_plist": False}
     meta: dict[str, Any] = {"info_plist": True}
@@ -115,10 +170,11 @@ def _bundle_meta(path: Path, kind: str) -> tuple[str | None, dict[str, Any]]:
     return name, meta
 
 
-def _audio_meta(path: Path) -> dict[str, Any]:
+def _audio_meta(base: Path, path: Path) -> dict[str, Any]:
     try:
-        info = sf.info(str(path))
-    except (RuntimeError, OSError, ValueError):
+        with open_regular(base, path) as f:
+            info = sf.info(f)
+    except (RuntimeError, OSError, ValueError, TypeError):
         return {"readable": False}
     return {
         "readable": True,
@@ -155,40 +211,59 @@ def scan_root(root: Root, max_files: int = MAX_FILES, max_depth: int = MAX_DEPTH
             )
         )
 
-    if not base.is_dir() or base.is_symlink():
-        return ScanResult(root.label, [], 0, False, 1)
+    try:
+        base_st = base.lstat()
+    except OSError:
+        base_st = None
+    if base_st is None or not stat.S_ISDIR(base_st.st_mode):
+        # missing / unmounted / not a directory: report as an error so nothing gets deleted
+        return ScanResult(root.label, [], 0, True, 1)
+
+    def budget() -> bool:
+        nonlocal seen, truncated
+        if seen >= max_files:
+            truncated = True
+            return False
+        seen += 1
+        return True
 
     for dirpath, dirnames, filenames in os.walk(base, followlinks=False, onerror=on_error):
         d = Path(dirpath)
+        if safe_lstat(base, d) is None and d != base:
+            dirnames[:] = []
+            continue
         depth = len(d.relative_to(base).parts)
         keep: list[str] = []
         for dn in sorted(dirnames):
-            seen += 1
+            if not budget():
+                break
             p = d / dn
-            if p.is_symlink():
+            st = safe_lstat(base, p)
+            if st is None or not stat.S_ISDIR(st.st_mode):
                 continue
             ext = p.suffix.lower()
             if ext in BUNDLE_KINDS:
                 kind = BUNDLE_KINDS[ext]
-                name, meta = _bundle_meta(p, kind)
+                name, meta = _bundle_meta(base, p, kind)
                 record(p, kind, name, meta)
                 continue  # never descend into plugin bundles
             if depth + 1 < max_depth:
                 keep.append(dn)
-        dirnames[:] = keep
+        dirnames[:] = [] if truncated else keep
         for fn in sorted(filenames):
-            seen += 1
+            if truncated or not budget():
+                break
             p = d / fn
-            if p.is_symlink():
-                continue
+            st = safe_lstat(base, p)
+            if st is None or not stat.S_ISREG(st.st_mode):
+                continue  # symlinks, FIFOs, sockets, devices
             ext = p.suffix.lower()
             if ext in AUDIO_EXTS:
-                record(p, "audio", None, _audio_meta(p))
+                record(p, "audio", None, _audio_meta(base, p))
             elif ext in FILE_KINDS:
                 record(p, FILE_KINDS[ext], None, {})
             elif ext == ".vst3":  # single-file VST3 (non-bundle layout)
                 record(p, "vst3", None, {"info_plist": False})
-        if seen >= max_files:
-            truncated = True
+        if truncated:
             break
     return ScanResult(root.label, assets, seen, truncated, errors)

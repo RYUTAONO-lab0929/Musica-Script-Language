@@ -36,7 +36,9 @@ CREATE INDEX IF NOT EXISTS assets_root ON assets(root_label);
 CREATE INDEX IF NOT EXISTS assets_kind ON assets(kind);
 """
 
-_ABS_PATH_RE = re.compile(r"^[/~]|(^|[\s\"'=])(~?/[^/\s]+/|[A-Za-z]:\\|\\\\)")
+_ABS_PATH_RE = re.compile(
+    r"^[/~]|(^|[\s\"'=(])(~?/[^/\s]+/|\\\\)|[A-Za-z]:[\\/]|file:/", re.IGNORECASE
+)
 
 
 @contextmanager
@@ -54,8 +56,9 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
 
 
 def store_scan(con: sqlite3.Connection, result: ScanResult) -> None:
-    """Upsert scanned assets. Assets of this root that disappeared are removed,
-    unless the scan was truncated (then we cannot know)."""
+    """Upsert scanned assets. Assets of this root that disappeared are removed, unless the
+    scan was truncated or hit errors (missing/unmounted root, unreadable dirs): then we
+    cannot know, and existing entries are kept."""
     now = time.time()
     con.executemany(
         """INSERT INTO assets (id, kind, name, root_label, rel_path, abs_path, meta_json,
@@ -70,7 +73,7 @@ def store_scan(con: sqlite3.Connection, result: ScanResult) -> None:
             for a in result.assets
         ],
     )
-    if not result.truncated:
+    if not result.truncated and result.errors == 0:
         con.execute(
             "DELETE FROM assets WHERE root_label = ? AND scanned_at < ?",
             (result.root_label, now),

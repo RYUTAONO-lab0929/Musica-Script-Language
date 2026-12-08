@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 01:23 JST (earlier entries were stamped with a wrong, later time) by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 02:05 JST by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -19,12 +19,16 @@ _Last updated: 2026-12-09 01:23 JST (earlier entries were stamped with a wrong, 
 - PR #53: sample analysis + natural-language asset search (#21), numpy/scipy only (ADR-0006).
 - PR #55: post-tonal tools (#14): pcset, serial, modes, isorhythm, tuning intervals. Follow-up #59.
 - PR #56: persistent job history (#44): server lock, retention, redaction. Follow-up #61.
+- PR #66: Hypothesis property tests (#6) + 4 bug fixes (tempo ramp precision, EDO tie rounding half-up, compiler range diagnostics, non-finite IR floats). Follow-up #68; grammar bugs #60/#63 pinned as strict xfails.
+- PR #64: audio material processing F2 (#22): slicing, loop xfade, varispeed, phase-vocoder stretch/pitch; IR 0.4.0.
+- PR #65: Machaut + Bach profiles (#17), 13 verified sources, Bach chorale stats from music21 (opt-in `corpus` extra, ADR-0007).
+- PR #72: fixed flaky test_one_server_per_home (#69).
 
-## In flight (4 agents, each in its own worktree)
-- #6 Hypothesis property tests (test/6-property-tests).
-- #22 audio material processing F2 (feat/22-audio-material).
-- #17 Machaut/Bach profiles (feat/17-machaut-bach-profiles): check citations and corpus licenses carefully in review.
-- #7 language v0.2 (feat/7-language-v0.2): sections, seeded choose, pure def with limits, per-note params.
+## In flight
+- #7 language v0.2 (PR #70): fixes for adversarial-program findings pushed; IR re-versioned to 0.5.0; in re-review.
+- #31 exports (PR #71): fixing review (schema-version test after main merge, tempo ramp clamp + onset warning, PDF/symlink hardening). Don't run MuseScore/LilyPond in tests (they write app settings under HOME).
+- #61 (PR #67): approved; needs main merged for green CI.
+- #29 UI Composition Studio (Nuxt, feat/29-ui-studio), #26 multi-role AI agent (feat/26-multi-role-agent, one capped real claude-code run), #19 Hindustani raga profile (feat/19-hindustani-raga).
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.
@@ -37,7 +41,7 @@ _Last updated: 2026-12-09 01:23 JST (earlier entries were stamped with a wrong, 
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#31 (exports), #15 (canon/fugue), #18/#19 profiles, #26/#27 AI agent + evaluation, #29/#30 UI, #48, #52, #57, #59, #61.
+#15 canon/fugue (after #7), #18 profiles, #27 evaluation v2, #30 UI, #32 demo works, #5, #60, #63, #68, #59, #57, #52, #48, #41.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

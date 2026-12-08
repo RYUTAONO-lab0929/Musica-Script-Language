@@ -40,6 +40,10 @@ MAX_PARAM_UNITS = 200_000  # per-note parameter size summed over all IR events
 MAX_CHORD_NOTES = 64  # pitches in one chord
 MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
 MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
+# #78: size limits on what the IR copies. A section name is written into every `form` instance,
+# and an audio `cuts:` list into every event that uses it.
+MAX_NAME_LEN = 64  # characters of a section or part name (MS209)
+MAX_SLICE_TIMES = 200_000  # audio `cuts:` entries summed over all IR events (MS298)
 BUILTIN_FUNCTIONS = (
     "transpose",
     "retrograde",
@@ -194,6 +198,13 @@ class _Ctx:
     over_duration_reported: bool = False
     param_units: int = 0  # per-note parameter size written to the IR so far
     reported: set[tuple[str, A.Span]] = field(default_factory=set)  # once-per-location diags
+    slice_times: int = 0  # audio slice cut times written to the IR so far
+    # #78: identical diagnostics (a section played many times by `form` repeats every error
+    # of its material) are kept once; `n_errors` still counts every reported error, so code
+    # can ask "did this step report an error?" even when the diagnostic was a duplicate.
+    seen_diags: set[tuple[str, str, str, A.Span]] = field(default_factory=set)
+    n_errors: int = 0
+    failed_audio: set[tuple[A.Span, str]] = field(default_factory=set)  # (call site, part inst)
 
     def tick(self, depth: int, span: A.Span) -> None:
         """Count one evaluation step; stop compilation when a limit is exceeded."""
@@ -233,10 +244,17 @@ class _Ctx:
             )
 
     def err(self, code: str, msg: str, span: A.Span = (0, 0), hint: str | None = None) -> None:
-        self.diags.append(Diagnostic(code, "error", msg, span[0], span[1], hint))
+        self.n_errors += 1
+        self._add(Diagnostic(code, "error", msg, span[0], span[1], hint))
 
     def warn(self, code: str, msg: str, span: A.Span = (0, 0), hint: str | None = None) -> None:
-        self.diags.append(Diagnostic(code, "warning", msg, span[0], span[1], hint))
+        self._add(Diagnostic(code, "warning", msg, span[0], span[1], hint))
+
+    def _add(self, d: Diagnostic) -> None:
+        key = (d.code, d.severity, d.message, (d.line, d.column))
+        if key not in self.seen_diags:
+            self.seen_diags.add(key)
+            self.diags.append(d)
 
 
 # ---------------------------------------------------------------- public API
@@ -275,6 +293,7 @@ def compile_piece(
     ctx.seed = _seed(piece, seed, ctx)
     ctx.defs = _defs(piece, ctx)
     ctx.choose_sites = _choose_sites(piece)
+    _check_names(piece, ctx)
 
     instruments: list[IR.DeviceDef] = []
     inst_ids: set[str] = set()
@@ -429,6 +448,21 @@ def compile_piece(
 
 
 # ---------------------------------------------------------------- declarations
+def _check_names(piece: A.Piece, ctx: _Ctx) -> None:
+    """MS209: section and part names are copied into the IR (a section name into every
+    `form` instance), so their length is capped. The message does not repeat the name."""
+    decls: list[tuple[str, A.PartDecl | A.SectionDecl]] = [("part", p) for p in piece.parts]
+    decls += [("section", s) for s in piece.sections]
+    for kind, decl in decls:
+        if len(decl.name) > MAX_NAME_LEN:
+            ctx.err(
+                "MS209",
+                f"{kind} name is {len(decl.name)} characters long (limit {MAX_NAME_LEN})",
+                decl.span,
+                "use a shorter name",
+            )
+
+
 def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if call is None:
         return IR.Tuning(kind="edo", divisions=12, reference_hz=440.0)
@@ -1502,7 +1536,7 @@ def _audio_event(
     """Compile `audio(...)`. Asset-time arguments (offset, length, cuts, fades, xfade) are
     seconds of the asset; `dur` is piece time and may be in beats (measured at the event)."""
     span = call.span
-    n_err = len(ctx.diags)
+    n_err = ctx.n_errors
     if inst.kind.startswith("plugin."):
         ctx.err(
             "MS294",
@@ -1550,14 +1584,14 @@ def _audio_event(
             dur = None
     elif length is not None and sl is None and not loop:
         dur = length * stretch / rate  # the whole region, time-stretched
-    elif not any(d.severity == "error" for d in ctx.diags[n_err:]):
+    elif ctx.n_errors == n_err:
         ctx.err(
             "MS293",
             "audio() needs dur: here (the material length is only known when rendering)",
             span,
             "add dur: <time>, or give length: without slicing or looping",
         )
-    if dur is None or asset is None or any(d.severity == "error" for d in ctx.diags[n_err:]):
+    if dur is None or asset is None or ctx.n_errors != n_err:
         return None
     _audio_clamp_warnings(args, dur, length, sl, loop, ctx)
     try:
@@ -1614,11 +1648,29 @@ def _place(
         vel = min(max(vel, 0.0), 1.0)
     audio_call = _audio_call(ev.expr, ctx)
     if audio_call is not None:
+        site = (audio_call.span, inst.id)
+        if site in ctx.failed_audio:
+            return  # its errors are reported; don't validate it again for every repetition
         aev = _audio_event(audio_call, start, vel, inst, ctx)
-        if aev is not None:
+        if aev is None:
+            ctx.failed_audio.add(site)
+        else:
             if start + aev.dur > MAX_DURATION_S:
                 ctx.over_duration("event", span)
                 return
+            if aev.slice is not None and aev.slice.times:
+                ctx.slice_times += len(aev.slice.times)
+                if ctx.slice_times > MAX_SLICE_TIMES:
+                    raise _LimitExceeded(
+                        Diagnostic(
+                            "MS298",
+                            "error",
+                            f"audio() cuts: lists exceed {MAX_SLICE_TIMES} times in all",
+                            audio_call.span[0],
+                            audio_call.span[1],
+                            "long cuts: lists on many events; use slice: n, of: k or fewer cuts",
+                        )
+                    )
             ref = IR.SourceRef(line=span[0], beat=round(ctx.tempo.beats(start), 6))
             events.append(aev.model_copy(update={"source": ref}))
             ctx.n_events += 1

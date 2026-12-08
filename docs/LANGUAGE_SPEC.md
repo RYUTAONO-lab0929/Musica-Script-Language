@@ -333,6 +333,8 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | Per-note parameter size in the whole IR | 200 000 units (numbers + list elements + text/16 bytes) (MS272) |
 | Pitches per chord | 64 (MS908) |
 | Section instances played by the form | 2 000 (each `* n` ≤ 2 000) |
+| Section and part name length | 64 characters (MS209; a section name is copied into every `form` instance of the IR) |
+| `audio()` `cuts:` entries in the whole IR | 200 000 (MS298; one list holds at most 4 095, and it is copied into every event that uses it) |
 | Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |
 
@@ -343,6 +345,11 @@ repeatedly transposes a 50 000-note `let` inside doubly recursive `def`s stops a
 measurements, not guarantees for other machines. The budget leaves room for v0.1-style programs at the event limit:
 24 `repeat 2000` statements of `transpose(m, k)` (48 000 notes) take 480 001 steps, under a quarter of the budget
 (tested). Number literals that overflow a 64-bit float are rejected when parsing (MS002).
+
+Identical diagnostics (same code, severity, message and source location) are reported once per compilation: a
+section played many times by `form`, or a `repeat`, would otherwise repeat every error and warning of its material.
+An `audio()` call that has failed is not checked again for the same part, so its errors appear once and the
+compiler does not redo the work for every repetition (#78).
 
 ## 6. Diagnostics
 
@@ -356,6 +363,7 @@ measurements, not guarantees for other machines. The budget leaves room for v0.1
 | MS206 | `elevation`/`distance` without `speakers`, or `pan` with `speakers` |
 | MS207 | (warning) `elevation` on a horizontal layout does not change the standalone render |
 | MS208 | plugin bus effect in a piece with more than 2 channels |
+| MS209 | section or part name longer than 64 characters |
 | MS210–211 | tuning / tempo errors |
 | MS212 | seed is not an integer in 0..2^53−1 |
 | MS220–226 | device kind / parameter / type / range errors |
@@ -382,6 +390,7 @@ measurements, not guarantees for other machines. The budget leaves room for v0.1
 | MS294 | `audio()` on a part with a `plugin.*` instrument |
 | MS296 | (warning) `audio()` fade longer than half of `dur`, or loop `xfade` longer than half the looped material: shortened at render time |
 | MS297 | (warning) `audio()` `pitch:` given as a bare whole number ≥ 2: read as a frequency ratio |
+| MS298 | `audio()` `cuts:` lists exceed 200 000 times summed over all events (compilation stops) |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
 | MS310 | `form` names an unknown section |

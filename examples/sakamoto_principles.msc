@@ -1,0 +1,51 @@
+// Inspired by principles documented in profile composer.sakamoto (late period): layers that
+// are deliberately not in sync (loops of unrelated lengths), a "piano" whose notes are each
+// slightly out of tune, environmental noise as material, few notes with long resonance, and
+// an ending left to decay into the room. Our own material; not an imitation of any recording.
+piece "Not in sync (principles study)" {
+  meta { seed: 18, style: "ambient" }
+  tempo 60
+  tuning edo(12, a4: 440hz)
+  length 36s
+
+  instrument piano = synth.additive(partials: [1, 0.6, 0.3, 0.18, 0.1, 0.05], inharmonicity: 0.004, decay: 7s, release: 2.5s)
+  instrument pad = synth.subtractive(wave: "saw", cutoff: 500hz, resonance: 0.15, attack: 4s, release: 6s)
+  instrument rain = synth.granular(source: "noise", grain: 25ms, density: 30, jitter: 0.8, spread: 0.9)
+  instrument hiss = synth.noise(color: "brown", cutoff: 900hz, attack: 3s, release: 5s)
+  bus room = fx.reverb(size: 0.9, damp: 0.5, mix: 0.35) | fx.lowpass(cutoff: 9kHz) {
+    reverb.mix: curve(0s: 0.3, 26s: 0.35, 36s: 0.6) interp smooth
+  }
+
+  // three piano loops with periods 4.1 s, 5.3 s and 6.7 s: they never line up the same way twice
+  // within the piece. Each note is detuned by its own amount (cents), as if tuned by weather.
+  part piano_a on piano -> room {
+    repeat 6 every 4.1s from 0s: seq [transpose(seq [A3:1s], -14c), transpose(seq [E4:1s], 19c)] vel 0.45
+    pan: -0.35
+  }
+  part piano_b on piano -> room {
+    repeat 5 every 5.3s from 2.3s: seq [transpose(seq [C#5:1.5s], -22c), rest:0.5s, transpose(seq [B4:1s], 17c)] vel 0.35
+    pan: 0.3
+  }
+  part piano_c on piano -> room {
+    repeat 3 every 6.7s from 3.1s: seq [transpose(seq [F#2:2s], 12c)] vel 0.4
+    pan: 0
+  }
+
+  part drone on pad -> room {
+    at 0s: tone 24s at A1 vel 0.4
+    cutoff: curve(0s: 300hz, 12s: 900hz, 24s: 250hz) interp exp
+    gain: -12dB
+  }
+
+  // environmental layer: rain-like grains thinning out, plus a low hiss
+  part weather on rain -> room {
+    at 0s: tone 30s vel 0.35
+    density: curve(0s: 40, 20s: 15, 30s: 2) interp exp
+    gain: -22dB
+  }
+  part air on hiss {
+    at 0s: tone 28s vel 0.3
+    gain: -26dB
+  }
+  // last notes at ~26 s; the remaining time is resonance and room only
+}

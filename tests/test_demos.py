@@ -8,6 +8,7 @@ claims on that audio.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import sys
@@ -182,6 +183,11 @@ def test_takemitsu_panels_use_their_collections() -> None:
         pcs = [n.midi % 12 for n in t.melodic_line()]
         for i in range(len(pcs) - 2):
             assert set(pcs[i : i + 3]) != SEA_PCS, (t.id, i)
+    # simultaneities too: at no attack do the notes sounding together (all parts) contain it
+    notes = [n for t in view.tracks for n in t.notes]
+    for at in sorted({n.start for n in notes}):
+        sounding = {n.midi % 12 for n in notes if n.start <= at < n.end}
+        assert not SEA_PCS <= sounding, (at, sorted(sounding))
 
 
 def test_granular_isorhythm_uses_no_note_names_or_midi() -> None:
@@ -229,6 +235,72 @@ def test_hindustani_demo_checks() -> None:
     # the low stroke marks the tali vibhags only: never the khali vibhag ("0")
     assert set(bayan["per_vibhag_label"]) == {"x", "2", "3"}
     assert all(p["offset"] == "0" for p in bayan["positions"])
+    # the same facts are declared in demo.toml and evaluated by build.py
+    assert theka["expectations"] == {"all_on_matra": True}
+    assert bayan["expectations"] == {"all_on_matra": True, "no_onsets_in": ["0"]}
+    assert theka["expectation_failures"] == bayan["expectation_failures"] == []
+    assert "expectations" not in rep["tala"]["gat"]
+
+
+def test_failing_tala_expectation_fails_validation() -> None:
+    demo = _demo(10)
+    ir = build.build_ir(demo)
+    # the gat has onsets between matras and in the khali vibhag
+    gat = {"track": "gat", "tala": "jhaptal", "sam_beat": 36}
+    strict = dataclasses.replace(
+        demo, tala_checks=({**gat, "all_on_matra": True, "no_onsets_in": ["0"]},)
+    )
+    rep = build.validation(strict, ir)
+    assert not rep["passed"]
+    failures = rep["tala"]["gat"]["expectation_failures"]
+    assert [f.split(":")[0] for f in failures] == ["all_on_matra", "no_onsets_in '0'"]
+    # a label the tal does not have is a failure, not a vacuous pass
+    typo = dataclasses.replace(demo, tala_checks=({**gat, "no_onsets_in": ["O"]},))
+    rep = build.validation(typo, ir)
+    assert not rep["passed"]
+    assert "not a vibhag label" in rep["tala"]["gat"]["expectation_failures"][0]
+    assert build.validation(dataclasses.replace(demo, tala_checks=(gat,)), ir)["passed"]
+
+
+def _write_demo(tmp_path: Path, checks: str) -> Path:
+    d = tmp_path / "99-probe"
+    d.mkdir()
+    toml = d / "demo.toml"
+    toml.write_text(
+        'number = 99\nslug = "probe"\ntitle = "probe"\nsource = "probe.msc"\n' + checks,
+        encoding="utf-8",
+    )
+    return toml
+
+
+@pytest.mark.parametrize(
+    ("checks", "message"),
+    [
+        ('tala_checks = [{track = "t", tala = "jhaptal", sambeat = 36}]', "unknown key"),
+        ('tala_checks = [{track = "t", tala = "jhaptal"}]', "missing required key.*sam_beat"),
+        ('raga_checks = [{track = "t", rag = "bhimpalasi"}]', "unknown key"),
+        (
+            'tala_checks = [{track = "t", tala = "jhaptal", sam_beat = 0, all_on_matra = 1}]',
+            "all_on_matra",
+        ),
+        (
+            'tala_checks = [{track = "t", tala = "jhaptal", sam_beat = 0, no_onsets_in = "0"}]',
+            "no_onsets_in",
+        ),
+    ],
+)
+def test_check_keys_are_validated(tmp_path: Path, checks: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        build.load_demo(_write_demo(tmp_path, checks))
+
+
+def test_valid_check_keys_load(tmp_path: Path) -> None:
+    toml = _write_demo(
+        tmp_path,
+        'tala_checks = [{track = "t", tala = "jhaptal", sam_beat = 0, matra_beats = 0.5,'
+        ' all_on_matra = true, no_onsets_in = ["0"]}]',
+    )
+    assert build.load_demo(toml).tala_checks[0]["no_onsets_in"] == ["0"]
 
 
 def test_hybrid_electronics_carry_no_pitched_notes() -> None:

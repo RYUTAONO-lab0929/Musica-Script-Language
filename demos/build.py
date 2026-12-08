@@ -17,7 +17,15 @@ Every demo is a directory `demos/NN-slug/` with a `demo.toml`:
     rulesets = ["common_practice.chorale"]   # theory rulesets the IR must pass (no hard errors)
     isorhythm_tracks = ["tenor"]  # tracks that must be detected as isorhythmic
     raga_checks = [{track = "gat", raga = "bhimpalasi"}]     # Hindustani rag grammar (no issue)
-    tala_checks = [{track = "theka", tala = "jhaptal", sam_beat = 24}]  # onsets located on the tal
+    tala_checks = [{track = "theka", tala = "jhaptal", sam_beat = 24,   # onsets located on the tal
+                    all_on_matra = true, no_onsets_in = ["0"]}]         # optional expectations
+
+The keys of `raga_checks` / `tala_checks` entries are validated when the demos are loaded
+(`RAGA_CHECK_KEYS`, `TALA_CHECK_KEYS`): an unknown key (a typo such as `sambeat`) or a missing
+required key is an error. Without expectations a tal check fails only for onsets before sam or
+notes without a source beat; `all_on_matra = true` also requires every onset to fall on a
+matra, and `no_onsets_in = [labels]` requires no onset in the vibhags with those labels (e.g.
+`"0"`, the khali vibhag). Expectation failures are written to `validation.json` and fail it.
 
 Outputs next to the source: `ir.json` (Music IR), `validation.json` (ruleset reports and
 isorhythm analyses) and, after `--render`, `analysis.json` (render report + evaluation v2 of
@@ -52,6 +60,17 @@ CEILING_DBFS = -1.0
 MEASURED_BEGIN = "<!-- measured:begin (written by demos/build.py --render) -->"
 MEASURED_END = "<!-- measured:end -->"
 
+# allowed keys of the check entries in demo.toml: {key: required}
+RAGA_CHECK_KEYS = {"track": True, "raga": True}
+TALA_CHECK_KEYS = {
+    "track": True,
+    "tala": True,
+    "sam_beat": True,
+    "matra_beats": False,
+    "all_on_matra": False,
+    "no_onsets_in": False,
+}
+
 
 @dataclass(frozen=True)
 class Demo:
@@ -76,29 +95,86 @@ class Demo:
         return self.path / self.source
 
 
+def check_entries(where: str, entries: Any, keys: dict[str, bool]) -> tuple[dict[str, Any], ...]:
+    """Validate the `raga_checks` / `tala_checks` entries of a demo.toml.
+
+    Every entry must be a table whose keys are in `keys` and that has every required key, so a
+    typo such as `sambeat` is an error instead of silently falling back to a default."""
+    if not isinstance(entries, list):
+        raise ValueError(f"{where} must be an array of tables")
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict):
+            raise ValueError(f"{where}[{i}] must be a table")
+        unknown = sorted(set(e) - set(keys))
+        if unknown:
+            raise ValueError(f"{where}[{i}]: unknown key(s) {unknown}; allowed: {sorted(keys)}")
+        missing = sorted(k for k, required in keys.items() if required and k not in e)
+        if missing:
+            raise ValueError(f"{where}[{i}]: missing required key(s) {missing}")
+        if not isinstance(e.get("all_on_matra", False), bool):
+            raise ValueError(f"{where}[{i}]: all_on_matra must be true or false")
+        labels = e.get("no_onsets_in", [])
+        if not (isinstance(labels, list) and all(isinstance(x, str) for x in labels)):
+            raise ValueError(f"{where}[{i}]: no_onsets_in must be an array of vibhag labels")
+    return tuple(entries)
+
+
+def load_demo(toml: Path) -> Demo:
+    """Read one `demos/NN-slug/demo.toml`."""
+    d = tomllib.loads(toml.read_text(encoding="utf-8"))
+    demo = Demo(
+        path=toml.parent,
+        number=int(d.pop("number")),
+        slug=str(d.pop("slug")),
+        title=str(d.pop("title")),
+        source=str(d.pop("source")),
+        sketch=d.pop("sketch", None),
+        rulesets=tuple(d.pop("rulesets", ())),
+        isorhythm_tracks=tuple(d.pop("isorhythm_tracks", ())),
+        raga_checks=check_entries(
+            f"{toml}: raga_checks", d.pop("raga_checks", []), RAGA_CHECK_KEYS
+        ),
+        tala_checks=check_entries(
+            f"{toml}: tala_checks", d.pop("tala_checks", []), TALA_CHECK_KEYS
+        ),
+        extra=d,
+    )
+    if toml.parent.name != f"{demo.number:02d}-{demo.slug}":
+        raise ValueError(f"{toml}: directory name must be {demo.number:02d}-{demo.slug}")
+    return demo
+
+
 def load_demos(only: list[str] | None = None) -> list[Demo]:
     out = []
     for toml in sorted(DEMOS.glob("[0-9][0-9]-*/demo.toml")):
-        d = tomllib.loads(toml.read_text(encoding="utf-8"))
-        demo = Demo(
-            path=toml.parent,
-            number=int(d.pop("number")),
-            slug=str(d.pop("slug")),
-            title=str(d.pop("title")),
-            source=str(d.pop("source")),
-            sketch=d.pop("sketch", None),
-            rulesets=tuple(d.pop("rulesets", ())),
-            isorhythm_tracks=tuple(d.pop("isorhythm_tracks", ())),
-            raga_checks=tuple(d.pop("raga_checks", ())),
-            tala_checks=tuple(d.pop("tala_checks", ())),
-            extra=d,
-        )
-        if toml.parent.name != f"{demo.number:02d}-{demo.slug}":
-            raise ValueError(f"{toml}: directory name must be {demo.number:02d}-{demo.slug}")
+        demo = load_demo(toml)
         if only and not any(toml.parent.name.startswith(o) for o in only):
             continue
         out.append(demo)
     return out
+
+
+def tala_expectation_failures(check: dict[str, Any], report: dict[str, Any]) -> list[str]:
+    """The declared expectations (`all_on_matra`, `no_onsets_in`) a tal report does not meet."""
+    bad = []
+    if check.get("all_on_matra") and report["onsets_on_matra"] != report["onsets"]:
+        off = report["onsets"] - report["onsets_on_matra"]
+        bad.append(f"all_on_matra: {off} of {report['onsets']} onsets fall between matras")
+    for label in check.get("no_onsets_in", ()):
+        if label not in report["tala"]["labels"]:
+            bad.append(f"no_onsets_in {label!r}: not a vibhag label of {report['tala']['id']}")
+            continue
+        n = report["per_vibhag_label"].get(label, 0)
+        if n:
+            bad.append(f"no_onsets_in {label!r}: {n} onsets in that vibhag")
+    return bad
+
+
+def tala_expectation_labels(check: dict[str, Any]) -> list[str]:
+    """Short labels of a tal check's declared expectations (for the demos index)."""
+    labels = ["all on matra"] if check.get("all_on_matra") else []
+    labels += [f"none in {label}" for label in check.get("no_onsets_in", ())]
+    return labels
 
 
 # ---------------------------------------------------------------- compile and validate
@@ -154,17 +230,23 @@ def validation(demo: Demo, ir: Any) -> dict[str, Any]:
     if demo.tala_checks:
         from musicascript.theory.hindustani import tala_check_track
 
-        rep["tala"] = {
-            c["track"]: tala_check_track(
+        rep["tala"] = {}
+        for c in demo.tala_checks:
+            t = tala_check_track(
                 ir,
                 c["track"],
                 c["tala"],
-                sam_beat=float(c.get("sam_beat", 0.0)),
+                sam_beat=float(c["sam_beat"]),
                 matra_beats=float(c.get("matra_beats", 1.0)),
             )
-            for c in demo.tala_checks
-        }
-        passed = passed and all(not t["problems"] for t in rep["tala"].values())
+            # expectation keys only when declared, so reports without them are unchanged
+            if "all_on_matra" in c or "no_onsets_in" in c:
+                t["expectations"] = {k: c[k] for k in ("all_on_matra", "no_onsets_in") if k in c}
+                t["expectation_failures"] = tala_expectation_failures(c, t)
+            rep["tala"][c["track"]] = t
+        passed = passed and all(
+            not t["problems"] and not t.get("expectation_failures") for t in rep["tala"].values()
+        )
     rep["passed"] = passed
     return rep
 
@@ -302,7 +384,10 @@ def index_block(demos: list[Demo]) -> str:
                 *d.rulesets,
                 *(f"isorhythm({t})" for t in d.isorhythm_tracks),
                 *(f"rag {c['raga']}({c['track']})" for c in d.raga_checks),
-                *(f"tal {c['tala']}({c['track']})" for c in d.tala_checks),
+                *(
+                    f"tal {c['tala']}({'; '.join([c['track'], *tala_expectation_labels(c)])})"
+                    for c in d.tala_checks
+                ),
             ]
         )
         if vp.exists() and checks:

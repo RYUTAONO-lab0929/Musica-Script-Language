@@ -18,7 +18,7 @@ docstring), `ir.json`, `validation.json`, `analysis.json`.
 | 16–24 | phrase 2, i VII III VI VII VII III (cadence in C major) | feedback delay (375 ms) and saturation fade in on the voices |
 | 24–32 | — | an unpitched sine-grain cloud; the delay tail dies away |
 | 32–40 | phrase 3, iv V i V7 i iv V (half cadence) | low-pass on the voices opening from 300 Hz to 8 kHz |
-| 40–48 | phrase 4, i iv VI V i V i (authentic cadence) | dry voices over a thinning grain cloud |
+| 40–48 | phrase 4, i iv VI V i V i (ends V6–i, bass G#3–A3: not a root-position authentic cadence) | dry voices over a thinning grain cloud |
 | 48–56 | — | noise sweep closing down, then room |
 
 The electronic layers contain no pitched notes (pitchless `tone` events), so the chorale rules

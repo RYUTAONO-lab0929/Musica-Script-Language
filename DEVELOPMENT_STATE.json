@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T01:23:00+09:00",
+  "updated_at": "2026-12-09T02:05:00+09:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,32 +10,52 @@
   },
   "locks": [
     {
-      "issue": "#6 MS-014",
-      "worker": "qa agent",
-      "branch": "test/6-property-tests",
-      "started_at": "2026-12-09T01:00:00+09:00",
-      "heartbeat": "2026-12-09T01:23:00+09:00"
-    },
-    {
-      "issue": "#22 MS-042",
-      "worker": "dsp agent",
-      "branch": "feat/22-audio-material",
-      "started_at": "2026-12-09T01:00:00+09:00",
-      "heartbeat": "2026-12-09T01:23:00+09:00"
-    },
-    {
-      "issue": "#17 MS-035",
-      "worker": "music historian agent",
-      "branch": "feat/17-machaut-bach-profiles",
-      "started_at": "2026-12-09T01:10:00+09:00",
-      "heartbeat": "2026-12-09T01:23:00+09:00"
-    },
-    {
       "issue": "#7 MS-015",
       "worker": "language agent",
       "branch": "feat/7-language-v0.2",
       "started_at": "2026-12-09T01:23:00+09:00",
-      "heartbeat": "2026-12-09T01:23:00+09:00"
+      "heartbeat": "2026-12-09T02:05:00+09:00",
+      "pr": 70,
+      "state": "re-review after fixes (IR 0.5.0)"
+    },
+    {
+      "issue": "#31 MS-073",
+      "worker": "export agent",
+      "branch": "feat/31-exports",
+      "started_at": "2026-12-09T01:35:00+09:00",
+      "heartbeat": "2026-12-09T02:05:00+09:00",
+      "pr": 71,
+      "state": "fixing review"
+    },
+    {
+      "issue": "#61",
+      "worker": "backend agent",
+      "branch": "fix/61-jobs-prune-order",
+      "started_at": "2026-12-09T01:40:00+09:00",
+      "heartbeat": "2026-12-09T02:05:00+09:00",
+      "pr": 67,
+      "state": "approved; merging main for green CI"
+    },
+    {
+      "issue": "#29 MS-071",
+      "worker": "frontend agent",
+      "branch": "feat/29-ui-studio",
+      "started_at": "2026-12-09T02:05:00+09:00",
+      "heartbeat": "2026-12-09T02:05:00+09:00"
+    },
+    {
+      "issue": "#26 MS-060",
+      "worker": "ai agent",
+      "branch": "feat/26-multi-role-agent",
+      "started_at": "2026-12-09T02:05:00+09:00",
+      "heartbeat": "2026-12-09T02:05:00+09:00"
+    },
+    {
+      "issue": "#19 MS-037",
+      "worker": "research agent",
+      "branch": "feat/19-hindustani-raga",
+      "started_at": "2026-12-09T02:05:00+09:00",
+      "heartbeat": "2026-12-09T02:05:00+09:00"
     }
   ],
   "issues": {
@@ -48,7 +68,11 @@
       "#4 (PR #38)",
       "#9 (PR #39)",
       "#14 (PR #55)",
-      "#44 (PR #56)"
+      "#44 (PR #56)",
+      "#6 (PR #66)",
+      "#22 (PR #64)",
+      "#17 (PR #65)",
+      "#69 (PR #72)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -62,20 +86,24 @@
       }
     ],
     "next_ready": [
-      "#31 MS-073",
-      "#15 (canon/fugue)",
-      "#18/#19 profiles",
-      "#26/#27",
-      "#29/#30 UI",
-      "#48",
-      "#52",
-      "#57",
+      "#15 (after #7)",
+      "#18 profiles",
+      "#27 evaluation v2",
+      "#30 UI",
+      "#32 demo works",
+      "#5",
+      "#60",
+      "#63",
+      "#68",
       "#59",
-      "#61"
+      "#57",
+      "#52",
+      "#48",
+      "#41"
     ]
   },
   "evidence": {
-    "tests": "main 0e5bf57 (PR #56 merged): PR #56 head 576 passed, 3 skipped; CI green",
+    "tests": "main after PR #72: CI green; PR #70 head 868 passed (implementer), PR #64 779 passed (reviewer)",
     "lint": "ruff check + format clean; mypy src clean",
     "first_render": {
       "source": "examples/hello.msc",
@@ -88,7 +116,9 @@
     "real_llm_compose": "docs/evidence/9-real-llm-compose.md (ai_generated=true, 1 iteration, 30 s, peak -1.0 dBFS, RMS -16.5 dBFS, silence 0)",
     "imslp_metadata": "External SSD only, collection finished exit 0 on 2026-12-09: Bach + Machaut, 1,278 works parsed, 184 redirects, 24,491 file records (21,248 score / 2,283 recording / 927 MIDI / 33 other); 24,406 metadata, 85 blocked_robots; 9 file pages missing on IMSLP; 0 fetch failures; 0 files stored (robots.txt disallows /images/); state 31.7 MB + cache 4.0 MB; verify bad=0; PRAGMA integrity_check ok",
     "spatial": "PR #51: ring8 rotating source 99.98% energy on target channel; constant power |Σg²−1| ≤ 4.4e-16; distance 1/max(r,1m) (-6.02 dB/doubling); legacy fixtures bit-identical on macOS",
-    "sample_analysis": "PR #53: synthetic-signal measurements in docs/SAMPLE_ANALYSIS.md; 8ch/192k/60s FLAC peak RSS 505 MB (was 2.4 GB)"
+    "sample_analysis": "PR #53: synthetic-signal measurements in docs/SAMPLE_ANALYSIS.md; 8ch/192k/60s FLAC peak RSS 505 MB (was 2.4 GB)",
+    "ir_schema": "0.4.0 on main (audio material, PR #64); 0.5.0 pending in PR #70 (form, note params)",
+    "composer_profiles": "Machaut + Bach (6 profiles, 13 verified sources) merged in PR #65; Bach chorale stats reproducible from music21 10.5.2 (--check)"
   },
   "environment": {
     "python": "3.12 (uv)",

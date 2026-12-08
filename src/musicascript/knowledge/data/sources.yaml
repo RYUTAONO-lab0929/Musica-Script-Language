@@ -1,0 +1,6 @@
+# Built-in source registry for MusicaScript knowledge profiles.
+# Add a source only after it has actually been accessed, and add the same id to
+# docs/DATA_PROVENANCE.md (a test checks this). Never commit copyrighted text.
+# Format: docs/KNOWLEDGE_PROFILES.md, schema: schemas/knowledge-sources-0.1.0.json
+format_version: "0.1.0"
+sources: []

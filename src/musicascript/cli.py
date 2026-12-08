@@ -84,6 +84,17 @@ def main(argv: list[str] | None = None) -> int:
     s = asub.add_parser("show", help="show one asset (local view, includes its path)")
     s.add_argument("id")
 
+    c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
+    psub = c.add_subparsers(dest="profiles_cmd", required=True)
+    s = psub.add_parser("list", help="list built-in and plugin profiles")
+    s.add_argument("--json", action="store_true")
+    s = psub.add_parser("show", help="show one profile with its resolved sources")
+    s.add_argument("id")
+    s = psub.add_parser("validate", help="validate a pack dir, profile file or sources.yaml")
+    s.add_argument("path", nargs="?", help="default: all built-in and plugin profiles")
+    s.add_argument("--sources", help="source registry for a single profile file")
+    s.add_argument("--json", action="store_true")
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -144,6 +155,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result.get("ok") else 1
         if a.cmd == "assets":
             return _assets(a)
+        if a.cmd == "profiles":
+            from musicascript.knowledge.cli import run as _profiles
+
+            return _profiles(a)
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
         return 1

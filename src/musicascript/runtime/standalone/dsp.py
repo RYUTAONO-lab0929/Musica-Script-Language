@@ -192,6 +192,7 @@ def tv_biquad(
             z = (maps[i - 1] @ z.reshape(2, -1)).reshape(z.shape)
         s, e = i0 * block, min(i1 * block, n)
         out[s:e], z = signal.lfilter(b[i0], a[i0], x[s:e], axis=0, zi=z)
+        z[np.abs(z) < 1e-30] = 0.0  # flush denormals in the carried state
     return out
 
 

@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
                 _print_diags(diags, a.file, False)
             if a.ir_out:
                 Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
-            res = render(ir, sr=a.sr, load_asset=_asset_loader())
+            res = render(ir, sr=a.sr, load_asset=_asset_loader(), stems=bool(a.stems))
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
             if a.report:

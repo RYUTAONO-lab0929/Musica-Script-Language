@@ -435,3 +435,26 @@ def test_time_controls_accept_beats() -> None:
     )
     assert not [d for d in diags if d.severity == "error"]
     assert ir.tracks[0].controls[0].points == [(0.0, 0.05), (1.0, 0.25)]
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"buses": 5},
+        {"buses": [5, "x"]},
+        {"tracks": 7},
+        {"tracks": [{"id": "t", "instrument": "x", "controls": 7}]},
+        {"tracks": [{"id": "t", "instrument": "x", "controls": [3]}]},
+        {"tracks": ["t"]},
+    ],
+)
+def test_malformed_010_documents_raise_validation_errors_not_type_errors(
+    patch: dict[str, object],
+) -> None:
+    import json
+
+    data = json.loads((ROOT / "tests" / "fixtures" / "ir" / "hello.json").read_text())
+    assert data["schema_version"] == "0.1.0"
+    data.update(patch)
+    with pytest.raises(ValueError):  # MigrationError and pydantic ValidationError
+        load_ir(json.dumps(data))

@@ -41,11 +41,15 @@ def _v010_to_v020(data: RawIR) -> RawIR:
     optional), so every 0.1.0 document is already a valid 0.2.0 document: only the version
     string changes (set by `migrate`). A document that claims 0.1.0 but already uses the
     0.2.0 fields is rejected instead of being silently upgraded."""
-    for b in data.get("buses") or []:
+    # Only inspect well-typed containers; wrong types are left for MusicIR validation.
+    buses = data.get("buses")
+    for b in buses if isinstance(buses, list) else []:
         if isinstance(b, dict) and "controls" in b:
             raise MigrationError(f"schema 0.1.0 has no Bus.controls (bus {b.get('id')!r})")
-    for t in data.get("tracks") or []:
-        for c in (t.get("controls") or []) if isinstance(t, dict) else []:
+    tracks = data.get("tracks")
+    for t in tracks if isinstance(tracks, list) else []:
+        controls = t.get("controls") if isinstance(t, dict) else None
+        for c in controls if isinstance(controls, list) else []:
             if isinstance(c, dict) and "device" in c:
                 raise MigrationError("schema 0.1.0 has no ControlCurve.device")
     return data

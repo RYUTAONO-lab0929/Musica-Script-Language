@@ -15,6 +15,7 @@ from musicascript.theory.core import (
     Violation,
 )
 from musicascript.theory.engine import check_scope, validate
+from musicascript.theory.hindustani import HINDUSTANI_STYLES
 from musicascript.theory.harmony import (
     COMMON_PRACTICE_STYLES,
     Chord,
@@ -48,6 +49,7 @@ __all__ = [
     "COMMON_PRACTICE_STYLES",
     "Chord",
     "FORTE_PRIME_FORMS",
+    "HINDUSTANI_STYLES",
     "HarmonyLabel",
     "Key",
     "Location",

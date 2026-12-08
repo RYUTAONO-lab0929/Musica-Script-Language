@@ -3,7 +3,9 @@
 `musicascript.knowledge` defines the **format** and the **loader** for composer, period,
 work-group and culture profiles (PRODUCT_SPEC §A). Built-in profiles shipped so far (#17):
 `composer.machaut` (+ work groups `.motets`, `.messe`) and `composer.bach` (+ `.chorales`
-with measured corpus statistics, `.fugue`); see [Built-in profiles](#built-in-profiles).
+with measured corpus statistics, `.fugue`) and, from #19, the culture profile
+`culture.hindustani` (+ rāg work groups `.raga.yaman`, `.raga.bhairav`, `.raga.bhimpalasi`);
+see [Built-in profiles](#built-in-profiles).
 It depends only on `theory`, `ir` and `tuning`, never on `lang` or `runtime` (checked by a
 test).
 
@@ -166,6 +168,8 @@ uv run python -m musicascript.knowledge.schema schemas/
 | `theory.rhythm.detect_isorhythm`, `theory.rhythm.augment`, `theory.rhythm.diminish` | any |
 | `theory.modes.diatonic_mode`, `theory.modes.diatonic_mode_name`, `theory.modes.scale_from_ratios` | any |
 | `theory.harmony.analyze_harmony`, `theory.harmony.identify_chord`, `theory.harmony.roman_numeral` | `edo12`; `COMMON_PRACTICE_STYLES` |
+| `theory.hindustani.check_raga_sequence`, `theory.hindustani.validate_tala_rhythm`, `theory.hindustani.tala_check_track` | any tuning; `HINDUSTANI_STYLES` |
+| `theory.hindustani.raga_grammar_from_track` | `edo12`, `ratios12`, `cents12`; `HINDUSTANI_STYLES` |
 
 ## Built-in profiles
 
@@ -177,11 +181,27 @@ uv run python -m musicascript.knowledge.schema schemas/
 | `composer.bach` | composer | literature | — |
 | `composer.bach.chorales` | work-group | literature + measured statistics | `common_practice.chorale.*`, `common_practice.basic` parallels, harmony analysis |
 | `composer.bach.fugue` | work-group | literature | augmentation / diminution |
+| `culture.hindustani` | culture | literature | rāg grammar, tāl checker, JI ratio scale |
+| `culture.hindustani.raga.yaman` | work-group | literature | rāg grammar |
+| `culture.hindustani.raga.bhairav` | work-group | literature | rāg grammar |
+| `culture.hindustani.raga.bhimpalasi` | work-group | literature | rāg grammar |
 
 Machaut profiles declare only medieval style tags (`ars_nova`, `medieval`, `isorhythmic`), so
 binding any common-practice rule or tonal-harmony tool to them is a validation error, and the
 theory engine refuses those rulesets for pieces declaring these styles (tests in
 `tests/test_composer_profiles.py`).
+
+Hindustani profiles declare `scope.tunings: [ratios12, edo12]` and the styles `hindustani`,
+`hindustani_classical`, `khayal` (all in `HINDUSTANI_STYLES`, disjoint from
+`COMMON_PRACTICE_STYLES` and `MEDIEVAL_STYLES`). Binding a common-practice rule or
+tonal-harmony tool to them is a validation error (12-EDO and style scope), and binding a rāg
+or tāl tool to a common-practice profile (e.g. `composer.bach.chorales`) is an error too; the
+tools themselves refuse pieces that declare another `meta.style`. The rāg and tāl data and
+checkers live in `musicascript.theory.hindustani` (svara notation, 5-limit JI svara model,
+grammar rules and their limits are documented in its module docstring); the example
+`examples/raga_yaman.msc` renders in that JI model (measured results in
+[docs/evidence/19-hindustani-raga.md](evidence/19-hindustani-raga.md)). Tests:
+`tests/test_hindustani.py`.
 
 The chorale statistics are produced by `scripts/knowledge/derive_bach_chorale_stats.py` from
 the music21 corpus (optional extra `corpus`, ADR-0007) and committed only as aggregates in

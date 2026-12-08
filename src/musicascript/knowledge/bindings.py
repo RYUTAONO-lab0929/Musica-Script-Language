@@ -24,11 +24,13 @@ from typing import Any
 
 from musicascript.theory import (
     COMMON_PRACTICE_STYLES,
+    HINDUSTANI_STYLES,
     MEDIEVAL_STYLES,
     Rule,
     Ruleset,
     analyze_harmony,
     get_ruleset,
+    hindustani,
     identify_chord,
     isorhythm_from_track,
     modes,
@@ -57,6 +59,7 @@ class ToolRef:
 
 
 _EDO12 = frozenset({"edo12"})
+_SVARA12 = hindustani.SVARA_TUNINGS
 
 ANALYSIS_TOOLS: dict[str, ToolRef] = {
     t.id: t
@@ -96,6 +99,35 @@ ANALYSIS_TOOLS: dict[str, ToolRef] = {
             "theory.modes.scale_from_ratios",
             modes.Scale.from_ratios,
             "scale from exact frequency ratios (e.g. Pythagorean 9/8 and 256/243 steps)",
+        ),
+        ToolRef(
+            "theory.hindustani.check_raga_sequence",
+            hindustani.check_raga_sequence,
+            "rag grammar (aroh/avroh-constrained movement, foreign svaras) and vadi/samvadi "
+            "emphasis statistics on a svara sequence; Hindustani styles only",
+            styles=HINDUSTANI_STYLES,
+        ),
+        ToolRef(
+            "theory.hindustani.raga_grammar_from_track",
+            hindustani.raga_grammar_from_track,
+            "rag grammar + emphasis statistics on a Music IR track; 12-step tunings "
+            "(svara positions taken from the piece's own tuning), Hindustani styles only",
+            tunings=_SVARA12,
+            styles=HINDUSTANI_STYLES,
+        ),
+        ToolRef(
+            "theory.hindustani.validate_tala_rhythm",
+            hindustani.validate_tala_rhythm,
+            "place a rhythm (durations in matras) on a tal cycle (tintal, ektal, jhaptal, "
+            "rupak) and check cycle completion / landing on sam; Hindustani styles only",
+            styles=HINDUSTANI_STYLES,
+        ),
+        ToolRef(
+            "theory.hindustani.tala_check_track",
+            hindustani.tala_check_track,
+            "locate a Music IR track's onsets on a tal cycle (vibhag, tali/khali); "
+            "Hindustani styles only",
+            styles=HINDUSTANI_STYLES,
         ),
         ToolRef(
             "theory.harmony.analyze_harmony",

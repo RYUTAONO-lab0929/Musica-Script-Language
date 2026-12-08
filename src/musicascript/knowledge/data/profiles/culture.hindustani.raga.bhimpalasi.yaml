@@ -1,0 +1,80 @@
+# Rāg Bhīmpalāsī as a work group of culture.hindustani (issue #19). Literature-based.
+# Machine-readable data: musicascript.theory.hindustani.RAGAS["bhimpalasi"].
+format_version: "0.1.0"
+id: culture.hindustani.raga.bhimpalasi
+kind: work-group
+name: Rāg Bhīmpalāsī
+parent: culture.hindustani
+summary: >-
+  An afternoon rāg of Kafi ṭhāṭ (komal Ga and komal Ni), pentatonic in ascent and
+  heptatonic in descent.
+scope:
+  tunings: [ratios12, edo12]
+  styles: [hindustani, hindustani_classical, khayal]
+  cultures: [north_indian]
+dimensions:
+  melody:
+    - id: aroh-avroh
+      statement: >-
+        After Bhatkhande: āroh n. S g m, P, n S' (Re and Dha omitted in ascent), avroh
+        S' n D P m, g R S; jāti auḍav–sampūrṇ; ṭhāṭ Kafi (g, n = komal Ga, komal Ni).
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.5"}]
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+        - {id: theory.hindustani.raga_grammar_from_track, status: implemented}
+    - id: vadi-samvadi
+      statement: Vādī Ma, saṃvādī Sā; Pa is important but should not be sustained too long.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.5"}]
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+    - id: pakad
+      statement: >-
+        Pakaḍ n. S m, m g, P m, g, m g R S. The lower-octave mark on the first Ni is our
+        reading, following the āroh; it was not legible in the extracted text.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.5"}]
+      status: supported
+      confidence: medium
+    - id: allied-ragas
+      statement: >-
+        Rāgs to be distinguished from Bhīmpalāsī include Dhānī (same scale without Re and
+        Dha), Paṭdīp (shuddh Ni) and Bāgeśrī (different ascent, more Dha, sparing Pa).
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.5"}]
+      status: supported
+      confidence: medium
+  articulation:
+    - id: mind-and-kan
+      statement: >-
+        Characteristic is a slow mīṇḍ from Ma down to komal Ga. In descent komal Ni may reach
+        Dha through a kaṇ on Pa, and komal Ga may reach Re through a kaṇ on Sā. Recorded as
+        data only.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.5"}]
+      status: supported
+      confidence: medium
+  tuning:
+    - id: komal-ni-inflection
+      statement: >-
+        Clarke mentions, as a rarely described subtlety, that komal Ni may be slightly
+        sharper when approached from above and slightly flatter when approached from below.
+        Not modelled (no values given).
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.5.5"}]
+      status: supported
+      confidence: low
+  historical_context:
+    - id: samay
+      statement: >-
+        By convention performed in the third quarter (prahar) of the day, i.e. early
+        afternoon. A performance convention, not a property of the music.
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.6, §2.5.5"}]
+      status: supported
+      confidence: medium
+limitations:
+  - >-
+    Supported features: āroh/avroh/pakaḍ and vādī/saṃvādī as data; pitch-class grammar check
+    (e.g. Re or Dha in ascent is reported) and emphasis statistics.
+  - >-
+    Single source for the rāg specification (Clarke after Bhatkhande); the IGNOU unit does
+    not cover this rāg. Allied-rāg distinctions and ornaments are not checked.

@@ -1,0 +1,247 @@
+# Hindustani (North Indian classical) rāg and tāl system (issue #19). Literature-based.
+# Rāg-level work groups: culture.hindustani.raga.{yaman,bhairav,bhimpalasi}.
+# Our own summaries; locators are section / table numbers of open-access sources read in full.
+format_version: "0.1.0"
+id: culture.hindustani
+kind: culture
+name: Hindustani classical music — rāg and tāl
+summary: >-
+  Melodic organisation by rāg (a set of svaras with characteristic ascent/descent, salient
+  notes, phrases and ornaments) over a drone on Sā, and rhythmic organisation by tāl (cycles
+  of mātrās grouped into vibhāgs), as described in twentieth- and twenty-first-century
+  pedagogy and scholarship on khayāl and related genres.
+scope:
+  # ratios12: the 5-limit svara model of musicascript.theory.hindustani (and any 12-step
+  # ratio tuning); edo12: performances and instruments close to equal temperament.
+  tunings: [ratios12, edo12]
+  styles: [hindustani, hindustani_classical, khayal]
+  cultures: [north_indian]
+  period:
+    start: 1900
+    end: 2024
+    label: practice and pedagogy as documented in 20th- and 21st-century sources
+dimensions:
+  melody:
+    - id: svara-gamut
+      statement: >-
+        Seven svaras (Sā Re Ga Ma Pa Dha Ni) plus komal (flattened) forms of Re, Ga, Dha, Ni
+        and a tivra (raised) Ma give twelve named positions. These are not arranged in equal
+        temperament; a svara may be inflected microtonally depending on the rāg. Sā and Pa
+        have no altered forms.
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.2"}]
+      status: established
+      confidence: high
+    - id: rag-beyond-scale
+      statement: >-
+        A rāg is more than its scale: two rāgs with the same pitch set can differ in which
+        notes are prominent, how notes move to each other, ornamentation and characteristic
+        phrases. A specification usually gives āroh/avroh (ascending and descending forms,
+        possibly with turns), pakaḍ (a characteristic phrase), jāti (number of notes in
+        ascent and descent), ṭhāṭ (parent scale), vādī and saṃvādī (most and next most
+        salient notes).
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.3, §2.4"}, {id: SRC-IGNOU-RAGA-UNIT}]
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+        - {id: theory.hindustani.raga_grammar_from_track, status: implemented}
+    - id: vadi-samvadi
+      statement: >-
+        The vādī is the most salient note of a rāg and the saṃvādī the next most salient,
+        usually four or five steps apart so that one lies in the lower tetrachord (pūrvaṅg)
+        and the other in the upper (uttaraṅg). Salience is a matter of emphasis (duration,
+        frequency, phrase endings), so it is modelled here as a statistic, not a rule.
+      sources: [{id: SRC-CLARKE-2024, locator: "§2.4"}]
+      status: established
+      confidence: medium
+      algorithms:
+        - {id: theory.hindustani.check_raga_sequence, status: implemented}
+    - id: thaat-classification
+      statement: >-
+        V. N. Bhatkhande grouped rāgs into ten ṭhāṭs (parent scales: Kalyan, Bilawal,
+        Khamaj, Bhairav, Poorvi, Marwa, Kafi, Bhairavi, Asavari, Todi). The ṭhāṭ is a
+        classification by pitch set, not a description of how a rāg moves.
+      sources:
+        - {id: SRC-CLARKE-2024, locator: "§1.3, §1.10, §2.4"}
+        - {id: SRC-IGNOU-RAGA-UNIT}
+        - {id: SRC-KAUFMANN-1968}
+      status: established
+      confidence: high
+  articulation:
+    - id: ornament-classes
+      statement: >-
+        Khayāl uses named ornaments, among them kaṇ (a light grace note before a longer
+        note), mīṇḍ (a glide between notes), āndolan (a gentle oscillation within one
+        svara) and gamak (a wide shake). Some ornaments are part of a rāg's identity (e.g.
+        āndolan on komal Re and Dha in Bhairav). Terminology varies between musicians and
+        gharānās. MusicaScript records ornaments as data only; they are neither rendered
+        nor checked.
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.8"}]
+      status: established
+      confidence: medium
+  resonance:
+    - id: tanpura-drone
+      statement: >-
+        A tānpurā drone (today often electronic) sounds Sā in two octaves and usually Pa, or
+        Ma or Ni when Pa is absent from the rāg; it is the tuning reference for the other
+        performers. The constant tonic drone is probably not older than about the fifteenth
+        century according to the research Clarke summarises.
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.5"}]
+      status: supported
+      confidence: medium
+  tuning:
+    - id: intonation-varies
+      statement: >-
+        Intonation is not fixed by a single tuning: it varies with rāg, performer and
+        context, and svaras are often described as regions rather than points. Serrà et al.
+        measured interval histograms of sung Hindustani recordings and found them closer to
+        12-EDO than to 12-note 5-limit just intonation, with some traces of JI intervals,
+        whereas their Carnatic recordings were closer to JI; Jairazbhoy and Stone had
+        already compared measured intonation with theory and discussed the widespread use
+        of the harmonium as an accompanying instrument.
+      sources:
+        - {id: SRC-SERRA-2011, locator: "§1, §3.2, §4"}
+        - {id: SRC-JAIRAZBHOY-STONE-1963}
+      status: supported
+      confidence: medium
+    - id: harmonium-hypothesis
+      statement: >-
+        One explanation offered for the equal-tempered tendency is accompaniment by the
+        mostly equal-tempered harmonium, introduced in the late nineteenth century. This is
+        an interpretation proposed by the authors, not a measured cause.
+      sources: [{id: SRC-SERRA-2011, locator: "§3.2"}, {id: SRC-JAIRAZBHOY-STONE-1963}]
+      status: hypothesis
+      confidence: low
+    - id: shruti-theory-vs-practice
+      statement: >-
+        Sanskrit treatises describe the octave as 22 śrutis, and several modern writers
+        derive different 22-step ratio sets from them. Whether and how 22 śrutis exist in
+        present-day performance is contested: Serrà et al. found no strong evidence for
+        finer subdivisions than twelve (without ruling them out, since many śruti intervals
+        coincide with JI ones), and Midya, summarising an ITC Sangeet Research Academy study,
+        reports that an experimentally derived śruti distribution differs from the
+        theoretical ones (which also differ among themselves). MusicaScript therefore ships no
+        22-śruti tuning; the 12 svara positions are tuning-neutral names.
+      sources:
+        - {id: SRC-SERRA-2011, locator: "§1, §3.1, §4"}
+        - {id: SRC-MIDYA-2015, locator: "§1"}
+        - {id: SRC-JAIRAZBHOY-STONE-1963}
+        - {id: SRC-RAO-VANDERMEER-2010}
+        - {id: SRC-CLARKE-2024, locator: "§1.2"}
+      status: contested
+      confidence: medium
+    - id: ji-svara-model
+      statement: >-
+        MusicaScript's own modelling choice (not a claim about performance): a 12-note
+        5-limit just-intonation model of the svara classes S r R g G m M P d D n N with
+        ratios 1, 16/15, 9/8, 6/5, 5/4, 4/3, 45/32, 3/2, 8/5, 5/3, 9/5, 15/8, i.e. the kind
+        of 12-note 5-limit JI reference that Serrà et al. compare with sung performances.
+        Deviations from 12-EDO range from -15.6 to +17.6 cents
+        (musicascript.theory.hindustani.svara_tuning_table). Pieces may equally use edo(12)
+        or their own ratio set; the rāg tools read the svara positions from the piece's
+        tuning.
+      sources: [{id: SRC-SERRA-2011, locator: "§1, §3.1"}]
+      status: hypothesis
+      confidence: low
+      algorithms:
+        - {id: theory.modes.scale_from_ratios, status: implemented}
+  meter:
+    - id: tal-cycle
+      statement: >-
+        A tāl is a cyclic metre: each cycle (āvart/āvartan) has a fixed number of mātrās
+        grouped into vibhāgs, marked by claps (tālī) and waves (khālī). The first mātrā,
+        sam, ends one cycle and begins the next and is the main point of structural focus.
+      sources:
+        - {id: SRC-SRINIVASAMURTHY-2017, locator: "§1.3"}
+        - {id: SRC-CLARKE-2024, locator: "§1.4"}
+        - {id: SRC-CLAYTON-2000}
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.validate_tala_rhythm, status: implemented}
+        - {id: theory.hindustani.tala_check_track, status: implemented}
+    - id: common-tals
+      statement: >-
+        Tīntāl: 16 mātrās, 4+4+4+4, clap pattern x 2 0 3 (khālī on mātrā 9). Ektāl: 12
+        mātrās, 2+2+2+2+2+2, x 0 2 0 3 4 (in fast tempo an alternative 3+3+3+3 grouping
+        is also used). Jhaptāl: 10 mātrās, 2+3+2+3, x 2 0 3. Rūpak tāl: 7 mātrās, 3+2+2,
+        sam marked by a wave (x/0), then 1 and 2.
+      sources:
+        - {id: SRC-SRINIVASAMURTHY-2017, locator: "§1.3, Table 1, Table 2"}
+        - {id: SRC-CLARKE-2024, locator: "§1.4, Figs 1.4.1-1.4.2"}
+      status: established
+      confidence: high
+      algorithms:
+        - {id: theory.hindustani.validate_tala_rhythm, status: implemented}
+    - id: clap-not-stress
+      statement: >-
+        Tālī and khālī are not simply strong and weak beats: sam is not necessarily
+        accented (rūpak is an example), and in some tāls (e.g. ektāl) the ṭhekā's heavy and
+        light strokes do not line up with the clap pattern.
+      sources:
+        - {id: SRC-CLARKE-2024, locator: "§1.4"}
+        - {id: SRC-SRINIVASAMURTHY-2017, locator: "§1.3"}
+      status: supported
+      confidence: medium
+  rhythm:
+    - id: lay-and-theka
+      statement: >-
+        Tempo classes (lay) range from vilambit (slow) through madhya (medium) to drut (fast),
+        with ati- forms at the extremes; their boundaries are not well defined. The tabla
+        keeps the tāl with a ṭhekā (a fixed pattern of strokes for each tāl) that it varies.
+        In a corpus of recordings, tempo within a cycle was found to be flexible rather than
+        strictly isochronous.
+      sources:
+        - {id: SRC-SRINIVASAMURTHY-2017, locator: "§1.3; abstract"}
+        - {id: SRC-CLARKE-2024, locator: "§1.4"}
+      status: supported
+      confidence: medium
+    - id: number-of-tals
+      statement: >-
+        More than seventy tāls are described, of which about twenty are in regular
+        performance practice.
+      sources: [{id: SRC-SRINIVASAMURTHY-2017, locator: "§1.3 (citing Clayton 2000)"}]
+      status: supported
+      confidence: low
+  historical_context:
+    - id: samay-convention
+      statement: >-
+        Each rāg is conventionally associated with a performing time (samay), e.g. one of
+        eight three-hour watches (prahars); there is no single agreed time cycle. The
+        association is documented from medieval treatises onward and was systematised by
+        Bhatkhande, but Clarke finds no conclusive empirical evidence for a natural basis:
+        it is a historically mediated convention that still regulates public performance.
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.6"}]
+      status: contested
+      confidence: medium
+    - id: bhatkhande-authority
+      statement: >-
+        Many present-day rāg specifications go back to Bhatkhande's Kramik pustak mālikā
+        (1937), whose versions still carry authority although musicians and gharānās
+        transmit other versions (e.g. of Yaman).
+      sources: [{id: SRC-CLARKE-2024, locator: "§1.6, §1.10, §2.4, §2.5.9"}]
+      status: supported
+      confidence: medium
+limitations:
+  - >-
+    Supported features: twelve svara classes in our ASCII notation; rāg data for Yaman (two
+    versions), Bhairav and Bhīmpalāsī; an āroh/avroh pitch-class grammar check with
+    vādī/saṃvādī and pakaḍ statistics; tīntāl, ektāl, jhaptāl and rūpak with vibhāg and
+    tālī/khālī data; a tāl placement checker; a 12-note 5-limit JI svara model.
+  - >-
+    The grammar check works on pitch classes and directions only. It does not model vakra
+    (zig-zag) movement per position, phrase grammar, ornaments, register, nyās notes or
+    the many oral variants of a rāg; conforming output is not a sign of musical quality.
+  - >-
+    Intonation: no performance-measured tuning is shipped and no 22-śruti ratio set,
+    because published sets differ and none could be verified from a source read in full.
+    Real intonation varies by performer, rāg and context.
+  - >-
+    Literature-based. No CompMusic/Dunya data was used (their terms could not be checked on
+    2026-12-09 and the audio collection consists of commercial releases); no recordings are
+    stored. Several sources were seen only as records or extracts and are cited for broad
+    content without page numbers.
+  - >-
+    The profile covers Hindustani classical practice as described in the cited sources
+    (mainly khayāl pedagogy); it does not describe Carnatic music, dhrupad in detail, or
+    light-classical, folk and film idioms, and it does not generalise to "Indian music".

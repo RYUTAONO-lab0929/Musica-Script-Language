@@ -162,3 +162,131 @@ sources:
     license: author manuscript CC BY-NC-SA 3.0 (MIT DSpace record); cited only
     retrieved: 2026-12-09
     notes: Describes the toolkit used to read SRC-MUSIC21-CORPUS.
+  # ------------------------------------------------------------------ Hindustani (issue #19)
+  # Access note: SRC-CLARKE-2024 (chapters 1, 2 and 4), SRC-SRINIVASAMURTHY-2017,
+  # SRC-SERRA-2011 and SRC-IGNOU-RAGA-UNIT were read in full (open access). For the others
+  # only the record, abstract or publisher extract was seen; they are cited for broad content
+  # only, with no page numbers or quotations. No CompMusic/Dunya data was used.
+  - id: SRC-CLARKE-2024
+    type: book
+    title: >-
+      Rāgs Around the Clock: A Handbook for North Indian Classical Music, with Online
+      Recordings in the Khayāl Style
+    author: [David Clarke, Vijay Rajput (music)]
+    year: 2024
+    publisher: Open Book Publishers, Cambridge, UK
+    url: https://doi.org/10.11647/OBP.0313
+    license: >-
+      CC BY-NC-SA 4.0 (as stated in each chapter PDF); our own summaries with section
+      locators only, no text or notation reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Chapter PDFs 1 (concepts: sargam, rāg, tāl, tānpurā, samay, ornamentation), 2 (rāg
+      specifications, mostly after Bhatkhande's Kramik pustak mālikā) and 4 (Bhairav, Yaman)
+      read in full. Locators are section numbers. Komal underlines are not preserved in the
+      text extraction; komal notes were inferred from the ṭhāṭ named in each specification.
+  - id: SRC-SRINIVASAMURTHY-2017
+    type: article
+    title: "Aspects of Tempo and Rhythmic Elaboration in Hindustani Music: A Corpus Study"
+    author: [Ajay Srinivasamurthy, Andre Holzapfel, Kaustuv Kanti Ganguli, Xavier Serra]
+    year: 2017
+    publisher: Frontiers in Digital Humanities 4, article 20
+    url: https://doi.org/10.3389/fdigh.2017.00020
+    license: CC BY (Creative Commons Attribution License, as stated in the article)
+    retrieved: 2026-12-09
+    notes: >-
+      Full text read. Section 1.3, Table 1 (vibhāg structure of tīntāl, ektāl, jhaptāl,
+      rūpak), Table 2 (ṭhekās with clap/wave numerals). The corpus it analyses (CompMusic
+      Hindustani collection, commercial releases) was not used.
+  - id: SRC-SERRA-2011
+    type: article
+    title: Assessing the Tuning of Sung Indian Classical Music
+    author: [Joan Serrà, Gopala K. Koduri, Marius Miron, Xavier Serra]
+    year: 2011
+    publisher: >-
+      Proceedings of the 12th International Society for Music Information Retrieval
+      Conference (ISMIR 2011), Miami, pp. 157-162
+    url: https://archives.ismir.net/ismir2011/paper/000008.pdf
+    license: >-
+      © 2011 ISMIR; copies permitted for personal or classroom use without fee (notice on the
+      paper); cited only
+    retrieved: 2026-12-09
+    notes: >-
+      Full text read: interval histograms of 133 Hindustani and 233 Carnatic sung recordings
+      compared with 12-EDO and 12-note 5-limit just intonation.
+  - id: SRC-JAIRAZBHOY-STONE-1963
+    type: article
+    title: Intonation in Present-Day North Indian Classical Music
+    author: [N. A. Jairazbhoy, A. W. Stone]
+    year: 1963
+    publisher: Bulletin of the School of Oriental and African Studies 26/1, pp. 119-132
+    url: https://doi.org/10.1017/S0041977X00074309
+    license: copyrighted journal article (SOAS); cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record and the publisher's first-page extract and footnotes seen; the
+      full text was not available.
+  - id: SRC-RAO-VANDERMEER-2010
+    type: article
+    title: The Construction, Reconstruction, and Deconstruction of Shruti
+    author: [Suvarnalata Rao, Wim van der Meer]
+    year: 2010
+    publisher: >-
+      In J. Bor, F. Delvoye, J. Harvey and E. te Nijenhuis (eds), Hindustani Music:
+      Thirteenth to Twentieth Centuries, Manohar, New Delhi, pp. 673-696
+    url: https://hdl.handle.net/11245/1.286708
+    license: >-
+      copyrighted chapter; open-access copy in UvA-DARE for personal use only; cited only
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record checked (UvA-DARE). The PDF was retrieved but its text could not
+      be extracted (embedded font encoding), so the content was not consulted.
+  - id: SRC-MIDYA-2015
+    type: article
+    title: >-
+      On Mathematical Functions for Theoretical and Experimental Distributions for Shrutis
+      (Micro Tonal Intervals) and Their Application in Hindustani Music
+    author: [Vishal Midya]
+    year: 2015
+    publisher: arXiv preprint 1502.03679 (not peer-reviewed as a journal article)
+    url: https://arxiv.org/abs/1502.03679
+    license: arXiv non-exclusive distribution licence 1.0; cited only
+    retrieved: 2026-12-09
+    notes: >-
+      Abstract and introduction read. The ratio tables are typeset as images/formulas that
+      could not be extracted, so no śruti ratios are taken from it.
+  - id: SRC-CLAYTON-2000
+    type: book
+    title: "Time in Indian Music: Rhythm, Metre, and Form in North Indian Rāg Performance"
+    author: [Martin Clayton]
+    year: 2000
+    publisher: Oxford University Press, Oxford and New York
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record, table of contents and reviews checked (xx + 230 pp. with CD;
+      chapter 4 "Tāl theory as a model of rhythmic organization"). Full text not consulted.
+  - id: SRC-KAUFMANN-1968
+    type: book
+    title: The Ragas of North India
+    author: [Walter Kaufmann]
+    year: 1968
+    publisher: Indiana University Press, Bloomington (reprint Da Capo Press, New York, 1984)
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Library record and table of contents checked (ix + 625 pp.; chapters organised by
+      ṭhāṭ: Kalyan, Bilaval, Khamaj, Bhairav, Kafi, ...). Full text not consulted.
+  - id: SRC-IGNOU-RAGA-UNIT
+    type: web
+    title: "Unit 1: Raga (course unit, Applied Theory; Yaman, Bihag, Bhairav and others)"
+    author: [Indira Gandhi National Open University (no individual author stated)]
+    publisher: IGNOU, eGyanKosh repository
+    url: https://egyankosh.ac.in/bitstream/123456789/47383/1/Unit-1.pdf
+    license: >-
+      no licence statement in the PDF; repository terms not checked (the record page could not
+      be loaded); cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Read in full (OCR text with typing errors). Gives thāṭ, jāti, vādī/saṃvādī, āroh/avroh,
+      pakaḍ and singing time for nine rāgs in a textbook format.

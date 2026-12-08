@@ -27,8 +27,12 @@ channels_decl: "channels" NUM
 let_decl: "let" NAME "=" expr
 
 instrument_decl: "instrument" NAME "=" call
-bus_decl: "bus" NAME "=" fx_chain
+bus_decl: "bus" NAME "=" fx_chain [bus_body]
 fx_chain: call ("|" call)*
+// effect-parameter controls: <effect>.<param>: value | curve(...)
+// <effect> is the effect kind without "fx." (e.g. reverb), or <kind>_<n> for its n-th use
+bus_body: "{" bus_control* "}"
+bus_control: DOTTED_NAME ":" curve_or_value
 
 part_decl: "part" NAME "on" NAME [route] "{" part_item* "}"
 route: "->" NAME

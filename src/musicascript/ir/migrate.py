@@ -36,8 +36,16 @@ def _identity(data: RawIR) -> RawIR:
     return data
 
 
+def _v010_to_v020(data: RawIR) -> RawIR:
+    """0.1.0 -> 0.2.0 is purely additive (`Bus.controls`, `ControlCurve.device`, both
+    optional), so every 0.1.0 document is already a valid 0.2.0 document: only the version
+    string changes (set by `migrate`)."""
+    return data
+
+
 MIGRATIONS: dict[str, Migration] = {
-    "0.1.0": Migration("0.1.0", _identity),
+    "0.1.0": Migration("0.2.0", _v010_to_v020),
+    "0.2.0": Migration("0.2.0", _identity),
 }
 
 

@@ -1,0 +1,621 @@
+{
+  "schema_version": "0.2.0",
+  "title": "Param Control",
+  "seed": 3,
+  "duration": 16.0,
+  "channels": 2,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 72.0,
+      "bpm_end": 72.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "bass",
+      "kind": "synth.subtractive",
+      "params": {
+        "wave": "saw",
+        "resonance": 0.4,
+        "release": 0.4,
+        "attack": 0.01,
+        "cutoff": 2000.0
+      }
+    },
+    {
+      "id": "bell",
+      "kind": "synth.fm",
+      "params": {
+        "ratio": 1.4,
+        "index": 1.0,
+        "release": 1.0,
+        "attack": 0.01,
+        "index_decay": 0.0
+      }
+    },
+    {
+      "id": "dust",
+      "kind": "synth.granular",
+      "params": {
+        "source": "noise",
+        "grain": 0.03,
+        "density": 4.0,
+        "spread": 0.8,
+        "attack": 0.01,
+        "release": 0.3,
+        "jitter": 0.3
+      }
+    }
+  ],
+  "buses": [
+    {
+      "id": "space",
+      "effects": [
+        {
+          "id": "space.0",
+          "kind": "fx.reverb",
+          "params": {
+            "size": 0.85,
+            "mix": 0.0,
+            "damp": 0.4
+          }
+        },
+        {
+          "id": "space.1",
+          "kind": "fx.lowpass",
+          "params": {
+            "cutoff": 12000.0
+          }
+        }
+      ],
+      "gain_db": 0.0,
+      "controls": [
+        {
+          "target": "mix",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.0,
+              0.15
+            ],
+            [
+              16.0,
+              0.7
+            ]
+          ],
+          "interp": "smooth",
+          "unit": null,
+          "device": "space.0"
+        },
+        {
+          "target": "cutoff",
+          "points": [
+            [
+              0.0,
+              12000.0
+            ],
+            [
+              12.0,
+              12000.0
+            ],
+            [
+              16.0,
+              900.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": "Hz",
+          "device": "space.1"
+        }
+      ]
+    },
+    {
+      "id": "echo",
+      "effects": [
+        {
+          "id": "echo.0",
+          "kind": "fx.delay",
+          "params": {
+            "time": 0.4166666666666667,
+            "feedback": 0.0,
+            "mix": 0.35
+          }
+        }
+      ],
+      "gain_db": 0.0,
+      "controls": [
+        {
+          "target": "feedback",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.8
+            ],
+            [
+              16.0,
+              0.2
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": "echo.0"
+        }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "line",
+      "instrument": "bass",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 4.0,
+          "freq": 55.0,
+          "label": "A1",
+          "velocity": 0.7,
+          "source": {
+            "line": 22,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.0,
+          "dur": 4.0,
+          "freq": 55.0,
+          "label": "A1",
+          "velocity": 0.7,
+          "source": {
+            "line": 22,
+            "beat": 4.8
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.0,
+          "dur": 4.0,
+          "freq": 43.653528929125486,
+          "label": "F1",
+          "velocity": 0.7,
+          "source": {
+            "line": 22,
+            "beat": 9.6
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.0,
+          "dur": 4.0,
+          "freq": 41.20344461410875,
+          "label": "E1",
+          "velocity": 0.7,
+          "source": {
+            "line": 22,
+            "beat": 14.4
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "cutoff",
+          "points": [
+            [
+              0.0,
+              150.0
+            ],
+            [
+              4.0,
+              2000.0
+            ],
+            [
+              8.0,
+              300.0
+            ],
+            [
+              12.0,
+              4000.0
+            ],
+            [
+              16.0,
+              200.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": "Hz",
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "bells",
+      "instrument": "bell",
+      "bus": "echo",
+      "events": [
+        {
+          "kind": "note",
+          "start": 3.3333333333333335,
+          "dur": 0.20833333333333304,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 4.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.5416666666666665,
+          "dur": 0.20833333333333348,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 4.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.166666666666667,
+          "dur": 0.20833333333333304,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 5.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.375,
+          "dur": 0.20833333333333304,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 5.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.0,
+          "dur": 0.20833333333333304,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.208333333333333,
+          "dur": 0.20833333333333393,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 6.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.833333333333333,
+          "dur": 0.20833333333333393,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.041666666666667,
+          "dur": 0.20833333333333304,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 7.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.666666666666667,
+          "dur": 0.20833333333333304,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 8.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.875,
+          "dur": 0.20833333333333304,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 8.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.5,
+          "dur": 0.20833333333333304,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 9.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.708333333333333,
+          "dur": 0.20833333333333393,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 9.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.333333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 10.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.541666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 10.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.166666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 11.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.375,
+          "dur": 0.20833333333333393,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 11.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.0,
+          "dur": 0.20833333333333393,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.208333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 12.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.833333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 13.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.041666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 13.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.666666666666666,
+          "dur": 0.20833333333333393,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 14.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.875,
+          "dur": 0.20833333333333393,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 14.25
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.5,
+          "dur": 0.20833333333333393,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 15.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.708333333333334,
+          "dur": 0.20833333333333215,
+          "freq": 880.0,
+          "label": "A5",
+          "velocity": 0.4,
+          "source": {
+            "line": 27,
+            "beat": 15.25
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "index",
+          "points": [
+            [
+              0.0,
+              0.5
+            ],
+            [
+              16.0,
+              9.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "grit",
+      "instrument": "dust",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "synth",
+          "start": 0.0,
+          "dur": 16.0,
+          "freq": 400.0,
+          "velocity": 0.5,
+          "params": {},
+          "source": {
+            "line": 32,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "density",
+          "points": [
+            [
+              0.0,
+              4.0
+            ],
+            [
+              16.0,
+              300.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -10.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    }
+  ],
+  "meta": {},
+  "provenance": {
+    "compiler": "musicascript-compiler/0.1.0",
+    "source_sha256": "0c3f2c8334c15a53000c04b3c127c641b532c7dd89938cc0e4ad3d7251f4589c",
+    "profile": null,
+    "notes": []
+  }
+}

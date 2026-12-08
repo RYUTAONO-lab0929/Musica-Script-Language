@@ -12,6 +12,8 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 - `let name = seq [...]` — reusable material.
 - `instrument name = <kind>(param: value, ...)` — arguments are always named.
 - `bus name = fx.reverb(size: 0.8, mix: 0.3) | fx.delay(time: 0.5b, feedback: 0.4, mix: 0.2)`
+  Optional body automates effect params over time: `bus v = fx.reverb(mix: 0) | fx.lowpass() { reverb.mix: curve(0s: 0, 8s: 0.6) lowpass.cutoff: curve(0s: 8kHz, 8s: 500hz) interp exp }`
+  (`<effect>` = kind without `fx.`; `<kind>_2` for a second use). Continuous effect params: reverb size/damp/mix, delay feedback/mix, gain level, lowpass/highpass cutoff, saturate drive/mix.
 - `part name on <instrument> [-> <bus>] { ... }`
 
 ## Units
@@ -24,7 +26,8 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 - `at <time>: <event> [vel 0..1]`
 - `repeat <n> every <time> from <time>: <event> [vel x]`
 - `<control>: <number>` or `<control>: curve(0s: -60dB, 4s: -12dB, 10s: -60dB) [interp linear|exp|step|smooth]`
-  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, for channels > 2), or any numeric instrument parameter (sampled at each note onset).
+  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, for channels > 2), or any numeric instrument parameter.
+  These act continuously, even inside one long note/tone: subtractive cutoff/resonance, noise cutoff, fm index/ratio, granular grain/density/jitter/spread. Other params are sampled at each note onset.
 
 ## Events
 - `seq [C4:1b, E4:0.5b, rest:1b, chord [C4, E4, G4]:2b, 440hz:500ms, theme]` — notes advance in time.

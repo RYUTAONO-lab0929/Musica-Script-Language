@@ -6,6 +6,8 @@ Design rules (see docs/MUSIC_IR_SPEC.md):
 - Notes, synthesis gestures, audio-file events and continuous control curves are peers.
 - Space is a peer of time: `MusicIR.speakers` declares the loudspeaker layout and the track
   controls `azimuth` / `elevation` / `distance` are the source's spatial trajectory (0.3.0).
+- Form is recorded next to time: `MusicIR.form` lists the played section instances (0.4.0),
+  and a note may carry an open map of named per-note parameters (`NoteEvent.params`, 0.4.0).
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.3.0"
+SCHEMA_VERSION = "0.4.0"
 
 ParamValue = float | str | list[float]
 
@@ -35,6 +37,9 @@ class NoteEvent(_Strict):
     freq: float = Field(gt=0, lt=24000)
     label: str | None = None
     velocity: float = Field(default=0.8, ge=0, le=1)
+    # 0.4.0: named per-note parameters from the source (articulation, dynamics, ...). They
+    # are data for runtimes and analysis; a runtime that does not know a name ignores it.
+    params: dict[str, ParamValue] = {}
     source: SourceRef = SourceRef()
 
 
@@ -186,6 +191,25 @@ def speaker_layout(name: str) -> SpeakerLayout:
     return SpeakerLayout(name=name, speakers=[Speaker(azimuth=a) for a in SPEAKER_PRESETS[name]])
 
 
+class SectionSpan(_Strict):
+    """One played instance of a source `section`, in form order (0.4.0).
+
+    `start`/`end` are absolute seconds; `occurrence` counts the instances of the same
+    section name so far (1-based), so `form [A, B, A]` gives A#1, B#1, A#2.
+    """
+
+    name: str
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    occurrence: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> SectionSpan:
+        if self.end <= self.start:
+            raise ValueError(f"section {self.name}: end must be after start")
+        return self
+
+
 class Track(_Strict):
     id: str
     instrument: str
@@ -231,6 +255,7 @@ class MusicIR(_Strict):
     buses: list[Bus] = []
     tracks: list[Track]
     speakers: SpeakerLayout | None = None  # 0.3.0: null = legacy pan / equal-ring panning
+    form: list[SectionSpan] = []  # 0.4.0: section instances in time order (empty = no form)
     meta: dict[str, ParamValue] = {}
     provenance: Provenance
 
@@ -252,6 +277,9 @@ class MusicIR(_Strict):
                         f"the track's instrument '{t.instrument}'"
                     )
             self._check_spatial(t)
+        for prev, cur in zip(self.form, self.form[1:], strict=False):
+            if cur.start < prev.end - 1e-9:
+                raise ValueError(f"form: section {cur.name} starts before section {prev.name} ends")
         if self.speakers is not None and len(self.speakers.speakers) != self.channels:
             raise ValueError(
                 f"speaker layout {self.speakers.name} has {len(self.speakers.speakers)} "

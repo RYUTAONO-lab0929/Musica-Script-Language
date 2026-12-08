@@ -70,6 +70,12 @@ class _ToAst(Transformer[Token, Any]):
         cents = float(str(ch[1])[:-1]) if len(ch) > 1 and ch[1] is not None else 0.0
         return A.DegreePitch(int(float(num)), cents, _tsp(num))
 
+    def call_pitch(self, meta: Meta, ch: list[A.Call]) -> A.Call:
+        return ch[0]
+
+    def name_pitch(self, meta: Meta, ch: list[Token]) -> A.NameRef:
+        return A.NameRef(str(ch[0]), _tsp(ch[0]))
+
     def q_pitch(self, meta: Meta, ch: list[A.Quantity]) -> A.HzPitch | A.Quantity:
         q = ch[0]
         if q.unit == "hz":
@@ -100,15 +106,60 @@ class _ToAst(Transformer[Token, Any]):
         args = tuple(a for a in ch[1:] if a is not None)
         return A.Call(str(fn), args, _tsp(fn))
 
+    # ---- v0.2 arithmetic / comparison / conditional ----
+    def _bin(self, op: str, meta: Meta, ch: list[Any]) -> A.BinOp:
+        left, right = ch[0], ch[-1]
+        return A.BinOp(op, left, right, getattr(left, "span", None) or _sp(meta))
+
+    def add(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("+", meta, ch)
+
+    def sub(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("-", meta, ch)
+
+    def mul(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("*", meta, ch)
+
+    def div(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("/", meta, ch)
+
+    def lt(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("<", meta, ch)
+
+    def le(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("<=", meta, ch)
+
+    def gt(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin(">", meta, ch)
+
+    def ge(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin(">=", meta, ch)
+
+    def eq(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("==", meta, ch)
+
+    def ne(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("!=", meta, ch)
+
+    def if_value(self, meta: Meta, ch: list[Any]) -> A.IfExpr:
+        return A.IfExpr(ch[0], ch[1], ch[2], _sp(meta))
+
     # ---- sequences ----
+    def param_entry(self, meta: Meta, ch: list[Any]) -> tuple[str, Any]:
+        return (str(ch[0]), ch[1])
+
+    def note_params(self, meta: Meta, ch: list[Any]) -> A.NoteParams:
+        return tuple(c for c in ch if c is not None)
+
     def note_item(self, meta: Meta, ch: list[Any]) -> A.NoteItem:
-        return A.NoteItem(ch[0], ch[1], _sp(meta))
+        return A.NoteItem(ch[0], ch[1], _sp(meta), ch[2] or ())
 
     def rest_item(self, meta: Meta, ch: list[Any]) -> A.RestItem:
         return A.RestItem(ch[0], _sp(meta))
 
     def chord_item(self, meta: Meta, ch: list[Any]) -> A.ChordItem:
-        return A.ChordItem(tuple(ch[:-1]), ch[-1], _sp(meta))
+        # children: pitches..., duration, note_params-or-None
+        return A.ChordItem(tuple(ch[:-2]), ch[-2], _sp(meta), ch[-1] or ())
 
     chord = chord_item
 
@@ -168,6 +219,23 @@ class _ToAst(Transformer[Token, Any]):
     def bus_decl(self, meta: Meta, ch: list[Any]) -> A.BusDecl:
         return A.BusDecl(str(ch[0]), ch[1], _sp(meta), ch[2] or ())
 
+    def def_decl(self, meta: Meta, ch: list[Any]) -> A.DefDecl:
+        name, *params, body = ch
+        return A.DefDecl(str(name), tuple(str(p) for p in params if p is not None), body, _sp(meta))
+
+    def section_part(self, meta: Meta, ch: list[Any]) -> A.SectionPart:
+        return A.SectionPart(str(ch[0]), tuple(ch[1:]), _sp(meta))
+
+    def section_decl(self, meta: Meta, ch: list[Any]) -> A.SectionDecl:
+        return A.SectionDecl(str(ch[0]), ch[1], tuple(ch[2:]), _sp(meta))
+
+    def form_item(self, meta: Meta, ch: list[Any]) -> A.FormItem:
+        times = int(float(ch[1])) if ch[1] is not None else 1
+        return A.FormItem(str(ch[0]), times, _sp(meta))
+
+    def form_decl(self, meta: Meta, ch: list[A.FormItem]) -> A.FormDecl:
+        return A.FormDecl(tuple(ch), _sp(meta))
+
     def let_decl(self, meta: Meta, ch: list[Any]) -> A.LetDecl:
         return A.LetDecl(str(ch[0]), ch[1], _sp(meta))
 
@@ -201,8 +269,15 @@ class _ToAst(Transformer[Token, Any]):
         title = str(ch[0])[1:-1]
         kw: dict[str, Any] = {}
         lets, insts, buses, parts = [], [], [], []
+        defs, sections, forms = [], [], []
         for item in ch[1:]:
-            if isinstance(item, A.TempoDecl):
+            if isinstance(item, A.DefDecl):
+                defs.append(item)
+            elif isinstance(item, A.SectionDecl):
+                sections.append(item)
+            elif isinstance(item, A.FormDecl):
+                forms.append(item)
+            elif isinstance(item, A.TempoDecl):
                 kw["tempo"] = item
             elif isinstance(item, A.LetDecl):
                 lets.append(item)
@@ -220,6 +295,9 @@ class _ToAst(Transformer[Token, Any]):
             instruments=tuple(insts),
             buses=tuple(buses),
             parts=tuple(parts),
+            defs=tuple(defs),
+            sections=tuple(sections),
+            forms=tuple(forms),
             span=_sp(meta),
             **kw,
         )
@@ -236,9 +314,14 @@ def parse(source: str) -> A.Piece:
         )
     try:
         tree = _parser().parse(source)
+        result: A.Piece = _ToAst().transform(tree)
     except UnexpectedInput as e:
         raise MusicaError([_syntax_diag(e, source)]) from None
-    result: A.Piece = _ToAst().transform(tree)
+    except RecursionError:
+        # e.g. thousands of nested parentheses: refuse instead of crashing the host
+        raise MusicaError(
+            [Diagnostic("MS903", "error", "source nests too deeply to parse")]
+        ) from None
     return result
 
 

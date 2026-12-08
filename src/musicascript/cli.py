@@ -17,6 +17,8 @@ from musicascript.lang.diagnostics import MusicaError
 from musicascript.lang.formatter import format_source
 from musicascript.runtime.standalone.renderer import RenderError, export, render
 
+SEED_HELP = "seed for choose(...); overrides meta { seed: n } (same seed = same IR)"
+
 
 def _read(path: str) -> str:
     return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
@@ -37,10 +39,12 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check", help="parse and type-check a .msc file")
     c.add_argument("file")
     c.add_argument("--json", action="store_true")
+    c.add_argument("--seed", type=int, help=SEED_HELP)
 
     c = sub.add_parser("compile", help="compile .msc to Music IR JSON")
     c.add_argument("file")
     c.add_argument("-o", "--out")
+    c.add_argument("--seed", type=int, help=SEED_HELP)
 
     c = sub.add_parser("render", help="render .msc or .ir.json to WAV (standalone runtime)")
     c.add_argument("file")
@@ -49,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--sr", type=int, default=48000)
     c.add_argument("--ir-out", help="also write the Music IR here")
     c.add_argument("--report", help="write render+analysis report JSON here")
+    c.add_argument("--seed", type=int, help=SEED_HELP + " (.msc only)")
     c.add_argument(
         "--plugin-fallback",
         choices=("error", "standalone"),
@@ -145,11 +150,11 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
-            diags = check_source(_read(a.file))
+            diags = check_source(_read(a.file), seed=a.seed)
             _print_diags(diags, a.file, a.json)
             return 1 if any(d.severity == "error" for d in diags) else 0
         if a.cmd == "compile":
-            ir, diags = compile_source(_read(a.file))
+            ir, diags = compile_source(_read(a.file), seed=a.seed)
             _print_diags(diags, a.file, False)
             js = ir.to_json()
             if a.out:
@@ -161,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.file.endswith(".json"):
                 ir = MusicIR.from_json(_read(a.file))
             else:
-                ir, diags = compile_source(_read(a.file))
+                ir, diags = compile_source(_read(a.file), seed=a.seed)
                 _print_diags(diags, a.file, False)
             if a.ir_out:
                 Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")

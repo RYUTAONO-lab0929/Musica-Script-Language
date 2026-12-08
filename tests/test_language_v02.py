@@ -1,0 +1,473 @@
+"""Language v0.2 (MS-015, #7): sections/form, seeded choose, pure defs with limits,
+per-note parameters, and the Music IR 0.4.0 fields that carry them."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from musicascript.cli import main
+from musicascript.ir import MigrationError, load_ir, migrate
+from musicascript.ir.models import MusicIR, NoteEvent, SectionSpan, SynthEvent
+from musicascript.lang import ast as A
+from musicascript.lang import compiler as C
+from musicascript.lang.compiler import check_source, compile_source
+from musicascript.lang.diagnostics import MusicaError
+from musicascript.lang.formatter import format_source
+from musicascript.lang.parser import parse
+from musicascript.runtime.standalone.renderer import render
+
+ROOT = Path(__file__).resolve().parents[1]
+V02_EXAMPLES = [ROOT / "examples" / "form_and_chance.msc", ROOT / "examples" / "functions.msc"]
+
+BASE = 'piece "t" {{ tempo 120 {decl} instrument s = synth.sine() part p on s {{ {body} }} }}'
+
+
+def comp(body: str = "", decl: str = "", seed: int | None = None) -> MusicIR:
+    return compile_source(BASE.format(decl=decl, body=body), seed=seed)[0]
+
+
+def codes(body: str = "", decl: str = "") -> list[str]:
+    return [d.code for d in check_source(BASE.format(decl=decl, body=body))]
+
+
+def notes(ir: MusicIR) -> list[NoteEvent]:
+    return [e for t in ir.tracks for e in t.events if isinstance(e, NoteEvent)]
+
+
+def labels(ir: MusicIR) -> list[str | None]:
+    return [n.label for n in notes(ir)]
+
+
+# ------------------------------------------------------------------ parsing
+def test_parse_v02_constructs() -> None:
+    p = parse(
+        'piece "x" { def f(n, s) = if n <= 0 then s else f(n - 1, s) '
+        "section A length 4b { lead { at 0b: seq [C4:1b {art: staccato, d: 0.5}] } } "
+        "form [A, A * 2] }"
+    )
+    assert p.defs[0].params == ("n", "s")
+    assert isinstance(p.defs[0].body, A.IfExpr)
+    assert p.sections[0].length == A.Quantity(4.0, "b", p.sections[0].length.span)  # type: ignore[union-attr]
+    assert [(i.section, i.times) for i in p.forms[0].items] == [("A", 1), ("A", 2)]
+    item = p.sections[0].parts[0].items[0]
+    assert isinstance(item, A.AtStmt) and isinstance(item.event.expr, A.Seq)
+    note = item.event.expr.items[0]
+    assert isinstance(note, A.NoteItem)
+    assert [k for k, _ in note.params] == ["art", "d"]
+
+
+def test_binary_minus_and_cents_suffix_coexist() -> None:
+    p = parse('piece "x" { def f(n) = f(n-1) let a = seq [C4 -14c:1b] }')
+    body = p.defs[0].body
+    assert isinstance(body, A.Call) and isinstance(body.args[0].value, A.BinOp)
+    seq = p.lets[0].expr
+    assert isinstance(seq, A.Seq) and isinstance(seq.items[0], A.NoteItem)
+    assert seq.items[0].pitch == A.NotePitch("C4", -14.0, seq.items[0].pitch.span)  # type: ignore[union-attr]
+
+
+# ------------------------------------------------------------------ sections and form
+SECTIONS = """piece "s" {{
+  tempo 120
+  instrument s = synth.sine()
+  part a on s {{ }}
+  part b on s {{ at 0s: seq [C3:1b] }}
+  section X length 4b {{ a {{ at 0b: seq [C4:1b] at 2b: seq [D4:1b] }} }}
+  section Y {{ a {{ at 1b: seq [E4:1b] }} b {{ at 0b: seq [G3:2b] }} }}
+  {form}
+}}"""
+
+
+def test_form_orders_and_repeats_sections_with_relative_times() -> None:
+    ir = compile_source(SECTIONS.format(form="form [X, Y * 2, X]"))[0]
+    assert [(s.name, s.occurrence) for s in ir.form] == [("X", 1), ("Y", 1), ("Y", 2), ("X", 2)]
+    # X has length 4b = 2 s; Y has no length: it ends at its last sound (2b = 1 s)
+    assert [(s.start, s.end) for s in ir.form] == [(0, 2), (2, 3), (3, 4), (4, 6)]
+    a = next(t for t in ir.tracks if t.id == "a")
+    assert [(e.start, e.label) for e in a.events] == [  # type: ignore[union-attr]
+        (0.0, "C4"),
+        (1.0, "D4"),
+        (2.5, "E4"),
+        (3.5, "E4"),
+        (4.0, "C4"),
+        (5.0, "D4"),
+    ]
+    b = next(t for t in ir.tracks if t.id == "b")
+    assert [e.start for e in b.events] == [0.0, 2.0, 3.0]  # part material + two Y's
+    assert ir.duration == pytest.approx(6.0 + C.DEFAULT_TAIL_S)
+
+
+def test_without_form_sections_play_once_in_declaration_order() -> None:
+    ir = compile_source(SECTIONS.format(form=""))[0]
+    assert [s.name for s in ir.form] == ["X", "Y"]
+
+
+def test_section_length_extends_duration_past_material() -> None:
+    src = (
+        'piece "s" { tempo 60 instrument s = synth.sine() part a on s { } '
+        "section X length 10s { a { at 0s: seq [C4:1b] } } }"
+    )
+    ir = compile_source(src)[0]
+    assert ir.form[0].end == 10.0
+    assert ir.duration == pytest.approx(10.0 + C.DEFAULT_TAIL_S)
+
+
+def test_section_beats_follow_the_tempo_ramp() -> None:
+    src = (
+        'piece "s" { tempo 60 -> 120 over 8b instrument s = synth.sine() part a on s { } '
+        "section X length 4b { a { at 2b: seq [C4:1b] } } form [X * 2] }"
+    )
+    ir = compile_source(src)[0]
+    tm = C.TempoMap(60, 120, 8)
+    assert ir.form[1].start == pytest.approx(tm.seconds(4))
+    assert ir.form[1].end == pytest.approx(tm.seconds(8))
+    starts = [n.start for n in notes(ir)]
+    assert starts == pytest.approx([tm.seconds(2), tm.seconds(6)])
+
+
+@pytest.mark.parametrize(
+    ("form", "code"),
+    [
+        ("form [Z]", "MS290"),
+        ("form [X * 0]", "MS263"),
+        ("form [X * 2001]", "MS263"),
+        ("form [X] form [Y]", "MS201"),
+    ],
+)
+def test_form_errors(form: str, code: str) -> None:
+    assert code in [d.code for d in check_source(SECTIONS.format(form=form))]
+
+
+def test_section_errors() -> None:
+    unknown_part = (
+        'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } '
+        "section X length 1b { nope { at 0b: seq [C4:1b] } } }"
+    )
+    assert "MS291" in [d.code for d in check_source(unknown_part)]
+    empty = 'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } section X { } }'
+    assert "MS294" in [d.code for d in check_source(empty)]
+    twice = (
+        'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } '
+        "section X length 1b { } section X length 1b { } }"
+    )
+    assert "MS201" in [d.code for d in check_source(twice)]
+    too_many = (
+        'piece "s" { instrument s = synth.sine() part a on s { at 0s: tone 1s } '
+        "section X length 1ms { } form [X * 2000, X * 2000] }"
+    )
+    assert "MS263" in [d.code for d in check_source(too_many)]
+
+
+def test_overlong_section_material_warns() -> None:
+    src = (
+        'piece "s" { instrument s = synth.sine() part a on s { } '
+        "section X length 1b { a { at 0b: seq [C4:3b] } } form [X * 3] }"
+    )
+    _, diags = compile_source(src)
+    assert [d.code for d in diags] == ["MS293"]  # reported once, not per repeat
+
+
+# ------------------------------------------------------------------ choose and seeds
+CHOOSE = "repeat 40 every 1b from 0b: seq [choose([C4, D4, E4, F4]):1b]"
+
+
+def test_same_seed_gives_byte_identical_ir_and_seeds_differ() -> None:
+    a = comp(CHOOSE, decl="meta { seed: 9 }").to_json()
+    assert a == comp(CHOOSE, decl="meta { seed: 9 }").to_json()
+    b = comp(CHOOSE, decl="meta { seed: 10 }")
+    assert labels(b) != labels(MusicIR.from_json(a))
+    assert json.loads(a)["seed"] == 9 and b.seed == 10
+
+
+def test_seed_option_overrides_meta_seed() -> None:
+    via_option = comp(CHOOSE, decl="meta { seed: 1 }", seed=10)
+    assert via_option.seed == 10
+    assert labels(via_option) == labels(comp(CHOOSE, decl="meta { seed: 10 }"))
+
+
+def test_choose_draws_vary_per_evaluation_and_cover_candidates() -> None:
+    ls = labels(comp(CHOOSE))
+    assert set(ls) == {"C4", "D4", "E4", "F4"}
+
+
+def test_choose_weights_and_zero_weight() -> None:
+    ls = labels(comp("repeat 200 every 1b from 0b: seq [choose([C4, D4, E4], [1, 0, 3]):1b]"))
+    assert "D4" not in ls
+    assert ls.count("E4") > ls.count("C4")  # 3:1 weights over 200 draws
+    kw = labels(comp("repeat 50 every 1b from 0b: seq [choose([C4, D4], weights: [0, 1]):1b]"))
+    assert set(kw) == {"D4"}
+
+
+def test_choose_only_evaluates_the_chosen_candidate() -> None:
+    # the unchosen candidate is an undefined name: no MS250 because it is never evaluated
+    ir = comp("at 0b: choose([seq [C4:1b], missing], [1, 0])")
+    assert labels(ir) == ["C4"]
+
+
+def test_let_with_choose_is_evaluated_once() -> None:
+    decl = "let m = seq [choose([C4, D4, E4, F4, G4, A4, B4]):1b]"
+    ir = comp("repeat 30 every 1b from 0b: m", decl=decl)
+    assert len(set(labels(ir))) == 1
+
+
+def test_choose_is_stable_under_formatting() -> None:
+    src = BASE.format(decl="meta { seed: 4 }", body=CHOOSE)
+    messy = src.replace(" ", "   ").replace("[", "[ ").replace("(", "(  ")
+    assert labels(compile_source(format_source(messy))[0]) == labels(compile_source(src)[0])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "at 0b: choose([])",
+        "at 0b: choose(seq [C4:1b])",
+        "at 0b: choose([seq [C4:1b]], [1, 2])",
+        "at 0b: choose([seq [C4:1b]], [-1])",
+        "at 0b: choose([seq [C4:1b]], [0])",
+        "at 0b: choose([seq [C4:1b]], bogus: [1])",
+    ],
+)
+def test_choose_errors(body: str) -> None:
+    assert "MS265" in codes(body)
+
+
+def test_invalid_seed() -> None:
+    assert "MS212" in codes("at 0s: tone 1s", decl="meta { seed: 1.5 }")
+    assert "MS212" in codes("at 0s: tone 1s", decl="meta { seed: -2 }")
+    with pytest.raises(MusicaError):
+        compile_source(BASE.format(decl="", body="at 0s: tone 1s"), seed=-1)
+
+
+def test_cli_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    src = tmp_path / "c.msc"
+    src.write_text(BASE.format(decl="meta { seed: 2 }", body=CHOOSE), encoding="utf-8")
+    out = tmp_path / "c.json"
+    assert main(["compile", str(src), "--seed", "77", "-o", str(out)]) == 0
+    assert json.loads(out.read_text())["seed"] == 77
+    assert main(["check", str(src), "--seed", "77"]) == 0
+
+
+# ------------------------------------------------------------------ def and limits
+def test_recursive_def_with_arithmetic() -> None:
+    decl = (
+        "def ladder(s, n) = if n <= 1 then s else concat(s, ladder(transpose(s, 2st), n - 1)) "
+        "let c = seq [C4:1b]"
+    )
+    assert labels(comp("at 0b: ladder(c, 4)", decl=decl)) == ["C4", None, None, None]
+    fs = [n.freq for n in notes(comp("at 0b: ladder(c, 4)", decl=decl))]
+    assert fs == pytest.approx([261.6255653 * 2 ** (k / 6) for k in range(4)])
+
+
+def test_def_returning_numbers_and_pitches() -> None:
+    decl = (
+        "def fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2) "
+        "def up(p, k) = transpose(seq [p:1b], k * 100c)"
+    )
+    ir = comp("at 0b: loop(seq [C4:1b], fib(7))", decl=decl)
+    assert len(notes(ir)) == 13
+    ir = comp("at 0b: up(A4, 1.5 * 2)", decl=decl)
+    assert notes(ir)[0].freq == pytest.approx(440 * 2 ** (3 / 12))
+
+
+def test_def_scope_is_lexical() -> None:
+    # g's body cannot see f's parameter x
+    decl = "def g() = seq [x:1b] def f(x) = g()"
+    assert "MS250" in codes("at 0b: f(C4)", decl=decl)
+
+
+def test_recursion_depth_limit() -> None:
+    decl = "def deep(n) = if n <= 0 then seq [C4:1b] else deep(n - 1)"
+    assert labels(comp(f"at 0b: deep({C.MAX_CALL_DEPTH - 1})", decl=decl)) == ["C4"]
+    diags = check_source(BASE.format(decl=decl, body=f"at 0b: deep({C.MAX_CALL_DEPTH})"))
+    assert [d.code for d in diags] == ["MS906"]
+    assert diags[0].hint
+
+
+def test_infinite_recursion_is_stopped() -> None:
+    assert codes("at 0b: f(1)", decl="def f(n) = f(n)") == ["MS906"]
+
+
+def test_evaluation_step_budget() -> None:
+    decl = "def fib(n) = if n < 2 then n else fib(n - 1) + fib(n - 2)"
+    assert codes("at 0b: loop(seq [C4:1b], fib(12))", decl=decl) == []
+    assert codes("at 0b: loop(seq [C4:1b], fib(40))", decl=decl) == ["MS907"]
+
+
+def test_step_budget_leaves_room_for_large_v01_programs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A v0.1-style program near the event limit must not hit the v0.2 step budget."""
+    steps = {"n": 0}
+    orig = C._Ctx.tick
+
+    def counting_tick(self: C._Ctx, depth: int, span: A.Span) -> None:
+        steps["n"] += 1
+        orig(self, depth, span)
+
+    monkeypatch.setattr(C._Ctx, "tick", counting_tick)
+    reps = " ".join(
+        f"repeat 2000 every 0.25b from {i}b: transpose(m, {i % 12}st) vel 0.5" for i in range(24)
+    )
+    src = (
+        'piece "h" { tempo 600 let m = seq [C4:0.25b] instrument s = synth.sine() '
+        f"part p on s {{ {reps} }} }}"
+    )
+    ir, diags = compile_source(src)
+    assert diags == [] and len(notes(ir)) == 48_000
+    assert steps["n"] == 288_001
+    assert steps["n"] * 3 < C.MAX_EVAL_STEPS
+
+
+@pytest.mark.parametrize("n", [300, 5000])
+def test_nesting_limit_without_recursion_error(n: int) -> None:
+    # 300: parsed, stopped by the evaluator's nesting limit; 5000: refused by the parser
+    deep = "1 + (" * n + "1" + ")" * n
+    src = BASE.format(decl=f"def f() = loop(seq [C4:1b], {deep})", body="at 0b: f()")
+    got = [d.code for d in check_source(src)]
+    assert got == ["MS903"]
+
+
+@pytest.mark.parametrize(
+    ("decl", "body", "code"),
+    [
+        ("def f(a) = seq []", "at 0b: f()", "MS260"),
+        ("def f(a) = seq []", "at 0b: f(1, 2)", "MS260"),
+        ("def f(a) = seq []", "at 0b: f(b: 1)", "MS260"),
+        ("def loop(a) = seq []", "at 0s: tone 1s", "MS266"),
+        ("def f(a, a) = seq []", "at 0s: tone 1s", "MS266"),
+        ("def f(a) = seq [] def f(b) = seq []", "at 0s: tone 1s", "MS201"),
+        ("def f() = 1 / 0", "at 0b: loop(seq [C4:1b], f())", "MS252"),
+        ("def f() = 2st + 3", "at 0b: transpose(seq [C4:1b], f())", "MS252"),
+        ('def f() = if "yes" then 1 else 2', "at 0b: loop(seq [C4:1b], f())", "MS253"),
+        ("def f() = 3", "at 0b: f()", "MS251"),
+        ("", 'at 0b: open("/etc/passwd")', "MS264"),
+    ],
+)
+def test_def_errors(decl: str, body: str, code: str) -> None:
+    assert code in codes(body, decl)
+
+
+def test_quantity_arithmetic() -> None:
+    decl = "def half(q) = q / 2"
+    ir = comp("at 0b: transpose(seq [C4:1b], half(4st))", decl=decl)
+    assert notes(ir)[0].freq == pytest.approx(261.6255653 * 2 ** (2 / 12))
+    assert "MS252" in codes("at 0b: transpose(seq [C4:1b], 2st - 1c)")
+    ir = comp("at 0b: loop(seq [C4:1b], 4b / 2b)")
+    assert len(notes(ir)) == 2
+
+
+# ------------------------------------------------------------------ per-note parameters
+def test_note_params_reach_the_ir_and_survive_transforms() -> None:
+    decl = 'let m = seq [C4:1b {articulation: staccato, dynamic: "mf", bright: 0.25}, D4:1b]'
+    ir = comp("at 0b: m at 4b: transpose(retrograde(augment(m, 2)), 7st)", decl=decl)
+    ns = notes(ir)
+    assert ns[0].params == {"articulation": "staccato", "dynamic": "mf", "bright": 0.25}
+    assert ns[1].params == {}
+    assert ns[3].params == ns[0].params  # retrograde: C4 is last; transposed and augmented
+    data = json.loads(ir.to_json())
+    assert data["tracks"][0]["events"][0]["params"]["articulation"] == "staccato"
+    assert load_ir(ir.to_json()) == ir
+
+
+def test_chord_params_apply_to_every_chord_note_and_def_args() -> None:
+    decl = "def acc(p, lvl) = seq [p:1b {accent: lvl, tags: [1, 2]}]"
+    ir = comp("at 0b: chord [C4, E4]:1b {x: 1} at 2b: acc(G4, 0.5 + 0.25)", decl=decl)
+    ns = notes(ir)
+    assert [n.params for n in ns] == [{"x": 1.0}, {"x": 1.0}, {"accent": 0.75, "tags": [1.0, 2.0]}]
+
+
+def test_unpitched_instruments_carry_params_on_synth_events() -> None:
+    src = 'piece "n" { instrument n = synth.noise() part p on n { at 0s: seq [C4:1s {hit: 2}] } }'
+    ev = compile_source(src)[0].tracks[0].events[0]
+    assert isinstance(ev, SynthEvent) and ev.params == {"hit": 2.0}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "at 0b: seq [C4:1b {gain: 3dB}]",
+        "at 0b: seq [C4:1b {a: 1, a: 2}]",
+        "at 0b: seq [C4:1b {a: seq [C4:1b]}]",
+        "at 0b: seq [C4:1b {" + ", ".join(f"p{i}: {i}" for i in range(33)) + "}]",
+    ],
+)
+def test_note_param_errors(body: str) -> None:
+    assert "MS272" in codes(body)
+
+
+def test_note_params_do_not_change_the_standalone_render() -> None:
+    plain = comp("at 0b: seq [C4:1b, E4:1b]")
+    tagged = comp("at 0b: seq [C4:1b {articulation: staccato}, E4:1b {dyn: 0.2}]")
+    a, b = render(plain, sr=22050), render(tagged, sr=22050)
+    np.testing.assert_array_equal(a.mix, b.mix)
+
+
+# ------------------------------------------------------------------ IR 0.4.0
+def _form_doc() -> dict[str, Any]:
+    text = (ROOT / "tests" / "fixtures" / "ir" / "form_and_chance.json").read_text("utf-8")
+    data: dict[str, Any] = json.loads(text)
+    return data
+
+
+def test_migration_030_rejects_040_fields() -> None:
+    data = _form_doc()
+    data["schema_version"] = "0.3.0"
+    with pytest.raises(MigrationError, match="0.3.0 has no MusicIR.form"):
+        migrate(data)
+    data.pop("form")
+    with pytest.raises(MigrationError, match="0.3.0 has no NoteEvent.params"):
+        migrate(data)
+    for t in data["tracks"]:
+        for e in t["events"]:
+            e.pop("params", None) if e["kind"] == "note" else None
+    out = migrate(data)
+    assert out["schema_version"] == "0.4.0"
+    ir = MusicIR.model_validate(out)
+    assert ir.form == [] and all(not n.params for n in notes(ir))
+
+
+def test_ir_rejects_bad_form() -> None:
+    data = _form_doc()
+    with pytest.raises(ValueError, match="end must be after start"):
+        SectionSpan(name="A", start=2, end=2)
+    data["form"][1]["start"] = 0.0
+    with pytest.raises(ValueError, match="starts before section"):
+        MusicIR.model_validate(data)
+
+
+# ------------------------------------------------------------------ examples and formatter
+@pytest.mark.parametrize("path", V02_EXAMPLES, ids=lambda p: p.stem)
+def test_v02_examples_render_non_silent(path: Path) -> None:
+    ir, diags = compile_source(path.read_text(encoding="utf-8"))
+    assert not [d for d in diags if d.severity == "error"]
+    res = render(ir, sr=22050)
+    peak = float(np.max(np.abs(res.mix)))
+    assert np.all(np.isfinite(res.mix))
+    assert 1e-3 < peak <= 10 ** (-1 / 20) + 1e-6
+
+
+@pytest.mark.parametrize("path", V02_EXAMPLES, ids=lambda p: p.stem)
+def test_formatter_round_trips_v02_syntax(path: Path) -> None:
+    src = path.read_text(encoding="utf-8")
+    messy = "\n\n".join("   " + line.strip() + "   " for line in src.splitlines())
+    f1 = format_source(messy)
+    assert format_source(f1) == f1
+    assert format_source(src) == src  # examples are committed formatted
+
+    def strip(s: str) -> dict[str, Any]:
+        d = compile_source(s)[0].model_dump(exclude={"provenance"})
+        for t in d["tracks"]:
+            for e in t["events"]:
+                e.pop("source")
+        return d
+
+    assert strip(f1) == strip(src)
+
+
+def test_formatter_keeps_comparison_operators() -> None:
+    src = "def f(n)=if n<=0 then 1 else if n>=2 then 2 else if n==1 then 3 else n!=4\n"
+    out = format_source(src)
+    assert "<=" in out and ">=" in out and "==" in out and "!=" in out
+    assert out.startswith("def f(n) = if")

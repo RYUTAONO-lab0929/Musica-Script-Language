@@ -1,0 +1,929 @@
+"""Offline tests for the IMSLP metadata collector (no network)."""
+
+from __future__ import annotations
+
+import errno
+import gzip
+import http.client
+import io
+import json
+import os
+import random
+import sqlite3
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+import urllib.response
+import zlib
+from pathlib import Path
+
+import pytest
+
+from musicascript.datasets.imslp import collector as collector_mod
+from musicascript.datasets.imslp import storage as storage_mod
+from musicascript.datasets.imslp.collector import CollectorConfig, collect, store_file
+from musicascript.datasets.imslp.http import (
+    FetchError,
+    PoliteClient,
+    RobotsDisallowed,
+    backoff_delay,
+    build_opener,
+    decode_body,
+    parse_retry_after,
+    urllib_transport,
+)
+from musicascript.datasets.imslp.storage import (
+    CollectorStopped,
+    StorageGuard,
+    diskutil_internal,
+    open_db,
+    volume_mount,
+)
+from musicascript.datasets.imslp.verify import CorruptFile, check_file, hashes
+from musicascript.datasets.imslp.wikitext import (
+    PARSER_VERSION,
+    SectionIndex,
+    parse_composer,
+    parse_work,
+)
+
+ROBOTS = b"""User-agent: *
+Disallow: /index.php
+Disallow: /images/
+Disallow: /imglnks/
+Disallow: /wiki/Special:
+Crawl-delay: 2
+"""
+
+COMPOSER = """{{#imslpcomposer:
+|Birth Date=ca.1300
+|Died Year=1377|Died Month=04|Died Day=13
+|Time Period=Medieval
+|Nationality=French
+}}"""
+
+WORK = """{{#fte:imslppage
+| *****AUDIO***** =
+===Synthesized/MIDI===
+=====For 3 Viols=====
+{{#fte:imslpaudio
+|File Name 1=PMLP1-a.mp3
+|File Description 1=Synthesized Performance
+|Performers=MIDI
+|Copyright=Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+}}
+| *****FILES***** =
+===Arrangements and Transcriptions===
+=====For 3 Viols (Test)=====
+{{#fte:imslpfile
+|File Name 1=PMLP1-a.pdf
+|File Description 1=Complete Score
+|File Name 2=PMLP1-b.pdf
+|File Description 2=Parts
+|Arranger={{LinkArr|Test|Person}}
+|Image Type=Typeset
+|Publisher Information=Test Edition, 2018.
+|Copyright=Public Domain
+}}
+| *****WORK INFO*****
+|Work Title=Test Ballade
+|Opus/Catalogue Number=B 31
+|Year/Date of Composition=1360s
+|Piece Style=Medieval
+|Instrumentation=2 sopranos, tenor
+|Tags=ballads ; 3vv
+| *****COMMENTS***** =
+| *****END OF TEMPLATE***** }}"""
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+class FakeIMSLP:
+    """Transport answering api.php queries from fixtures."""
+
+    def __init__(self, fail_first: int = 0) -> None:
+        self.calls: list[str] = []
+        self.fail_first = fail_first
+
+    def __call__(
+        self, req: urllib.request.Request, timeout: float
+    ) -> tuple[int, dict[str, str], bytes]:
+        url = req.full_url
+        self.calls.append(url)
+        if url.endswith("/robots.txt"):
+            return 200, {}, ROBOTS
+        if self.fail_first > 0:
+            self.fail_first -= 1
+            return 429, {"Retry-After": "7"}, b""
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+        if q.get("list") == "categorymembers":
+            if "cmcontinue" not in q:
+                body = {
+                    "query": {
+                        "categorymembers": [{"pageid": 1, "ns": 0, "title": "Test Ballade (X)"}]
+                    },
+                    "query-continue": {"categorymembers": {"cmcontinue": "page|2"}},
+                }
+            else:
+                body = {
+                    "query": {"categorymembers": [{"pageid": 2, "ns": 0, "title": "Empty (X)"}]}
+                }
+        elif q.get("prop") == "imageinfo":
+            pages = {}
+            for i, t in enumerate(q["titles"].split("|")):
+                if t.endswith("b.pdf"):
+                    pages[str(-1 - i)] = {"title": t, "missing": ""}
+                    continue
+                pages[str(100 + i)] = {
+                    "title": t,
+                    "imageinfo": [
+                        {
+                            "size": len(PDF),
+                            "sha1": hashes_bytes(PDF)[0] if t.endswith(".pdf") else "0" * 40,
+                            "mime": "application/pdf",
+                            "url": "//imslp.org/images/x/" + t[5:],
+                            "descriptionurl": "http://imslp.org/wiki/" + t,
+                        }
+                    ],
+                }
+            body = {"query": {"pages": pages}}
+        elif "pageids" in q:
+            pages = {}
+            for pid in q["pageids"].split("|"):
+                text = (
+                    WORK
+                    if pid == "1"
+                    else "{{#fte:imslppage\n| *****WORK INFO*****\n|Work Title=Empty\n}}"
+                )
+                pages[pid] = {
+                    "pageid": int(pid),
+                    "title": f"P{pid}",
+                    "revisions": [{"revid": 9, "*": text}],
+                }
+            body = {"query": {"pages": pages}}
+        else:
+            body = {
+                "query": {
+                    "pages": {
+                        "5": {"pageid": 5, "title": q["titles"], "revisions": [{"*": COMPOSER}]}
+                    }
+                }
+            }
+        return 200, {}, json.dumps(body).encode()
+
+
+def hashes_bytes(b: bytes) -> tuple[str, str]:
+    import hashlib
+
+    return hashlib.sha1(b).hexdigest(), hashlib.sha256(b).hexdigest()  # noqa: S324
+
+
+def make_client(tmp: Path, transport: FakeIMSLP, slept: list[float]) -> PoliteClient:
+    clock = [0.0]
+
+    def sleep(s: float) -> None:
+        slept.append(s)
+        clock[0] += s
+
+    return PoliteClient(
+        cache_dir=tmp / "cache" / "api",
+        transport=transport,
+        sleep=sleep,
+        clock=lambda: clock[0],
+        rng=random.Random(1),
+        sleep_slice_s=1e9,  # record whole waits; slicing is tested separately
+    )
+
+
+def guard(tmp: Path, **kw: object) -> StorageGuard:
+    return StorageGuard(tmp, allow_internal=True, min_reserve_bytes=0, reserve_fraction=0.0, **kw)  # type: ignore[arg-type]
+
+
+def test_parse_composer_and_work() -> None:
+    c = parse_composer(COMPOSER)
+    assert (c.birth_year, c.death_year, c.death_date) == (1300, 1377, "1377-04-13")
+    assert (c.period, c.nationality) == ("Medieval", "French")
+    w = parse_work(WORK)
+    assert w.info["Work Title"] == "Test Ballade" and w.info["Opus/Catalogue Number"] == "B 31"
+    kinds = sorted((f.kind, f.file_name) for f in w.files)
+    assert kinds == [
+        ("recording", "PMLP1-a.mp3"),
+        ("score", "PMLP1-a.pdf"),
+        ("score", "PMLP1-b.pdf"),
+    ]
+    pdf = next(f for f in w.files if f.file_name == "PMLP1-b.pdf")
+    assert pdf.description == "Parts" and "For 3 Viols (Test)" in pdf.section
+    assert pdf.fields["Copyright"] == "Public Domain"
+
+
+def test_retry_after_and_backoff() -> None:
+    assert parse_retry_after("120") == 120
+    assert parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now=1445412480 - 10) == pytest.approx(
+        10
+    )
+    assert parse_retry_after("999999") == 3600
+    assert parse_retry_after("garbage") is None
+    rng = random.Random(0)
+    assert all(0 <= backoff_delay(a, rng) <= min(300, 2 * 2**a) for a in range(1, 12))
+
+
+def test_client_honours_retry_after_and_pacing(tmp_path: Path) -> None:
+    slept: list[float] = []
+    fake = FakeIMSLP(fail_first=2)
+    client = make_client(tmp_path, fake, slept)
+    data = client.api({"action": "query", "titles": "Category:X", "prop": "revisions"})
+    assert "query" in data
+    assert slept.count(7.0) == 2  # Retry-After used, not our own backoff
+    assert client.min_interval_s == 2.0  # crawl-delay from robots.txt
+    n = len(fake.calls)
+    client.api({"action": "query", "titles": "Category:X", "prop": "revisions"})
+    assert len(fake.calls) == n  # served from on-disk cache (resume without refetch)
+
+
+def test_client_refuses_robots_disallowed(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    with pytest.raises(RobotsDisallowed):
+        client.get("https://imslp.org/images/a/b/x.pdf")
+    with pytest.raises(RobotsDisallowed):
+        client.get("https://imslp.org/index.php?title=Special:ImagefromIndex/1")
+
+
+def test_client_gives_up(tmp_path: Path) -> None:
+    def down(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        return (200, {}, ROBOTS) if req.full_url.endswith("robots.txt") else (503, {}, b"")
+
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    client.transport = down
+    with pytest.raises(FetchError):
+        client.get("https://imslp.org/api.php?action=query")
+
+
+def test_collect_end_to_end_and_resume(tmp_path: Path) -> None:
+    fake = FakeIMSLP()
+    cfg = CollectorConfig(
+        root=tmp_path, composers=["Machaut, Guillaume de"], max_works=None, try_downloads=True
+    )
+    s = collect(cfg, client=make_client(tmp_path, fake, []), guard=guard(tmp_path))
+    assert s["composers"] == 1 and s["works_parsed"] == 2
+    assert s["score_files"] == 2 and s["recording_files"] == 1
+    assert s["files_by_status"].get("blocked_robots") == 2  # a.pdf and a.mp3, never fetched
+    assert not any("/images/" in u for u in fake.calls)
+    con = open_db(tmp_path)
+    row = con.execute("SELECT * FROM files WHERE file_name='PMLP1-a.pdf'").fetchone()
+    assert row["license"] == "Public Domain" and row["edition"] == "Test Edition, 2018."
+    assert row["arranger"] == "Test Person" and row["sha1_remote"] == hashes_bytes(PDF)[0]
+    missing = con.execute("SELECT error FROM files WHERE file_name='PMLP1-b.pdf'").fetchone()
+    assert missing["error"] == "file page missing on IMSLP"
+    comp = con.execute("SELECT * FROM composers").fetchone()
+    assert comp["name"] == "Guillaume de Machaut" and comp["period"] == "Medieval"
+    work = con.execute("SELECT * FROM works WHERE pageid=1").fetchone()
+    assert work["opus"] == "B 31" and work["instrumentation"] == "2 sopranos, tenor"
+    # rerun: everything cached / already done -> only robots.txt is fetched again
+    fake2 = FakeIMSLP()
+    collect(cfg, client=make_client(tmp_path, fake2, []), guard=guard(tmp_path))
+    assert [u for u in fake2.calls if not u.endswith("robots.txt")] == []
+
+
+def test_api_urls_never_end_in_a_file_extension(tmp_path: Path) -> None:
+    """MediaWiki 302-redirects query strings ending in e.g. ".pdf" (IE extension guard)."""
+    fake = FakeIMSLP()
+    cfg = CollectorConfig(root=tmp_path, composers=["Machaut, Guillaume de"], max_works=None)
+    collect(cfg, client=make_client(tmp_path, fake, []), guard=guard(tmp_path))
+    api_calls = [u for u in fake.calls if "/api.php?" in u]
+    assert any("titles=" in u for u in api_calls)
+    for u in api_calls:
+        tail = u.rsplit("&", 1)[-1]
+        assert tail == "utf8=1", u
+
+
+def test_max_works_caps_listing(tmp_path: Path) -> None:
+    cfg = CollectorConfig(root=tmp_path, composers=["X"], max_works=1)
+    s = collect(cfg, client=make_client(tmp_path, FakeIMSLP(), []), guard=guard(tmp_path))
+    assert s["works_parsed"] == 1 and s["works_listed_pending"] == 0
+
+
+def test_storage_guard_rules(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        volume_mount(Path("/Users/x/data"))
+    assert volume_mount(Path("/Volumes/SSD/a/b")) == Path("/Volumes/SSD")
+    with pytest.raises(ValueError):
+        StorageGuard(Path("/tmp/not-a-volume"))
+    g = StorageGuard(tmp_path, allow_internal=True, min_reserve_bytes=10**18)
+    with pytest.raises(CollectorStopped):
+        g.check()  # reserve larger than any disk
+    g2 = guard(tmp_path / "gone")
+    with pytest.raises(CollectorStopped):
+        g2.check()  # root vanished (e.g. SSD unplugged)
+
+
+def test_low_space_stops_collection_safely(tmp_path: Path) -> None:
+    cfg = CollectorConfig(root=tmp_path, composers=["X"])
+    g = guard(tmp_path)
+    g.ensure_dirs()
+    g.min_reserve_bytes = 10**18
+    with pytest.raises(CollectorStopped):
+        collect(cfg, client=make_client(tmp_path, FakeIMSLP(), []), guard=g)
+
+
+def test_verify_formats(tmp_path: Path) -> None:
+    good = tmp_path / "a.pdf"
+    good.write_bytes(PDF)
+    check_file(good, "pdf")
+    bad = tmp_path / "b.pdf"
+    bad.write_bytes(PDF[:20])
+    with pytest.raises(CorruptFile):
+        check_file(bad, "pdf")
+    mid = tmp_path / "a.mid"
+    mid.write_bytes(b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x00`")
+    check_file(mid, "mid")
+    xml = tmp_path / "a.musicxml"
+    xml.write_text('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>')
+    with pytest.raises(CorruptFile):
+        check_file(xml, "musicxml")
+    with pytest.raises(CorruptFile):
+        check_file(good, "exe")
+
+
+def test_store_file_dedups_and_never_overwrites(tmp_path: Path) -> None:
+    g = guard(tmp_path)
+    collect(
+        CollectorConfig(root=tmp_path, composers=["X"], max_works=None),
+        client=make_client(tmp_path, FakeIMSLP(), []),
+        guard=g,
+    )
+    con = open_db(tmp_path)
+    fid = con.execute("SELECT id FROM files WHERE file_name='PMLP1-a.pdf'").fetchone()[0]
+    src = tmp_path / "manual.pdf"
+    src.write_bytes(PDF)
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert store_file(g, con, fid, src, "imported") == "duplicate"
+    row = con.execute("SELECT * FROM files WHERE id=?", (fid,)).fetchone()
+    assert row["status"] == "imported" and row["sha256"] == hashes(src)[1]
+    assert not Path(row["local_path"]).is_absolute()
+    wrong = tmp_path / "wrong.pdf"
+    wrong.write_bytes(PDF + b"x")
+    with pytest.raises(CorruptFile):  # SHA-1 / size mismatch with IMSLP metadata
+        store_file(g, con, fid, wrong, "imported")
+
+
+def test_gzipped_robots_still_disallow_files(tmp_path: Path) -> None:
+    """Regression: IMSLP serves robots.txt gzip-compressed even for Accept-Encoding: identity."""
+    import gzip
+
+    def gz(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        return 200, {}, gzip.compress(ROBOTS)
+
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    client.transport = gz
+    assert not client.allowed("https://imslp.org/images/d/dc/x.pdf")
+    assert client.allowed("https://imslp.org/api.php?action=query")
+    assert client.min_interval_s == 2.0
+
+
+def test_unparseable_robots_fails_closed(tmp_path: Path) -> None:
+    for body in (b"\x00\x01garbage", b"User-agent: *\nDisallow:\n"):
+
+        def bad(
+            req: urllib.request.Request, timeout: float, b: bytes = body
+        ) -> tuple[int, dict[str, str], bytes]:
+            return 200, {}, b
+
+        client = make_client(tmp_path, FakeIMSLP(), [])
+        client.transport = bad
+        with pytest.raises(FetchError):
+            client.load_robots()
+
+
+def test_other_hosts_are_never_allowed(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    for url in (
+        "https://imslp.eu/files/x.pdf",
+        "https://petruccimusiclibrary.ca/files/x.pdf",
+        "http://imslp.org/api.php",
+        "https://imslp.org.evil.example/api.php",
+    ):
+        assert not client.allowed(url), url
+
+
+def test_person_template_redirect_and_midi_kind(tmp_path: Path) -> None:
+    from musicascript.datasets.imslp.collector import _apply_work, file_kind
+
+    c = parse_composer(
+        "intro\n{{#fte:person\n|Born Year=1685|Born Month=3|Born Day=21\n|Died Year=1750\n|Nationality=German\n|Time Period=Baroque\n}}"
+    )
+    assert (c.birth_date, c.death_year, c.period, c.nationality) == (
+        "1685-3-21",
+        1750,
+        "Baroque",
+        "German",
+    )
+    assert file_kind("mid", "recording") == "midi"
+    assert file_kind("mp3", "recording") == "recording"
+    assert file_kind("pdf", "score") == "score"
+    con = open_db(tmp_path)
+    con.execute("INSERT INTO works(pageid, composer_id, status) VALUES (7, 'X', 'listed')")
+    _apply_work(con, 7, "T", 1, "#REDIRECT [[Other Work (Someone, Else)]]\n[[Category:X]]")
+    row = con.execute("SELECT status, title FROM works WHERE pageid=7").fetchone()
+    assert (row["status"], row["title"]) == ("redirect", "Other Work (Someone, Else)")
+
+
+def test_imageinfo_batch_splits_on_server_errors(tmp_path: Path) -> None:
+    fake = FakeIMSLP()
+
+    def picky(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if q.get("prop") == "imageinfo" and "|" in q["titles"]:
+            return 502, {}, b""  # server rejects multi-title requests
+        return fake(req, timeout)
+
+    client = make_client(tmp_path, fake, [])
+    client.transport = picky
+    s = collect(
+        CollectorConfig(root=tmp_path, composers=["X"], max_works=None),
+        client=client,
+        guard=guard(tmp_path),
+    )
+    con = open_db(tmp_path)
+    row = con.execute("SELECT sha1_remote FROM files WHERE file_name='PMLP1-a.pdf'").fetchone()
+    assert row["sha1_remote"] == hashes_bytes(PDF)[0]
+    assert s["metadata_fetch_failed"] == 0
+
+
+# --- review fixes: redirects, circuit breaker, bad bodies, storage, parser versions ---------
+
+
+def _response(url: str, code: int, body: bytes, headers: dict[str, str]) -> io.IOBase:
+    msg = http.client.HTTPMessage()
+    for k, v in headers.items():
+        msg[k] = v
+    resp = urllib.response.addinfourl(io.BytesIO(body), msg, url, code)
+    resp.msg = "x"  # type: ignore[attr-defined]
+    return resp
+
+
+class FakeHTTPS(urllib.request.HTTPSHandler):
+    """In-process https handler for the real urllib opener (no sockets)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.opened: list[str] = []
+
+    def https_open(self, req: urllib.request.Request) -> io.IOBase:  # type: ignore[override]
+        url = req.full_url
+        self.opened.append(url)
+        if url.endswith("/robots.txt"):
+            return _response(url, 200, ROBOTS, {})
+        return _response(url, 302, b"", {"Location": "https://imslp.org/images/a/b/x.pdf"})
+
+
+def test_real_transport_refuses_redirects(tmp_path: Path) -> None:
+    handler = FakeHTTPS()
+    opener = build_opener(handler)
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    client.transport = lambda req, t: urllib_transport(req, t, opener=opener)
+    with pytest.raises(FetchError) as ei:
+        client.get("https://imslp.org/api.php?action=query&titles=X")
+    assert ei.value.status == 302
+    assert not any("/images/" in u for u in handler.opened)
+    assert len(handler.opened) == 2  # robots.txt + one request; a 3xx is not retried
+
+
+def _api_only(answer: tuple[int, dict[str, str], bytes]) -> FakeIMSLP:
+    class T(FakeIMSLP):
+        def __call__(
+            self, req: urllib.request.Request, timeout: float
+        ) -> tuple[int, dict[str, str], bytes]:
+            self.calls.append(req.full_url)
+            return (200, {}, ROBOTS) if req.full_url.endswith("/robots.txt") else answer
+
+    return T()
+
+
+def test_403_stops_run_after_one_request(tmp_path: Path) -> None:
+    fake = _api_only((403, {}, b""))
+    cfg = CollectorConfig(root=tmp_path, composers=["A", "B", "C", "D"])
+    s = collect(cfg, client=make_client(tmp_path, fake, []), guard=guard(tmp_path))
+    assert s["stopped"] and "refused" in s["stopped"]
+    assert s["http_requests"] == 2  # robots.txt + the refused call, nothing more
+
+
+def test_429_after_retries_stops(tmp_path: Path) -> None:
+    fake = _api_only((429, {"Retry-After": "1"}, b""))
+    cfg = CollectorConfig(root=tmp_path, composers=["A", "B", "C"])
+    s = collect(cfg, client=make_client(tmp_path, fake, []), guard=guard(tmp_path))
+    assert s["stopped"] and s["http_requests"] == 1 + 5
+
+
+def test_html_maintenance_page_is_fetch_error_and_trips_breaker(tmp_path: Path) -> None:
+    fake = _api_only((200, {}, b"<html><body>Down for maintenance</body></html>"))
+    cfg = CollectorConfig(root=tmp_path, composers=["A", "B", "C", "D", "E"])
+    s = collect(cfg, client=make_client(tmp_path, fake, []), guard=guard(tmp_path))
+    assert s["stopped"] and "3 consecutive" in s["stopped"]
+    assert s["http_requests"] == 1 + 3
+    assert not list((tmp_path / "cache").rglob("*.json.gz"))  # bad bodies are never cached
+    con = open_db(tmp_path)  # DB was closed cleanly and is reusable
+    assert (
+        con.execute("SELECT COUNT(*) FROM events WHERE message='composer failed'").fetchone()[0]
+        == 2
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b'{"batchcomplete": ""}', b'{"query": {}}', b'{"query": {"pages": []}}', b"[1]"],
+)
+def test_missing_keys_are_fetch_errors(tmp_path: Path, body: bytes) -> None:
+    client = make_client(tmp_path, _api_only((200, {}, body)), [])
+    with pytest.raises(FetchError):
+        client.api({"action": "query", "titles": "X"}, require=("query", "pages"))
+
+
+def test_decode_body_errors_and_cap() -> None:
+    assert decode_body(gzip.compress(b"abc"), {}) == b"abc"
+    raw = zlib.compressobj(wbits=-15)
+    assert decode_body(raw.compress(b"xyz") + raw.flush(), {"Content-Encoding": "deflate"}) == (
+        b"xyz"
+    )
+    with pytest.raises(FetchError):
+        decode_body(b"\x1f\x8bnot gzip at all", {})
+    with pytest.raises(FetchError):
+        decode_body(gzip.compress(b"abc")[:-12], {})  # truncated
+    with pytest.raises(FetchError):
+        decode_body(gzip.compress(b"0" * 10_000), {}, cap=1000)  # decompression bomb
+
+
+def test_robots_wildcards_fail_closed(tmp_path: Path) -> None:
+    for extra in (b"Disallow: /*.pdf\n", b"Allow: /wiki/X$\n"):
+        body = ROBOTS + extra
+        client = make_client(tmp_path, _api_only((200, {}, b"{}")), [])
+        client.transport = lambda req, t, b=body: (200, {}, b)
+        with pytest.raises(FetchError, match="patterns"):
+            client.load_robots()
+
+
+def test_retry_sleep_is_interruptible_and_final_attempt_not_announced(tmp_path: Path) -> None:
+    logs: list[str] = []
+    slept: list[float] = []
+    client = make_client(tmp_path, _api_only((503, {"Retry-After": "3600"}, b"")), slept)
+    client.sleep_slice_s = 1.0
+    client.log = lambda level, msg: logs.append(msg)
+    client.should_stop = lambda: sum(slept) >= 5
+    with pytest.raises(CollectorStopped):
+        client.get("https://imslp.org/api.php?action=query")
+    assert sum(slept) <= 6  # not an hour
+
+    logs.clear()
+    client = make_client(tmp_path, _api_only((503, {}, b"")), [])
+    client.max_retries = 3
+    client.log = lambda level, msg: logs.append(msg)
+    with pytest.raises(FetchError) as ei:
+        client.get("https://imslp.org/api.php?action=query")
+    assert ei.value.status == 503
+    assert [m.split(" in ")[0] for m in logs if m.startswith("retry")] == ["retry 1/2", "retry 2/2"]
+    assert logs[-1].startswith("giving up")
+
+
+def test_imageinfo_does_not_split_on_404_and_records_errors(tmp_path: Path) -> None:
+    fake = FakeIMSLP()
+
+    def nf(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if q.get("prop") == "imageinfo":
+            fake.calls.append(req.full_url)
+            return 404, {}, b""
+        return fake(req, timeout)
+
+    client = make_client(tmp_path, fake, [])
+    client.transport = nf
+    s = collect(
+        CollectorConfig(root=tmp_path, composers=["X"], max_works=None),
+        client=client,
+        guard=guard(tmp_path),
+    )
+    assert sum("imageinfo" in u for u in fake.calls) == 1  # one batch, no splitting on 4xx
+    assert s["metadata_fetch_failed"] == 3 and s["stopped"] is None
+
+
+def test_duplicate_file_names_across_works_all_get_metadata(tmp_path: Path) -> None:
+    g = guard(tmp_path)
+    g.ensure_dirs()
+    con = open_db(tmp_path)
+    for pid in (1, 2):
+        con.execute(
+            "INSERT INTO files(work_pageid, file_name, format) VALUES (?, 'Shared.pdf', 'pdf')",
+            (pid,),
+        )
+    con.commit()
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    collector_mod._file_metadata(client, g, con)
+    rows = con.execute("SELECT sha1_remote FROM files WHERE file_name='Shared.pdf'").fetchall()
+    assert [r[0] for r in rows] == [hashes_bytes(PDF)[0]] * 2
+
+
+def test_pages_flagged_missing_are_marked_missing(tmp_path: Path) -> None:
+    fake = FakeIMSLP()
+
+    def gone(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if "pageids" in q:
+            fake.calls.append(req.full_url)
+            pages = {"1": {"pageid": 1, "title": "P1", "revisions": [{"revid": 9, "*": WORK}]}}
+            pages["2"] = {"pageid": 2, "missing": ""}
+            return 200, {}, json.dumps({"query": {"pages": pages}}).encode()
+        return fake(req, timeout)
+
+    client = make_client(tmp_path, fake, [])
+    client.transport = gone
+    s = collect(
+        CollectorConfig(root=tmp_path, composers=["X"], max_works=None),
+        client=client,
+        guard=guard(tmp_path),
+    )
+    assert s["works_parsed"] == 1 and s["works_missing"] == 1 and s["works_listed_pending"] == 0
+
+
+def test_pages_cut_by_size_limit_stay_listed_and_are_retried(tmp_path: Path) -> None:
+    """MediaWiki omits content (and adds `continue`) when the response size limit is hit."""
+    fake = FakeIMSLP()
+    truncated = [True]
+
+    def limited(req: urllib.request.Request, timeout: float) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if "pageids" in q and truncated[0]:
+            fake.calls.append(req.full_url)
+            pages: dict[str, object] = {}
+            for pid in q["pageids"].split("|"):
+                if pid == "1":
+                    pages[pid] = {
+                        "pageid": 1,
+                        "title": "P1",
+                        "revisions": [{"revid": 9, "*": WORK}],
+                    }
+                else:
+                    pages[pid] = {"pageid": int(pid), "title": f"P{pid}"}  # no content, no flag
+            body = {"continue": {"rvcontinue": "2|9", "continue": "||"}, "query": {"pages": pages}}
+            return 200, {}, json.dumps(body).encode()
+        return fake(req, timeout)
+
+    cfg = CollectorConfig(root=tmp_path, composers=["X"], max_works=None)
+    client = make_client(tmp_path, fake, [])
+    client.transport = limited
+    s = collect(cfg, client=client, guard=guard(tmp_path))
+    assert (s["works_parsed"], s["works_missing"], s["works_listed_pending"]) == (1, 0, 1)
+    assert sum("pageids" in u for u in fake.calls) == 2  # batch, then the left-out page again
+    truncated[0] = False  # next run: the server answers in full (incomplete answer not cached)
+    client = make_client(tmp_path, fake, [])
+    client.transport = limited
+    s = collect(cfg, client=client, guard=guard(tmp_path))
+    assert (s["works_parsed"], s["works_missing"], s["works_listed_pending"]) == (2, 0, 0)
+
+
+def test_verify_tiny_and_garbage_audio(tmp_path: Path) -> None:
+    tiny = tmp_path / "a.mp3"
+    tiny.write_bytes(b"\xff")
+    with pytest.raises(CorruptFile):
+        check_file(tiny, "mp3")
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"RIFF\x00\x00garbage-not-a-wave")
+    with pytest.raises(CorruptFile):
+        check_file(wav, "wav")
+
+
+def _file_row(tmp_path: Path) -> tuple[StorageGuard, sqlite3.Connection, int, Path]:
+    g = guard(tmp_path)
+    g.ensure_dirs()
+    con = open_db(tmp_path)
+    con.execute(
+        "INSERT INTO files(work_pageid, file_name, format, size_bytes, sha1_remote)"
+        " VALUES (1, 'x.pdf', 'pdf', ?, ?)",
+        (len(PDF), hashes_bytes(PDF)[0]),
+    )
+    con.commit()
+    src = tmp_path / "src.pdf"
+    src.write_bytes(PDF)
+    return g, con, 1, src
+
+
+def _blob(tmp_path: Path) -> Path:
+    sha = hashes_bytes(PDF)[1]
+    return tmp_path / "files" / sha[:2] / f"{sha}.pdf"
+
+
+def _no_rename_excl(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(collector_mod, "_rename_excl", lambda a, b: False)
+
+
+def test_store_file_publishes_by_exclusive_rename(tmp_path: Path) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert _blob(tmp_path).read_bytes() == PDF
+    assert not list((tmp_path / "files").rglob("*.part-*"))
+    if sys.platform == "darwin":  # renamex_np(RENAME_EXCL) never overwrites
+        other = tmp_path / "other"
+        other.write_bytes(b"x")
+        with pytest.raises(FileExistsError):
+            collector_mod._rename_excl(other, _blob(tmp_path))
+        assert _blob(tmp_path).read_bytes() == PDF
+
+
+def test_store_file_without_hard_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+
+    def no_links(a: object, b: object) -> None:
+        raise OSError(errno.EPERM, "Operation not permitted")  # exFAT / FAT
+
+    _no_rename_excl(monkeypatch)
+    monkeypatch.setattr(os, "link", no_links)
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert _blob(tmp_path).read_bytes() == PDF
+    assert not list((tmp_path / "files").rglob("*.part-*"))
+    assert store_file(g, con, fid, src, "imported") == "duplicate"
+
+
+def test_store_file_race_is_duplicate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+
+    def racer(a: object, b: object) -> bool:
+        Path(str(b)).write_bytes(PDF)  # another writer won
+        raise FileExistsError(errno.EEXIST, "exists")
+
+    monkeypatch.setattr(collector_mod, "_rename_excl", racer)
+    assert store_file(g, con, fid, src, "imported") == "duplicate"
+
+
+def test_store_file_removes_only_its_own_bad_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    _no_rename_excl(monkeypatch)
+    monkeypatch.setattr(os, "link", lambda a, b: (_ for _ in ()).throw(OSError(errno.ENOTSUP, "")))
+    monkeypatch.setattr(collector_mod, "_copy_exclusive", lambda a, b: b.write_bytes(b"bad"))
+    with pytest.raises(CorruptFile, match="removed the new blob"):
+        store_file(g, con, fid, src, "imported")
+    assert not _blob(tmp_path).exists()
+
+
+def test_bad_referenced_blob_is_left_untouched(tmp_path: Path) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    rel = _blob(tmp_path).relative_to(tmp_path)
+    _blob(tmp_path).parent.mkdir(parents=True)
+    _blob(tmp_path).write_bytes(b"pre-existing, wrong")
+    con.execute("UPDATE files SET local_path=? WHERE id=?", (str(rel), fid))
+    con.commit()
+    with pytest.raises(CorruptFile, match="left untouched"):
+        store_file(g, con, fid, src, "imported")
+    assert _blob(tmp_path).read_bytes() == b"pre-existing, wrong"
+
+
+def test_truncated_orphan_blob_is_quarantined_and_replaced(tmp_path: Path) -> None:
+    """A crash during an exFAT copy can leave a partial, unreferenced blob."""
+    g, con, fid, src = _file_row(tmp_path)
+    _blob(tmp_path).parent.mkdir(parents=True)
+    _blob(tmp_path).write_bytes(PDF[:10])
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert _blob(tmp_path).read_bytes() == PDF
+    quarantined = list((tmp_path / "quarantine").iterdir())
+    assert [q.read_bytes() for q in quarantined] == [PDF[:10]]  # moved, never deleted
+
+
+def test_verify_reports_orphans_and_name_mismatch(tmp_path: Path) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    store_file(g, con, fid, src, "imported")
+    assert collector_mod.verify_store(con, tmp_path) == []
+    d = tmp_path / "files" / "ab"
+    d.mkdir()
+    (d / ("ab" + "0" * 62 + ".pdf")).write_bytes(PDF)  # name hash != content hash
+    (d / "leftover.pdf.part-123").write_bytes(b"x")
+    problems = collector_mod.verify_store(con, tmp_path)
+    assert sum(p.startswith("ORPHAN") for p in problems) == 2
+    assert any("does not match blob name" in p for p in problems)
+    _blob(tmp_path).write_bytes(PDF + b"tampered")
+    assert any(
+        p.startswith("BAD files/") and "sha256" in p
+        for p in collector_mod.verify_store(con, tmp_path)
+    )
+
+
+def test_downloads_skip_files_too_big_for_headroom(tmp_path: Path) -> None:
+    g, con, fid, _ = _file_row(tmp_path)
+    con.execute(
+        "UPDATE files SET size_bytes=?, remote_url='https://imslp.org/api.php?f=x' WHERE id=?",
+        (10**18, fid),
+    )
+    con.commit()
+    fake = FakeIMSLP()
+    client = make_client(tmp_path, fake, [])
+    cfg = CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+    collector_mod._downloads(client, g, con, cfg)
+    assert con.execute("SELECT status FROM files WHERE id=?", (fid,)).fetchone()[0] == (
+        "skipped_space"
+    )
+    assert [u for u in fake.calls if not u.endswith("robots.txt")] == []
+    # a breached reserve still stops the whole run
+    con.execute("UPDATE files SET status='metadata', size_bytes=1 WHERE id=?", (fid,))
+    con.commit()
+    g.min_reserve_bytes = 10**18
+    with pytest.raises(CollectorStopped):
+        collector_mod._downloads(client, g, con, cfg)
+
+
+def test_downloads_are_opt_in() -> None:
+    assert CollectorConfig(root=Path("/x"), composers=[]).try_downloads is False
+
+
+def test_storage_guard_realpath_and_internal_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValueError, match="internal"):
+        StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: True)
+    with pytest.raises(ValueError, match="could not confirm"):  # unknown on macOS: refuse
+        StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: None, platform="darwin")
+    g = StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: None, platform="linux")
+    assert g.mount == Path("/Volumes/Fake")
+    g = StorageGuard(Path("/Volumes/Fake/data"), internal_probe=lambda m: False)
+    assert g.mount == Path("/Volumes/Fake")
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    assert StorageGuard(tmp_path / "link", allow_internal=True).root == Path(os.path.realpath(real))
+
+    def absent(*a: object, **k: object) -> None:
+        raise FileNotFoundError("diskutil")
+
+    monkeypatch.setattr(storage_mod.subprocess, "run", absent)
+    assert diskutil_internal(Path("/Volumes/Fake")) is None
+    import plistlib
+
+    def fake_run(*a: object, **k: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess([], 0, plistlib.dumps({"Internal": True}), b"")
+
+    monkeypatch.setattr(storage_mod.subprocess, "run", fake_run)
+    assert diskutil_internal(Path("/Volumes/Fake")) is True
+
+
+OLD_SCHEMA = """
+CREATE TABLE composers(
+  id TEXT PRIMARY KEY, name TEXT, birth_date TEXT, death_date TEXT, birth_year INTEGER,
+  death_year INTEGER, period TEXT, nationality TEXT, source_url TEXT, raw_wikitext TEXT,
+  list_continue TEXT, list_done INTEGER DEFAULT 0, fetched_at TEXT);
+CREATE TABLE works(
+  pageid INTEGER PRIMARY KEY, composer_id TEXT, page_title TEXT, title TEXT, opus TEXT,
+  composition_year TEXT, instrumentation TEXT, genre TEXT, piece_style TEXT, key TEXT,
+  language TEXT, source_url TEXT, revid INTEGER, raw_wikitext TEXT,
+  status TEXT DEFAULT 'listed', fetched_at TEXT);
+"""
+
+
+def test_old_schema_db_upgrades_in_place(tmp_path: Path) -> None:
+    old = sqlite3.connect(tmp_path / "imslp_state.sqlite3")
+    old.executescript(OLD_SCHEMA)
+    old.execute(
+        "INSERT INTO composers(id, raw_wikitext, fetched_at) VALUES ('X', ?, 't')", (COMPOSER,)
+    )
+    old.execute(
+        "INSERT INTO works(pageid, composer_id, page_title, raw_wikitext, status)"
+        " VALUES (1, 'X', 'P1', ?, 'parsed')",
+        (WORK,),
+    )
+    old.commit()
+    old.close()
+    con = open_db(tmp_path)
+    assert con.execute("SELECT COUNT(*) FROM works").fetchone()[0] == 1
+    assert con.execute("SELECT parser_version FROM works").fetchone()[0] is None
+    assert collector_mod.reparse_stored(con) == 2  # unversioned rows re-parsed once
+    assert con.execute("SELECT parser_version FROM works").fetchone()[0] == PARSER_VERSION
+    assert con.execute("SELECT birth_year FROM composers").fetchone()[0] == 1300
+    assert con.execute("SELECT COUNT(*) FROM files WHERE work_pageid=1").fetchone()[0] == 3
+    assert collector_mod.reparse_stored(con) == 0  # up to date: nothing re-parsed
+    con.close()
+    assert open_db(tmp_path).execute("SELECT COUNT(*) FROM works").fetchone()[0] == 1
+
+
+def test_section_index() -> None:
+    text = "intro\n==A==\nx\n===B===\ny\n==C==\nz"
+    idx = SectionIndex(text)
+    assert idx.at(0) == ""
+    assert idx.at(text.index("x")) == "A"
+    assert idx.at(text.index("y")) == "A / B"
+    assert idx.at(text.index("z")) == "C"
+
+
+def test_download_server_errors_in_a_row_stop_the_run(tmp_path: Path) -> None:
+    g = guard(tmp_path)
+    g.ensure_dirs()
+    con = open_db(tmp_path)
+    for i in range(4):
+        con.execute(
+            "INSERT INTO files(work_pageid, file_name, format, size_bytes, remote_url)"
+            " VALUES (1, ?, 'pdf', 10, ?)",
+            (f"f{i}.pdf", f"https://imslp.org/api.php?f={i}"),
+        )
+    con.commit()
+    client = make_client(tmp_path, _api_only((503, {}, b"")), [])
+    client.max_retries = 1
+    cfg = CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+    with pytest.raises(CollectorStopped, match="3 consecutive"):
+        collector_mod._downloads(client, g, con, cfg)
+    statuses = [r[0] for r in con.execute("SELECT status FROM files ORDER BY id")]
+    assert statuses == ["failed", "failed", "failed", "metadata"]

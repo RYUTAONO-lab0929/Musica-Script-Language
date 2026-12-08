@@ -12,7 +12,9 @@ from musicascript.theory.core import (
     RulesetScopeError,
     Violation,
     is_allowed,
+    normalize_style,
     parse_allow,
+    rule_applies,
 )
 from musicascript.theory.view import GRID_TOLERANCE_CENTS, ScoreView, tuning_key
 
@@ -29,8 +31,7 @@ def check_scope(ir: MusicIR, ruleset: Ruleset) -> None:
         )
     style = ir.meta.get("style")
     if ruleset.styles is not None and style is not None:
-        tag = str(style).strip().lower()
-        if tag not in ruleset.styles:
+        if normalize_style(style) not in ruleset.styles:
             raise RulesetScopeError(
                 f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
                 f"but the piece declares style {style!r}"
@@ -47,8 +48,11 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
     check_scope(ir, rs)
     view = ScoreView(ir)
     allow = parse_allow(ir.meta.get("allow"))
+    style = ir.meta.get("style")
     found: list[Violation] = []
     for rule in rs.rules:
+        if not rule_applies(rule, style):
+            continue  # the rule's own scope tags exclude this piece's declared style
         for v in rule.check(view):
             if is_allowed(v.rule, allow):
                 v = Violation(
@@ -70,7 +74,16 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
         "tuning": tuning_key(ir.tuning),
         "passed": counts["hard"] == 0,
         "counts": counts,
-        "rules": [{"id": r.id, "kind": r.kind, "description": r.description} for r in rs.rules],
+        "rules": [
+            {
+                "id": r.id,
+                "kind": r.kind,
+                "description": r.description,
+                "scope": sorted(r.scope),
+                "applied": rule_applies(r, style),
+            }
+            for r in rs.rules
+        ],
         "allow": sorted(allow),
         "violations": [v.to_dict() for v in found],
         "not_analysed": not_analysed,

@@ -96,6 +96,7 @@ class Rule:
     scope: frozenset[str] = frozenset()  # style/period tags; empty = inherits ruleset scope
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "scope", frozenset(normalize_style(t) for t in self.scope))
         if self.kind not in RULE_KINDS:
             raise TheoryError(f"rule {self.id}: unknown kind {self.kind!r}")
         if not self.id.startswith(self.ruleset + "."):
@@ -122,6 +123,8 @@ class Ruleset:
     notes: tuple[str, ...] = field(default=())
 
     def __post_init__(self) -> None:
+        if self.styles is not None:
+            object.__setattr__(self, "styles", frozenset(normalize_style(t) for t in self.styles))
         if self.uses_12edo and self.tunings != frozenset({"edo12"}):
             raise TheoryError(f"ruleset {self.name}: 12-EDO derived rules need tunings={{edo12}}")
         for r in self.rules:
@@ -134,6 +137,19 @@ class Ruleset:
             "styles": sorted(self.styles) if self.styles is not None else "any",
             "uses_12edo": self.uses_12edo,
         }
+
+
+def normalize_style(tag: object) -> str:
+    """Canonical style tag: lower case, `-` and spaces folded to `_` ("Common-Practice" ->
+    "common_practice")."""
+    return "_".join(str(tag).strip().lower().replace("-", " ").split())
+
+
+def rule_applies(rule: Rule, style: object) -> bool:
+    """False if the rule declares its own style scope and the piece's style is outside it."""
+    if not rule.scope or style is None:
+        return True
+    return normalize_style(style) in rule.scope
 
 
 def severity_of(kind: RuleKind) -> str:

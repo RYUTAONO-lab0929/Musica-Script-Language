@@ -6,7 +6,7 @@ only derived statistics and our own written summaries with citations.
 
 | ID | Source | Used for | License / terms | Accessed | Stored in repo? |
 |---|---|---|---|---|---|
-| — | (none yet) | | | | |
+| SRC-IMSLP-META | IMSLP / Petrucci Music Library, https://imslp.org — MediaWiki API (`/api.php`) metadata for composers, works and files | Composer research dataset (§A); collector in `musicascript.datasets.imslp` | Per-file licence as stated on IMSLP (public domain or CC licence); robots.txt allows `/api.php`, disallows file paths; see docs/datasets/IMSLP.md | 2026-12-09 | no — metadata only, kept on external storage |
 
 Fields: stable ID (`SRC-0001`), full citation or URL, what it supports (profile + feature), license or
 terms as stated by the provider, access date (YYYY-MM-DD), and whether any file is stored (normally "no — derived data only").

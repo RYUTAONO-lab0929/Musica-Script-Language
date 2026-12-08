@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T05:08:00+09:00",
+  "updated_at": "2026-12-09T05:26:00+09:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,38 +10,19 @@
   },
   "locks": [
     {
-      "issue": "#29 MS-071",
-      "worker": "frontend agent",
-      "branch": "feat/29-ui-studio",
-      "started_at": "2026-12-09T02:05:00+09:00",
-      "heartbeat": "2026-12-09T05:08:00+09:00",
-      "pr": 76,
-      "state": "CI green; independent review in progress"
-    },
-    {
-      "issue": "#26 MS-060",
-      "worker": "ai agent",
-      "branch": "feat/26-multi-role-agent",
-      "started_at": "2026-12-09T02:05:00+09:00",
-      "heartbeat": "2026-12-09T05:08:00+09:00",
-      "pr": 77,
-      "state": "main merged; review pending"
-    },
-    {
-      "issue": "#19 MS-037",
-      "worker": "research agent",
-      "branch": "feat/19-hindustani-raga",
-      "started_at": "2026-12-09T02:05:00+09:00",
-      "heartbeat": "2026-12-09T05:08:00+09:00",
-      "pr": 79,
-      "state": "independent review (source verification) in progress"
-    },
-    {
       "issue": "#18",
       "worker": "research agent",
       "branch": "feat/18-modern-profiles",
       "started_at": "2026-12-09T05:08:00+09:00",
-      "heartbeat": "2026-12-09T05:08:00+09:00",
+      "heartbeat": "2026-12-09T05:26:00+09:00",
+      "state": "in progress"
+    },
+    {
+      "issue": "#15 MS-033",
+      "worker": "algorithmic composition agent",
+      "branch": "feat/15-canon-fugue",
+      "started_at": "2026-12-09T05:26:00+09:00",
+      "heartbeat": "2026-12-09T05:26:00+09:00",
       "state": "in progress"
     }
   ],
@@ -62,7 +43,10 @@
       "#69 (PR #72)",
       "#61 (PR #67)",
       "#31 (PR #71)",
-      "#7 (PR #70)"
+      "#7 (PR #70)",
+      "#29 (PR #76)",
+      "#19 (PR #79)",
+      "#26 (PR #77)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -76,7 +60,7 @@
       }
     ],
     "next_ready": [
-      "#15 canon/fugue (unblocked by #7)",
+      "#81 UI follow-ups",
       "#27 evaluation v2",
       "#30 UI",
       "#32 demo works",
@@ -122,6 +106,7 @@
   },
   "definition_of_done": "see docs/DEFINITION_OF_DONE.md",
   "flags": [
-    "IMSLP incident: 74 accidental /images/ requests during development (robots.txt gzip parse bug), fixed and documented in PR #47"
+    "IMSLP incident: 74 accidental /images/ requests during development (robots.txt gzip parse bug), fixed and documented in PR #47",
+    "Host disk ~2 GiB free (2026-12-09): new agents paused until the user frees space"
   ]
 }

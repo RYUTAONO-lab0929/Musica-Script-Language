@@ -27,7 +27,7 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 - `at <time>: <event> [vel 0..1]`
 - `repeat <n> every <time> from <time>: <event> [vel x]`
 - `<control>: <number>` or `<control>: curve(0s: -60dB, 4s: -12dB, 10s: -60dB) [interp linear|exp|step|smooth]`
-  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, 0 = front, counter-clockwise), `elevation` (degrees) and `distance` (metres; need `speakers`), or any numeric instrument parameter.
+  Controls: `gain` (dB, -120..12), `pan` (-1..1), `azimuth` (degrees, 0 = front, counter-clockwise), `elevation` (degrees) and `distance` (metres; both need `speakers`; elevation is ignored by horizontal layouts), or any numeric instrument parameter (`<instrument>.<param>` names it explicitly, e.g. a plugin's `distance`).
   These act continuously, even inside one long note/tone: subtractive cutoff/resonance, noise cutoff, fm index/ratio, granular grain/density/jitter/spread. Other params are sampled at each note onset.
 
 ## Events

@@ -12,7 +12,11 @@ For a source direction p between two adjacent loudspeakers with unit vectors l_a
 where u is the angle of p measured from l_a. They are then normalised so that
 g_a^2 + g_b^2 = 1 (constant power). Every other speaker gets 0. A direction that falls in a
 gap of 180 deg or more between neighbouring speakers (e.g. behind a stereo pair) has no
-valid pair; it is clamped to the nearer speaker of that gap.
+valid pair; it is clamped to the nearer speaker of that gap, except within
+GAP_CROSSFADE_DEG around the middle of the gap, where it moves from one edge speaker to
+the other with a constant-power (cos/sin) crossfade. This is a runtime choice, not part of
+VBAP: it keeps a source that travels through such a gap from switching speakers in a
+single sample (an audible click).
 
 Elevation: the layouts of schema 0.3.0 are horizontal, so the gains depend on azimuth only;
 an `elevation` trajectory is carried in the IR but does not change the gains here.
@@ -34,6 +38,8 @@ from numpy.typing import NDArray
 F = NDArray[np.float64]
 
 REFERENCE_DISTANCE_M = 1.0
+# Width of the constant-power crossfade in the middle of a gap >= 180 deg (see above).
+GAP_CROSSFADE_DEG = 30.0
 _CHUNK = 1 << 16  # samples per gain computation chunk
 
 
@@ -65,9 +71,14 @@ def vbap_2d_gains(speaker_azimuths: list[float], azimuth: F) -> F:
     gap = gaps[i]
     valid = gap < 180.0
     gr, ur = np.radians(gap), np.radians(u)
+    # gaps >= 180 deg: nearer edge speaker, constant-power crossfade around the gap middle
+    x = np.clip((u - (gap - GAP_CROSSFADE_DEG) / 2) / GAP_CROSSFADE_DEG, 0.0, 1.0)
     with np.errstate(divide="ignore", invalid="ignore"):
-        ga = np.where(valid, np.sin(gr - ur) / np.sin(gr), (u < gap / 2).astype(np.float64))
-        gb = np.where(valid, np.sin(ur) / np.sin(gr), (u >= gap / 2).astype(np.float64))
+        # exact 1/0 outside the crossfade (cos(pi/2) is 6e-17, not 0)
+        fade_a = np.where(x <= 0, 1.0, np.where(x >= 1, 0.0, np.cos(x * np.pi / 2)))
+        fade_b = np.where(x <= 0, 0.0, np.where(x >= 1, 1.0, np.sin(x * np.pi / 2)))
+        ga = np.where(valid, np.sin(gr - ur) / np.sin(gr), fade_a)
+        gb = np.where(valid, np.sin(ur) / np.sin(gr), fade_b)
     norm = np.sqrt(ga * ga + gb * gb)
     ga, gb = ga / norm, gb / norm
     n = len(theta)

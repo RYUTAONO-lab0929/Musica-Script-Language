@@ -35,7 +35,7 @@ from musicascript.runtime.standalone.renderer import (
 from .base import PluginError, PluginParamError, PluginUnavailableError, Role
 from .executor import Executor, Job, JobResult, SubprocessExecutor
 from .midi import BEND_RANGE_SEMITONES, NoteSpec
-from .params import MIXER_TARGETS
+from .params import is_mixer_control
 from .resolve import PLUGIN_KIND_PREFIX, record_parameters, registry_id, resolve_spec
 
 ENGINE_ID = "musicascript-plugin/0.1.0"
@@ -168,7 +168,7 @@ def _plugin_track(
 ) -> np.ndarray:
     try:
         notes = _notes(tr)
-        curves = [c for c in tr.controls if c.target not in MIXER_TARGETS]
+        curves = [c for c in tr.controls if not is_mixer_control(c)]
         res = ctx.run(dev, "instrument", notes=notes, curves=curves)
         assert res.audio is not None
         return _to_bus_channels(res.audio, tr, ctx.ir, ctx.sr)
@@ -176,7 +176,7 @@ def _plugin_track(
         ctx.unavailable(dev, "instrument", e)
     sub = DeviceDef(id=dev.id, kind=FALLBACK_INSTRUMENT)
     ir2 = ctx.ir.model_copy(update={"instruments": [sub]})
-    tr2 = tr.model_copy(update={"controls": [c for c in tr.controls if c.target in MIXER_TARGETS]})
+    tr2 = tr.model_copy(update={"controls": [c for c in tr.controls if is_mixer_control(c)]})
     return _render_track(ir2, tr2, ctx.sr, ctx.n, load_asset, ctx.t0 + MAX_RENDER_SECONDS_WALL)
 
 

@@ -45,7 +45,9 @@ route: "->" NAME
 
 at_stmt: "at" time ":" event
 repeat_stmt: "repeat" NUM "every" time "from" time ":" event
-control_stmt: NAME ":" curve_or_value
+// <instrument>.<param>: addresses the instrument parameter explicitly (e.g. a plugin
+// parameter named distance or elevation, which bare names would make a trajectory)
+control_stmt: (NAME | DOTTED_NAME) ":" curve_or_value
 
 event: expr ("vel" NUM)?
 

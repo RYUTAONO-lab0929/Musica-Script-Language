@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track
+from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track, is_trajectory
 
 from . import dsp, spatial
 
@@ -291,7 +291,8 @@ def _render_track(
     rng = np.random.default_rng(_seed(ir.seed, tr.id))
     mono = np.zeros(n)
     stereo_direct = np.zeros((n, 2))
-    ctrl = {c.target: c for c in tr.controls}
+    # instrument params and legacy mixer targets; the layout trajectory is read separately
+    ctrl = {c.target: c for c in tr.controls if not is_trajectory(c)}
     continuous = CONTINUOUS_PARAMS.get(dev.kind, frozenset())
     cont_ctrl = [k for k in ctrl if k in continuous]
     for ev in tr.events:
@@ -483,7 +484,7 @@ def layout_spatialize(ir: MusicIR, tr: Track, mono: np.ndarray, sr: int) -> np.n
     if ir.speakers is None:
         raise RenderError("layout_spatialize needs a speaker layout")
     n = len(mono)
-    ctrl = {c.target: c for c in tr.controls}
+    ctrl = {c.target: c for c in tr.controls if c.device is None}
     az = curve_values(ctrl["azimuth"], n, sr) if "azimuth" in ctrl else None
     dist = curve_values(ctrl["distance"], n, sr) if "distance" in ctrl else None
     spk = [s.azimuth for s in ir.speakers.speakers]

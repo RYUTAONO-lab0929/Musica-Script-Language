@@ -367,13 +367,34 @@ def _const(target: str, v: float) -> ControlCurve:
     return ControlCurve(target=target, points=[(0.0, v)])
 
 
-def test_spatial_targets_are_reserved_plugin_keys() -> None:
+def test_plugin_distance_param_is_addressed_by_device_qualified_curve() -> None:
+    """Plugin keys stay as #46 derived them ("Distance" -> `distance`); a track curve
+    `distance` with device = the instrument is forwarded to the plugin, while the trajectory
+    curve (device null) stays with the mixer."""
+    from musicascript.runtime.plugin.base import ParamInfo
+
     assert unique_keys(["Distance", "Elevation", "Azimuth", "Level"]) == [
-        "distance_2",
-        "elevation_2",
+        "distance",
+        "elevation",
         "azimuth_2",
         "level",
     ]
+    infos = [ParamInfo("distance", "Distance", "9", 0.0, 1.0, 0.5)]
+    as_param = ControlCurve(target="distance", points=[(0.0, 0.2), (1.0, 0.8)], device="keys")
+    trajectory = ControlCurve(target="distance", points=[(0.0, 3.0)])
+    b = bind(infos, {}, [trajectory, as_param], "keys", 22050, 22050)
+    assert b.automated_keys == ["distance"]
+    assert "9" in b.automation and b.automation["9"][0] == pytest.approx(0.2)
+
+
+def test_plugin_track_routes_device_qualified_distance_to_plugin(
+    registry: dict[str, str],
+) -> None:
+    ir = _ir(registry["id"], controls=[ControlCurve(target="distance", points=[(0.0, 0.5)],
+                                                    device="keys")])  # fmt: skip
+    # forwarded to the (fake) plugin, which reports no such parameter -> clear error
+    with pytest.raises(RenderError, match="no parameter 'distance'"):
+        render(ir, sr=22050, executor=FAKE)
 
 
 def test_plugin_instrument_is_spatialized_on_a_layout(registry: dict[str, str]) -> None:

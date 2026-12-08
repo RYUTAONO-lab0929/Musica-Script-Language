@@ -126,9 +126,22 @@ class Bus(_Strict):
 
 # Track control targets that form the spatial trajectory of a source (see SpeakerLayout).
 SPATIAL_TARGETS = ("azimuth", "elevation", "distance")
-# 0.3.0: these two are only meaningful with a speaker layout and are reserved names.
+# 0.3.0: these two are only meaningful with a speaker layout. A track control with one of
+# these targets and `device` null is the trajectory; with `device` = the track's instrument
+# it addresses the instrument parameter of that name (e.g. a plugin's "Distance").
 LAYOUT_TARGETS = frozenset({"elevation", "distance"})
 MAX_DISTANCE_M = 1000.0
+
+
+def is_trajectory(c: ControlCurve) -> bool:
+    """True for the spatial-layout trajectory curves `elevation` / `distance` (device null)."""
+    return c.device is None and c.target in LAYOUT_TARGETS
+
+
+def control_key(c: ControlCurve) -> tuple[str | None, str]:
+    """Uniqueness key of a track control: the target, plus the device for the layout targets
+    (so the `distance` trajectory and an instrument parameter `distance` can coexist)."""
+    return (c.device if c.target in LAYOUT_TARGETS else None, c.target)
 
 
 class Speaker(_Strict):
@@ -230,7 +243,7 @@ class MusicIR(_Strict):
                 raise ValueError(f"track {t.id}: unknown instrument {t.instrument}")
             if t.bus is not None and t.bus not in buses:
                 raise ValueError(f"track {t.id}: unknown bus {t.bus}")
-            if len({c.target for c in t.controls}) != len(t.controls):
+            if len({control_key(c) for c in t.controls}) != len(t.controls):
                 raise ValueError(f"track {t.id}: duplicate control targets")
             for c in t.controls:
                 if c.device is not None and c.device != t.instrument:
@@ -247,11 +260,10 @@ class MusicIR(_Strict):
         return self
 
     def _check_spatial(self, t: Track) -> None:
-        ctrl = {c.target: c for c in t.controls}
+        ctrl = {c.target: c for c in t.controls if c.device is None}
         if self.speakers is None:
-            used = sorted(LAYOUT_TARGETS & set(ctrl))
-            if used:
-                raise ValueError(f"track {t.id}: {', '.join(used)} need a speaker layout")
+            for target in sorted(LAYOUT_TARGETS & set(ctrl)):
+                raise ValueError(f"track {t.id}: '{target}' needs a speaker layout")
         elif "pan" in ctrl:
             raise ValueError(f"track {t.id}: 'pan' is not used with a speaker layout; use azimuth")
         for target, lo, hi in (("elevation", -90.0, 90.0), ("distance", 0.0, MAX_DISTANCE_M)):

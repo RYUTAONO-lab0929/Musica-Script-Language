@@ -130,7 +130,14 @@ span renders exactly like the static parameter (tested for every continuous inst
 Azimuth is in degrees, 0 = front, positive = counter-clockwise (to the listener's left). With a layout, a part's
 spatial trajectory is the three controls `azimuth`, `elevation` and `distance`; each is a constant or a `curve`,
 like any other control. `pan` is not allowed with a layout, and `elevation`/`distance` are not allowed without one
-(MS206). Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and for `channels > 2` an `azimuth`
+(MS206, reported at the control). The layouts are horizontal, so `elevation` draws warning MS207: it is kept in the
+IR but does not change the standalone render.
+
+`<instrument>.<param>: ...` (the part's own instrument name, a dot, a parameter) always addresses the instrument
+parameter. It is how a plugin parameter keyed `distance` or `elevation` is automated, since the bare names mean the
+trajectory; for other parameters it is equivalent to the bare name.
+
+Plugin bus effects accept 1- or 2-channel pieces only (MS208 for more channels). Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and for `channels > 2` an `azimuth`
 crossfade over `channels` equally spaced speakers.
 
 ```
@@ -144,7 +151,9 @@ part orbit on drone {
 ```
 
 The standalone runtime pans by pairwise 2-D VBAP with constant power and attenuates by the inverse-distance law
-(unity within 1 m); horizontal layouts ignore `elevation` (details: MUSIC_IR_SPEC "Spatial").
+(unity within 1 m); in a gap of 180° or more (behind a stereo pair) a moving source crossfades between the gap's
+edge speakers over 30° around the middle of the gap. Granular voices with stereo `spread` are folded to mono before
+panning when a layout is declared (details: MUSIC_IR_SPEC "Spatial").
 
 ## 5. Limits (enforced by the compiler)
 
@@ -167,6 +176,8 @@ The standalone runtime pans by pairwise 2-D VBAP with constant power and attenua
 | MS201–204 | duplicate / unknown declarations, bad channel count |
 | MS205 | unknown speaker layout, or `channels` differs from its speaker count |
 | MS206 | `elevation`/`distance` without `speakers`, or `pan` with `speakers` |
+| MS207 | (warning) `elevation` on a horizontal layout does not change the standalone render |
+| MS208 | plugin bus effect in a piece with more than 2 channels |
 | MS210–211 | tuning / tempo errors |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |

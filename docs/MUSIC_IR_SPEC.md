@@ -49,7 +49,8 @@ absolute seconds of the piece.
   instrument id).
 - In `Bus.controls` (0.2.0): `target` is a parameter of the effect whose `DeviceDef.id` is `device`; `device` is
   required and must be an effect of that bus (validated).
-- Each target appears at most once per track, and each `(device, target)` at most once per bus (validated).
+- Each target appears at most once per track (for `elevation` / `distance`: once with `device` null and once with
+  `device` = the instrument), and each `(device, target)` at most once per bus (validated).
 
 Runtimes apply curves on the parameters the language marks `continuous` while sound is playing (see LANGUAGE_SPEC
 "Controls" for which ones and at what rate the standalone runtime evaluates them); other instrument parameters are
@@ -66,9 +67,13 @@ is edited, migrated and rendered like any other continuous control.
   trajectories): degrees on the horizontal plane, 0 = front, positive = counter-clockwise seen from above (towards the
   listener's left). Presets (`musicascript.ir.speaker_layout(name)`): `stereo` = [+30, −30] (ch 0 = L, ch 1 = R);
   `ring8` = channel k at k·45°. Elevated speakers (domes) are not in this schema version.
-- Trajectory: track controls `azimuth` (degrees), `elevation` (degrees, −90..90) and `distance` (metres, 0..1000);
-  value ranges are validated. `elevation` and `distance` require a layout; with a layout, `pan` is rejected (use
-  `azimuth`). Without any curve a source is at azimuth 0, elevation 0, distance 1 m.
+- Trajectory: track controls `azimuth` (degrees), `elevation` (degrees, −90..90) and `distance` (metres, 0..1000)
+  with `device` null; value ranges are validated. `elevation` and `distance` require a layout; with a layout, `pan`
+  is rejected (use `azimuth`). Without any curve a source is at azimuth 0, elevation 0, distance 1 m.
+- Instrument parameters with those names: a track control `elevation` / `distance` whose `device` is the track's
+  instrument id is that instrument's parameter, not the trajectory (needed for plugins that report e.g. a
+  "Distance" parameter, keyed `distance`). The language writes it as `<instrument>.distance: ...`; the 0.2.0 → 0.3.0
+  migration rewrites old bare `elevation` / `distance` controls to this form.
 - Without a layout (`speakers: null`, every pre-0.3.0 document) rendering is unchanged: `pan` (constant-power,
   stereo) and the legacy equal-ring `azimuth` crossfade for `channels > 2`.
 
@@ -77,7 +82,11 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
 - Panning: pairwise 2-D vector base amplitude panning (VBAP) as described by Pulkki, J. Audio Eng. Soc. 45(6), 1997.
   For a source between adjacent speakers a, b (angle γ < 180°, source at angle u from a):
   `g_a = sin(γ−u)/sin γ`, `g_b = sin u / sin γ`, then normalised to `g_a² + g_b² = 1` (constant power). A direction
-  in a gap of ≥ 180° (e.g. behind a stereo pair) has no valid pair and is clamped to the nearer speaker. Gains are
+  in a gap of ≥ 180° (e.g. behind a stereo pair) has no valid pair: it is clamped to the nearer speaker of the gap,
+  except within 30° (`GAP_CROSSFADE_DEG`) around the middle of the gap, where it crossfades from one edge speaker
+  to the other with constant power (cos/sin). This is a runtime choice, not part of VBAP; it keeps a source moving
+  through the gap from switching speakers within one sample (a click). Tested: a 0→360° sweep in 8 s at 22 050 Hz
+  steps no speaker gain by more than 2·10⁻⁴ per sample on stereo and on an irregular 5-speaker layout. Gains are
   computed per sample (vectorised, in chunks of 65 536 samples).
 - Distance: inverse-distance amplitude law of a free-field point source, clamped inside the 1 m reference distance:
   `g(r) = 1 / max(r, 1 m)` (unity up to 1 m, −6.02 dB per doubling beyond). No air absorption, delay or Doppler.
@@ -85,14 +94,19 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
   speakers) but does not change the gains. The render report lists such tracks in `speakers.elevation_ignored_tracks`.
 - Plugin runtime (`runtime/plugin`): with a layout, a plugin instrument's stereo output is folded to mono, then
   gain, VBAP and distance are applied exactly as for a standalone track (shared `layout_spatialize`; tested with a
-  fake host). `azimuth`, `elevation` and `distance` are mixer targets there, never forwarded to the plugin (a plugin
-  parameter reported as "Distance" gets the key `distance_2`). Plugin *effects* still accept 1- or 2-channel pieces
-  only, so `speakers stereo` works with plugin bus effects while `speakers ring8` with a plugin bus effect is
-  rejected at render time with `RenderError` ("supports 1- or 2-channel pieces only").
-- Stereo voices (granular) are folded to mono before panning. The `-1 dBFS` safety ceiling applies to the whole
-  multichannel mix as before.
+  fake host). The trajectory curves (`device` null) are mixer controls there and are never forwarded to the plugin;
+  a device-qualified `elevation` / `distance` is forwarded as the plugin parameter. Plugin parameter keys are
+  unchanged from 0.2.0 (only `gain`, `pan`, `azimuth`, `component` are reserved), for instruments and effects alike.
+  Plugin *effects* accept 1- or 2-channel pieces only, so `speakers stereo` works with plugin bus effects; with
+  more channels the compiler reports MS208, and a hand-written IR fails at render time with `RenderError`
+  ("supports 1- or 2-channel pieces only"). The IR itself does not encode this runtime limit.
+- Stereo voices (granular with `spread`) are folded to mono before panning, also under `speakers stereo`: their
+  stereo spread is lost (it is kept without a layout). The `-1 dBFS` safety ceiling applies to the whole multichannel
+  mix as before.
 - Export: `write_wav` writes all channels to one PCM-24 WAV (format tag 1, no channel mask: channel `i` is
-  `speakers[i]`, which is generally not a standard surround position).
+  `speakers[i]`, which is generally not a standard surround position). `WAVE_FORMAT_EXTENSIBLE` is not used because
+  libsndfile (through `soundfile`) writes it with channel mask 0xFF for 8 channels, i.e. a 7.1 assignment that would
+  mislabel a ring, and `soundfile` offers no way to set mask 0.
 
 ## Versioning and compatibility
 
@@ -105,11 +119,12 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
   terminal entry (`to_version == version`), which must be the current `SCHEMA_VERSION`. Registered: `0.1.0 → 0.2.0`
   (additive: `Bus.controls` and `ControlCurve.device` are new optional fields, so a 0.1.0 document only changes its
   version string; a document declaring 0.1.0 that already contains `Bus.controls` or `ControlCurve.device` is
-  rejected), `0.2.0 → 0.3.0` (additive: `MusicIR.speakers` is new and optional, and the track control names `elevation`
-  and `distance` become reserved spatial targets; a 0.2.0 document only changes its version string and, having no
-  layout, renders bit-identically; one declaring 0.2.0 that has `speakers` or a track control named `elevation` /
-  `distance` is rejected) and the terminal `0.3.0` identity. Versions newer than the build, unknown versions, missing/non-string `schema_version`,
-  non-object input and broken or cyclic chains raise `MigrationError`.
+  rejected), `0.2.0 → 0.3.0` (`MusicIR.speakers` is new and optional; a track control `elevation` / `distance` with
+  `device` null, which in 0.2.0 could only mean an instrument parameter, gets `device` = the track's instrument so it
+  keeps that meaning; nothing else changes, and having no layout the document renders bit-identically; one declaring
+  0.2.0 that already has `speakers` is rejected) and the terminal `0.3.0` identity. Versions newer than the build,
+  unknown versions, missing/non-string `schema_version`, non-object input and broken or cyclic chains raise
+  `MigrationError`.
 - Fixtures: [`tests/fixtures/ir/`](../tests/fixtures/ir/) stores frozen 0.1.0 documents (`hello`, `tone_only`,
   `azimuth_8ch`, `ratio_tuning`), 0.2.0 `param_control` and 0.3.0 `spatial_ring` (sources and regeneration commands in its
   README). Tests load every fixture through `load_ir`, check round-trip equality (for older-version files: equality with the migrated

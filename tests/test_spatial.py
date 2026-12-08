@@ -18,6 +18,7 @@ from musicascript.ir import (
     migrate,
     speaker_layout,
 )
+from musicascript.ir.models import control_key, is_trajectory
 from musicascript.lang.compiler import compile_source
 from musicascript.lang.diagnostics import MusicaError
 from musicascript.runtime.standalone import renderer, spatial
@@ -273,24 +274,57 @@ def test_migrate_020_to_030() -> None:
 
 
 @pytest.mark.parametrize("version", ["0.1.0", "0.2.0"])
-def test_migration_rejects_old_documents_using_spatial_names(version: str) -> None:
+def test_migration_qualifies_old_elevation_distance_controls(version: str) -> None:
+    """Before 0.3.0 a track control `distance`/`elevation` could only be an instrument
+    parameter (e.g. a plugin parameter keyed `distance`): it is migrated losslessly to the
+    device-qualified form, which 0.3.0 still reads as that parameter."""
     hello = json.loads((FIXTURES / "hello.json").read_text("utf-8"))
     hello["schema_version"] = version
     with_layout = {**hello, "speakers": {"name": "ring8", "speakers": []}}
     with pytest.raises(MigrationError, match="0.2.0 has no MusicIR.speakers"):
         migrate(with_layout)
-    for target in ("distance", "elevation"):
-        d = json.loads(json.dumps(hello))
-        d["tracks"][0]["controls"].append({"target": target, "points": [[0, 1]]})
-        with pytest.raises(MigrationError, match="reserved for spatial"):
-            migrate(d)
+    d = json.loads(json.dumps(hello))
+    inst = d["tracks"][0]["instrument"]
+    d["tracks"][0]["controls"] += [
+        {"target": "distance", "points": [[0, 0.3]]},
+        {"target": "elevation", "points": [[0, 0.7]]},
+    ]
+    out = migrate(d)
+    added = out["tracks"][0]["controls"][-2:]
+    assert [(c["target"], c["device"]) for c in added] == [
+        ("distance", inst),
+        ("elevation", inst),
+    ]
+    ir = MusicIR.model_validate(out)  # valid without a layout: not a trajectory
+    assert ir.speakers is None
+    assert not any(is_trajectory(c) for t in ir.tracks for c in t.controls)
+    assert all("device" not in c for c in d["tracks"][0]["controls"][-2:]), (
+        "migrate must not mutate its input"
+    )
+
+
+def test_trajectory_and_instrument_param_of_the_same_name_coexist() -> None:
+    d = _spatial_doc()
+    d["tracks"][0]["controls"].append(
+        {"target": "distance", "points": [[0, 5]], "device": d["tracks"][0]["instrument"]}
+    )
+    ir = load_ir(json.dumps(d))
+    keys = [control_key(c) for c in ir.tracks[0].controls]
+    assert (None, "distance") in keys and ("drone", "distance") in keys
+    # the instrument-param curve does not move the source: render equals the original
+    base = render(load_ir(json.dumps(_spatial_doc())), sr=SR, stems=False).mix
+    np.testing.assert_array_equal(render(ir, sr=SR, stems=False).mix, base)
+    dup = _spatial_doc()
+    dup["tracks"][0]["controls"].append({"target": "distance", "points": [[0, 2]]})
+    with pytest.raises(ValueError, match="duplicate"):
+        load_ir(json.dumps(dup))
 
 
 @pytest.mark.parametrize(
     ("mutate", "match"),
     [
         (lambda d: d.update(channels=2), "has 8 speakers but channels is 2"),
-        (lambda d: d.update(speakers=None), "need a speaker layout"),
+        (lambda d: d.update(speakers=None), "needs a speaker layout"),
         (
             lambda d: d["tracks"][0]["controls"].append({"target": "pan", "points": [[0, 0]]}),
             "'pan' is not used",
@@ -331,40 +365,74 @@ def test_speaker_presets() -> None:
 
 
 # ------------------------------------------------------------------ language
+_HEAD = 'piece "x" {\n'
+_PART = "  instrument s = synth.sine()\n  part p on s {\n    at 0s: tone 1s\n"
+
+
 @pytest.mark.parametrize(
-    ("src", "code"),
+    ("decls", "controls", "code", "line", "col"),
     [
-        (
-            'piece "x" { speakers ring8 instrument s = synth.sine() '
-            "part p on s { at 0s: tone 1s } }",
-            "MS205",
-        ),
-        (
-            'piece "x" { channels 8 speakers cube instrument s = synth.sine() '
-            "part p on s { at 0s: tone 1s } }",
-            "MS205",
-        ),
-        (
-            'piece "x" { channels 8 instrument s = synth.sine() '
-            "part p on s { at 0s: tone 1s distance: 2 } }",
-            "MS206",
-        ),
-        (
-            'piece "x" { speakers stereo instrument s = synth.sine() '
-            "part p on s { at 0s: tone 1s pan: 0.3 } }",
-            "MS206",
-        ),
-        (
-            'piece "x" { channels 8 speakers ring8 instrument s = synth.sine() '
-            "part p on s { at 0s: tone 1s elevation: 120 } }",
-            "MS2",
-        ),
+        ("  speakers ring8\n", "", "MS205", 2, 3),
+        ("  channels 8\n  speakers cube\n", "", "MS205", 3, 3),
+        ("  channels 8\n", "    distance: 2\n", "MS206", 6, 5),
+        ("  channels 8\n", "    elevation: 10\n", "MS206", 6, 5),
+        ("  speakers stereo\n", "    pan: 0.3\n", "MS206", 6, 5),
+        ("  channels 8\n  speakers ring8\n", "    elevation: 120\n", "MS284", 7, 5),
+        ("  channels 8\n  speakers ring8\n", "    q.cutoff: 100hz\n", "MS280", 7, 5),
     ],
 )
-def test_language_spatial_errors(src: str, code: str) -> None:
+def test_language_spatial_errors_at_their_own_span(
+    decls: str, controls: str, code: str, line: int, col: int
+) -> None:
+    src = _HEAD + decls + _PART + controls + "  }\n}\n"
     with pytest.raises(MusicaError) as e:
         compile_source(src)
-    assert any(d.code.startswith(code) for d in e.value.diagnostics)
+    hits = [d for d in e.value.diagnostics if d.code == code]
+    assert hits, e.value.diagnostics
+    assert (hits[0].line, hits[0].column) == (line, col), (hits[0], src)
+
+
+def test_language_messages_and_elevation_warning() -> None:
+    with pytest.raises(MusicaError, match="'distance' needs a speaker layout"):
+        compile_source(_HEAD + _PART + "    distance: 2\n  }\n}\n")
+    _ir, diags = compile_source(
+        _HEAD + "  channels 8\n  speakers ring8\n" + _PART + "    elevation: 20\n  }\n}\n"
+    )
+    warn = [d for d in diags if d.code == "MS207"]
+    assert len(warn) == 1 and warn[0].severity == "warning" and warn[0].line == 7
+    assert "horizontal" in warn[0].message
+    _ir2, diags2 = compile_source(
+        _HEAD + "  channels 8\n  speakers ring8\n" + _PART + "    distance: 3\n  }\n}\n"
+    )
+    assert not [d for d in diags2 if d.code == "MS207"]
+
+
+def test_language_device_qualified_instrument_param() -> None:
+    """`<instrument>.<param>` is the instrument parameter, never the trajectory; it is how a
+    plugin parameter keyed `distance` / `elevation` is addressed."""
+    ir, diags = compile_source(
+        'piece "x" { instrument k = plugin.someid() '
+        "part p on k { at 0s: seq [C4:1s] k.distance: curve(0s: 0.2, 1s: 0.8) "
+        "k.elevation: 0.5 } }"
+    )
+    assert not [d for d in diags if d.severity == "error"]
+    assert ir.speakers is None
+    cs = ir.tracks[0].controls
+    assert [(c.target, c.device) for c in cs] == [("distance", "k"), ("elevation", "k")]
+    assert not any(is_trajectory(c) for c in cs)
+    with pytest.raises(MusicaError, match="plugin parameter"):
+        compile_source(
+            'piece "x" { instrument k = plugin.someid() part p on k { at 0s: seq [C4:1s] distance: 2 } }'
+        )
+    # both forms on one part with a layout: the trajectory and the plugin parameter
+    ir2, _ = compile_source(
+        'piece "x" { channels 8 speakers ring8 instrument k = plugin.someid() '
+        "part p on k { at 0s: seq [C4:1s] distance: 2 k.distance: 0.4 } }"
+    )
+    assert [(c.target, c.device) for c in ir2.tracks[0].controls] == [
+        ("distance", None),
+        ("distance", "k"),
+    ]
 
 
 def test_example_compiles_to_fixture_content() -> None:
@@ -373,3 +441,102 @@ def test_example_compiles_to_fixture_content() -> None:
     assert ir.speakers == fixture.speakers
     assert ir.tracks == fixture.tracks
     assert renderer.render(ir, sr=SR, stems=False).mix.shape[1] == 8
+
+
+# ------------------------------------------------------------------ gaps >= 180 deg
+@pytest.mark.parametrize("name", ["stereo", "irregular5"])
+def test_moving_source_crosses_large_gaps_without_a_gain_jump(name: str) -> None:
+    """A source sweeping 0 -> 360 deg in 8 s (22050 Hz) never steps a speaker gain by more
+    than ~1e-4 per sample, also through the >= 180 deg gap behind a stereo pair (where a
+    hard switch would step by 1.0)."""
+    az = np.linspace(0.0, 360.0, 8 * SR, endpoint=False)
+    g = spatial.vbap_2d_gains(LAYOUTS[name], az)
+    step = float(np.max(np.abs(np.diff(g, axis=0))))
+    assert step < 2e-4, step
+    assert np.max(np.abs(np.sum(g**2, axis=1) - 1.0)) < 1e-12
+
+
+def test_gap_crossfade_shape_behind_stereo() -> None:
+    g = spatial.vbap_2d_gains(LAYOUTS["stereo"], np.array([90.0, 164.0, 180.0, 196.0, 270.0]))
+    np.testing.assert_allclose(g[0], [1, 0], atol=1e-15)  # still hard left at 90 deg
+    np.testing.assert_allclose(g[1], [1, 0], atol=1e-15)  # crossfade starts at 165 deg
+    np.testing.assert_allclose(g[2], [2**-0.5, 2**-0.5], atol=1e-15)  # middle of the gap
+    np.testing.assert_allclose(g[3], [0, 1], atol=1e-15)  # ends at 195 deg
+    np.testing.assert_allclose(g[4], [0, 1], atol=1e-15)
+    assert spatial.GAP_CROSSFADE_DEG == 30.0
+
+
+def test_rendered_stereo_sweep_has_no_click() -> None:
+    ir = _compile(
+        'piece "s" { length 8s speakers stereo '
+        "instrument s = synth.sine(attack: 1ms, release: 1ms) "
+        "part p on s { at 0s: tone 8s at 110hz vel 0.5 azimuth: curve(0s: 0, 8s: 360) } }"
+    )
+    mix = render(ir, sr=SR, stems=False).mix
+    body = mix[SR // 10 : -SR // 10]
+    # a 110 Hz sine of peak a changes by at most a * 2 pi 110 / SR per sample
+    bound = float(np.max(np.abs(body))) * 2 * np.pi * 110 / SR
+    assert float(np.max(np.abs(np.diff(body, axis=0)))) < 1.05 * bound
+
+
+# ------------------------------------------------------------------ golden (bit identity)
+def test_legacy_eight_channel_ring_is_pinned() -> None:
+    """Without a layout, >2-channel pieces keep the v0.1 equal-ring sin/cos crossfade:
+    recompute it independently from the mono track signal and require exact equality."""
+    ir8 = load_ir((FIXTURES / "azimuth_8ch.json").read_text("utf-8"))
+    ir1 = ir8.model_copy(update={"channels": 1})
+    n = int(np.ceil(ir8.duration * SR))
+    tr = ir8.tracks[0]
+    got = renderer._render_track(ir8, tr, SR, n, None)
+    mono = renderer._render_track(ir1, tr, SR, n, None)[:, 0]
+    az = renderer.curve_values(next(c for c in tr.controls if c.target == "azimuth"), n, SR)
+    pos = (az % 360.0) / 360.0 * 8
+    lo = np.floor(pos).astype(int) % 8
+    frac = pos - np.floor(pos)
+    want = np.zeros((n, 8))
+    rows = np.arange(n)
+    want[rows, lo] += mono * np.cos(frac * np.pi / 2)
+    want[rows, (lo + 1) % 8] += mono * np.sin(frac * np.pi / 2)
+    np.testing.assert_array_equal(got, want)
+
+
+# sha256 of render(fixture, sr=22050).mix.tobytes(), recorded on origin/main before MS-023
+GOLDEN_SHA256_PREFIX = {"hello": "435b295412a79b57", "azimuth_8ch": "65c7de42e0e59c90"}
+
+
+@pytest.mark.parametrize("name", sorted(GOLDEN_SHA256_PREFIX))
+def test_golden_render_hash(name: str) -> None:
+    import hashlib
+
+    ir = load_ir((FIXTURES / f"{name}.json").read_text("utf-8"))
+    mix = render(ir, sr=SR, stems=False).mix
+    assert hashlib.sha256(mix.tobytes()).hexdigest()[:16] == GOLDEN_SHA256_PREFIX[name]
+
+
+def test_multichannel_plugin_bus_effect_is_a_compile_error() -> None:
+    src = (
+        'piece "x" {\n  channels 8\n  speakers ring8\n  instrument s = synth.sine()\n'
+        '  bus b = fx.reverb() | plugin.someid(component: "Verb")\n'
+        "  part p on s -> b {\n    at 0s: tone 1s\n  }\n}\n"
+    )
+    with pytest.raises(MusicaError) as e:
+        compile_source(src)
+    hits = [d for d in e.value.diagnostics if d.code == "MS208"]
+    assert hits and hits[0].line == 5 and "1- or 2-channel" in hits[0].message
+    ok, _ = compile_source(src.replace("channels 8\n  speakers ring8", "speakers stereo"))
+    assert ok.channels == 2
+
+
+def test_plugin_effect_keys_keep_plain_spatial_names() -> None:
+    """Plugin parameter keys are derived the same way for instruments and effects, and
+    `distance` / `elevation` are not reserved: an effect's "Distance" stays `distance`, so
+    #46-era bus controls (`Bus.controls`, device = effect id) keep binding."""
+    from musicascript.ir.models import ControlCurve
+    from musicascript.runtime.plugin.base import ParamInfo
+    from musicascript.runtime.plugin.params import bind, unique_keys
+
+    assert unique_keys(["Distance", "Elevation", "Mix"]) == ["distance", "elevation", "mix"]
+    infos = [ParamInfo("distance", "Distance", "3", 0.0, 1.0, 0.5)]
+    c = ControlCurve(target="distance", points=[(0.0, 0.25)], device="verb")
+    b = bind(infos, {"distance": 0.5}, [c], "verb", SR, SR)
+    assert b.values["3"] == 0.5 and b.automated_keys == ["distance"]

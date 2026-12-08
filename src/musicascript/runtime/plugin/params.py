@@ -12,16 +12,21 @@ import re
 
 import numpy as np
 
-from musicascript.ir.models import SPATIAL_TARGETS, ControlCurve, ParamValue
+from musicascript.ir.models import ControlCurve, ParamValue, is_trajectory
 
 from .base import CONTROL_STEP, Binding, ParamInfo, PluginParamError
 
 # Device params with a meaning for the runtime itself, never forwarded to the plugin.
 RESERVED_KEYS = frozenset({"component"})
-# Track-level controls handled by the mixer, never forwarded to the plugin. Includes the
-# spatial trajectory targets of Music IR 0.3.0, so a plugin parameter reported as e.g.
-# "Distance" gets the key `distance_2` and never collides with the track's distance curve.
-MIXER_TARGETS = frozenset({"gain", "pan", *SPATIAL_TARGETS})
+# Track-level controls handled by the mixer, never forwarded to the plugin (reserved keys).
+MIXER_TARGETS = frozenset({"gain", "pan", "azimuth"})
+
+
+def is_mixer_control(c: ControlCurve) -> bool:
+    """Handled by the mixer: gain/pan/azimuth, and (IR 0.3.0) the `elevation` / `distance`
+    trajectory. A device-qualified `elevation` / `distance` is a plugin parameter."""
+    return c.target in MIXER_TARGETS or is_trajectory(c)
+
 
 _NON_ID = re.compile(r"[^a-z0-9]+")
 
@@ -106,7 +111,7 @@ def bind(
         _check_range(p, v, f"{device}.{key}")
         b.values[p.identifier] = v
     for c in curves:
-        if c.target in MIXER_TARGETS:
+        if is_mixer_control(c):
             continue
         p = _lookup(by_key, c.target, device)
         vals = grid_values(c, sr, n)

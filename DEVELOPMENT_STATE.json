@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T02:10:00+09:00",
+  "updated_at": "2026-12-09T01:23:00+09:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,36 +10,32 @@
   },
   "locks": [
     {
-      "issue": "#14 MS-032",
-      "worker": "theory agent",
-      "branch": "feat/14-posttonal-tools",
-      "pr": 55,
-      "state": "fixing review (isorhythm false positives, serial P->R elision)",
-      "started_at": "2026-12-09T01:20:00+09:00",
-      "heartbeat": "2026-12-09T02:10:00+09:00"
-    },
-    {
-      "issue": "#44 MS-070a",
-      "worker": "backend agent",
-      "branch": "feat/44-job-history",
-      "pr": 56,
-      "state": "fixing review (server lock, final persist failure, prune under lock)",
-      "started_at": "2026-12-09T01:30:00+09:00",
-      "heartbeat": "2026-12-09T02:10:00+09:00"
-    },
-    {
       "issue": "#6 MS-014",
       "worker": "qa agent",
       "branch": "test/6-property-tests",
-      "started_at": "2026-12-09T01:50:00+09:00",
-      "heartbeat": "2026-12-09T02:10:00+09:00"
+      "started_at": "2026-12-09T01:00:00+09:00",
+      "heartbeat": "2026-12-09T01:23:00+09:00"
     },
     {
       "issue": "#22 MS-042",
       "worker": "dsp agent",
       "branch": "feat/22-audio-material",
-      "started_at": "2026-12-09T02:10:00+09:00",
-      "heartbeat": "2026-12-09T02:10:00+09:00"
+      "started_at": "2026-12-09T01:00:00+09:00",
+      "heartbeat": "2026-12-09T01:23:00+09:00"
+    },
+    {
+      "issue": "#17 MS-035",
+      "worker": "music historian agent",
+      "branch": "feat/17-machaut-bach-profiles",
+      "started_at": "2026-12-09T01:10:00+09:00",
+      "heartbeat": "2026-12-09T01:23:00+09:00"
+    },
+    {
+      "issue": "#7 MS-015",
+      "worker": "language agent",
+      "branch": "feat/7-language-v0.2",
+      "started_at": "2026-12-09T01:23:00+09:00",
+      "heartbeat": "2026-12-09T01:23:00+09:00"
     }
   ],
   "issues": {
@@ -50,7 +46,9 @@
       "#8 (PR #34)",
       "#20 (PR #35)",
       "#4 (PR #38)",
-      "#9 (PR #39)"
+      "#9 (PR #39)",
+      "#14 (PR #55)",
+      "#44 (PR #56)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -64,18 +62,20 @@
       }
     ],
     "next_ready": [
-      "#11 MS-023 (after #10, renderer overlap)",
-      "#16 MS-034 (after #12)",
-      "#13 MS-031 (after #12)",
-      "#21 MS-041",
-      "#22 MS-042",
-      "#6 MS-014",
       "#31 MS-073",
-      "#7 MS-015"
+      "#15 (canon/fugue)",
+      "#18/#19 profiles",
+      "#26/#27",
+      "#29/#30 UI",
+      "#48",
+      "#52",
+      "#57",
+      "#59",
+      "#61"
     ]
   },
   "evidence": {
-    "tests": "main f729c5c CI green (pytest -m 'not local_only'); PR #51 head 409 passed, PR #53 head 496 passed",
+    "tests": "main 0e5bf57 (PR #56 merged): PR #56 head 576 passed, 3 skipped; CI green",
     "lint": "ruff check + format clean; mypy src clean",
     "first_render": {
       "source": "examples/hello.msc",
@@ -86,7 +86,7 @@
       "midi_used": false
     },
     "real_llm_compose": "docs/evidence/9-real-llm-compose.md (ai_generated=true, 1 iteration, 30 s, peak -1.0 dBFS, RMS -16.5 dBFS, silence 0)",
-    "imslp_metadata": "External SSD only. Bach + Machaut: 1,278 works, 24,491 file records (21,248 score / 2,283 recording / 927 MIDI / 33 other); imageinfo collection resumed after PR #54 (~8,200 files still pending at 02:10 JST); 0 files downloaded (robots.txt disallows /images/).",
+    "imslp_metadata": "External SSD only, collection finished exit 0 on 2026-12-09: Bach + Machaut, 1,278 works parsed, 184 redirects, 24,491 file records (21,248 score / 2,283 recording / 927 MIDI / 33 other); 24,406 metadata, 85 blocked_robots; 9 file pages missing on IMSLP; 0 fetch failures; 0 files stored (robots.txt disallows /images/); state 31.7 MB + cache 4.0 MB; verify bad=0; PRAGMA integrity_check ok",
     "spatial": "PR #51: ring8 rotating source 99.98% energy on target channel; constant power |Σg²−1| ≤ 4.4e-16; distance 1/max(r,1m) (-6.02 dB/doubling); legacy fixtures bit-identical on macOS",
     "sample_analysis": "PR #53: synthetic-signal measurements in docs/SAMPLE_ANALYSIS.md; 8ch/192k/60s FLAC peak RSS 505 MB (was 2.4 GB)"
   },

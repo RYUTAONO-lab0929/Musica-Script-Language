@@ -7,7 +7,9 @@ Algorithm ids (`claim.algorithms`) resolve to one of two registries:
 - **generator algorithms**, which generator modules declare with `register_algorithm`. No
   generator registers itself yet;
 - **analysis tools**: the fixed table `ANALYSIS_TOOLS` below, naming existing public functions
-  of `musicascript.theory` (isorhythm detection, modes, roman-numeral analysis, ...). Each
+  of `musicascript.theory` (isorhythm detection, modes, roman-numeral analysis, ...) and the
+  scoped construction tools of `musicascript.theory.fugue` (answers, episodes, expositions,
+  canons: 12-EDO and common-practice styles only, like the chorale rules they use). Each
   entry carries the same kind of scope as a ruleset (tunings / styles, `None` = any); the
   loader rejects a binding whose tool scope does not cover the profile's scope, exactly as for
   rules.
@@ -31,6 +33,7 @@ from musicascript.theory import (
     Ruleset,
     analyze_harmony,
     forte_number,
+    fugue,
     get_ruleset,
     hindustani,
     identify_chord,
@@ -206,6 +209,44 @@ ANALYSIS_TOOLS: dict[str, ToolRef] = {
             "theory.harmony.roman_numeral",
             roman_numeral,
             "roman numeral of a chord in a major/minor key",
+            tunings=_EDO12,
+            styles=COMMON_PRACTICE_STYLES,
+        ),
+        ToolRef(
+            "theory.fugue.answer",
+            fugue.answer,
+            "real or tonal answer of a fugue subject; 12-EDO, common-practice styles only",
+            tunings=_EDO12,
+            styles=COMMON_PRACTICE_STYLES,
+        ),
+        ToolRef(
+            "theory.fugue.sequence",
+            fugue.sequence,
+            "diatonic sequence of a subject fragment (episode material); 12-EDO tonal only",
+            tunings=_EDO12,
+            styles=COMMON_PRACTICE_STYLES,
+        ),
+        ToolRef(
+            "theory.fugue.exposition",
+            fugue.exposition,
+            "fugal exposition with countersubject search, free counterpoint and optional "
+            "episode, validated by common_practice.chorale; 12-EDO, common-practice only",
+            tunings=_EDO12,
+            styles=COMMON_PRACTICE_STYLES,
+        ),
+        ToolRef(
+            "theory.fugue.canon",
+            fugue.canon,
+            "strict canon (interval, lag, inversion, augmentation) found by bounded search; "
+            "12-EDO, common-practice styles only",
+            tunings=_EDO12,
+            styles=COMMON_PRACTICE_STYLES,
+        ),
+        ToolRef(
+            "theory.fugue.canon_from_leader",
+            fugue.canon_from_leader,
+            "strict canon of a given leader, validated by common_practice.chorale; 12-EDO, "
+            "common-practice styles only",
             tunings=_EDO12,
             styles=COMMON_PRACTICE_STYLES,
         ),

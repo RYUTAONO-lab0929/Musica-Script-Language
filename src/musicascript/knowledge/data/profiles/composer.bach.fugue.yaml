@@ -6,8 +6,10 @@ name: J. S. Bach — fugues
 parent: composer.bach
 summary: >-
   Keyboard and other fugues, centred on the two books of The Well-Tempered Clavier and The
-  Art of Fugue. Descriptive profile; no fugue analysis tool exists yet.
+  Art of Fugue. Descriptive profile; the construction tools of theory.fugue (answer,
+  exposition, episode sequence) are bound as modelling aids, not as analyses of Bach's fugues.
 scope:
+  tunings: [edo12]
   styles: [baroque]
   period: {start: 1685, end: 1750, label: "late Baroque"}
 dimensions:
@@ -27,6 +29,10 @@ dimensions:
       sources: [{id: SRC-LEDBETTER-2002}]
       status: established
       confidence: medium
+      algorithms:
+        - {id: theory.fugue.answer, status: implemented}
+        - {id: theory.fugue.exposition, status: implemented}
+        - {id: theory.fugue.sequence, status: implemented}
   counterpoint:
     - id: invertible-counterpoint
       statement: >-
@@ -35,6 +41,8 @@ dimensions:
       sources: [{id: SRC-LEDBETTER-2002}]
       status: established
       confidence: medium
+      algorithms:
+        - {id: theory.fugue.exposition, status: implemented}
   motif_development:
     - id: subject-transformations
       statement: >-
@@ -52,8 +60,16 @@ limitations:
     unquoted. No openly licensed fugue corpus was processed, so no statistic is given.
   - >-
     Supported features: rhythmic augmentation/diminution of duration lists
-    (theory.rhythm). Not supported yet: subject/answer detection, tonal-answer adjustment,
-    stretto detection, fugue generation.
+    (theory.rhythm); construction of real and tonal answers, an invertible countersubject by
+    bounded search, free counterpoint, sequential episodes and complete expositions
+    (theory.fugue). The tonal-answer rule (tonic and dominant exchanged in the opening run of
+    tonic/dominant notes) and all search constraints are modelling choices, not rules
+    extracted from the sources. Not supported yet: subject/answer detection in existing
+    music, stretto, analysis of Bach's fugues.
   - >-
-    No voice-leading ruleset is bound: the chorale rules assume four vocal voices and are not
-    validated against fugal textures.
+    No voice-leading ruleset is bound as a claim about Bach: the chorale rules assume four
+    vocal voices and are not validated against fugal textures. theory.fugue only uses their
+    hard rules (no parallel fifths/octaves) as a check of its own output.
+  - >-
+    12-EDO is a modelling convention of the tools; it is not a claim about the tuning used for
+    these works.

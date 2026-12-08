@@ -4,6 +4,7 @@ Depends only on `musicascript.ir` and `musicascript.tuning` (never on `lang` or 
 See docs/THEORY_ENGINE.md.
 """
 
+from musicascript.theory import fugue
 from musicascript.theory.core import (
     RULE_KINDS,
     Location,
@@ -70,6 +71,7 @@ __all__ = [
     "check_scope",
     "forte_number",
     "forte_prime_form",
+    "fugue",
     "get_ruleset",
     "identify_chord",
     "interval_class_vector",

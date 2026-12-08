@@ -23,7 +23,10 @@ Influences studied (design ideas only, no code reused): SuperCollider (separatio
 - Comments: `// …` to end of line. Whitespace is insignificant.
 - Strings: double-quoted, JSON escapes.
 - Numbers: `12`, `-3.5`, `.25`.
-- Quantities: number immediately followed by a unit: `s ms b hz Hz kHz dB db st c %`.
+- Quantities: number immediately followed by a unit: `s ms b hz Hz kHz dB db st c %`. No whitespace is allowed
+  between them: `1b` is a quantity, `1 b` is the number `1` followed by the name `b` (so `meta { seed: 7 s: 1 }`
+  has the keys `seed` and `s`, #63). Earlier parsers also accepted `1 b`; such sources now fail with MS100 and a
+  hint `write 1b, not 1 b` instead of being read differently.
 - Note names: `[A-G](bb|b|#|x)?-?[0-9]` e.g. `C4`, `F#3`, `Bb-1`; optional cents suffix `+31c` / `-14c`.
 - Degree pitches: `^n` (0-based scale degree of the active tuning, from its tonic), with optional cents.
 - Operators (v0.2): `+ - * /`, `< <= > >= == !=`, `( )`; `*` also in `form [A * 2]`.
@@ -61,7 +64,9 @@ Part items:
 Events/expressions:
 - `seq [item, ...]` where item = `<pitch>:<dur> [{params}]` | `rest:<dur>` | `chord [<pitch>, ...]:<dur> [{params}]` | `<name>` | `<call>`
 - `chord [...]:<dur> [{params}]` — `{params}` = `{<name>: <value>, ...}` per-note parameters (v0.2)
-- `tone <dur> [at <pitch>]` — a continuous sound gesture; compiles to a `synth` event, not a note.
+- `tone <dur> [at <pitch>]` — a continuous sound gesture; compiles to a `synth` event, not a note. An `at` that is
+  followed by `<time> :` always starts the next `at` statement, so a pitchless `tone 1s` may be directly followed by
+  `at 2s: ...` (#60; in the grammar this statement keyword is the terminal `_AT`, reported as `AT`).
 - `audio(...)` — playback of a registered audio asset (see Audio material); compiles to an `audio` event.
 - Calls: `transpose(s, 7st|-31c)`, `retrograde(s)`, `invert(s, <axis pitch>)`, `augment(s, k)`, `concat(a, b, ...)`, `loop(s, n)`,
   `choose([a, b, ...] [, [weights]])` (v0.2) and calls of `def` functions (v0.2).
@@ -339,7 +344,7 @@ measurements, not guarantees for other machines. The budget leaves room for v0.1
 |---|---|
 | MS001 | source too large |
 | MS002 | number literal too large (overflows a 64-bit float) |
-| MS100 | syntax error (with expected tokens) |
+| MS100 | syntax error (with expected tokens; names the fix for a space between a number and its unit) |
 | MS201–204 | duplicate / unknown declarations, bad channel count |
 | MS205 | unknown speaker layout, or `channels` differs from its speaker count |
 | MS206 | `elevation`/`distance` without `speakers`, or `pan` with `speakers` |

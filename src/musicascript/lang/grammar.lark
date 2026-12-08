@@ -58,7 +58,11 @@ form_item: NAME ["*" NUM]
           | repeat_stmt
           | control_stmt
 
-at_stmt: "at" time ":" event
+// _AT is the keyword `at` when a `<time> :` follows (one token of lookahead in the
+// lexer): it starts an `at` statement, so a pitchless `tone <dur>` never takes the next
+// statement's `at` as its optional `at <pitch>` (issue #60). A `//` comment inside the
+// lookahead is consumed to the end of its line, so a `:` in a comment never counts.
+at_stmt: _AT time ":" event
 repeat_stmt: "repeat" NUM "every" time "from" time ":" event
 // <instrument>.<param>: addresses the instrument parameter explicitly (e.g. a plugin
 // parameter named distance or elevation, which bare names would make a trajectory)
@@ -140,7 +144,10 @@ pitch: NOTE_NAME CENTS?        -> note_pitch
 
 NOTE_NAME.4: /[A-G](bb|x|#|b)?-?[0-9]/
 CENTS.4: /[+-][0-9]+(\.[0-9]+)?c\b/
-UNIT.3: /(ms|kHz|hz|Hz|dB|db|st|s|b|c|%)(?![A-Za-z0-9_])/
+// A unit directly follows the digits of its number (`1b`, `250ms`; no space): a
+// separator-less `meta { seed: 7 s: 1 }` is the keys `seed` and `s` (issue #63).
+UNIT.3: /(?<=[0-9.])(ms|kHz|hz|Hz|dB|db|st|s|b|c|%)(?![A-Za-z0-9_])/
+_AT.5: /at(?=(\s|\/\/[^\n]*(\n|$))+[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)((ms|kHz|hz|Hz|dB|db|st|s|b|c|%)(?![A-Za-z0-9_]))?(\s|\/\/[^\n]*(\n|$))*:)/
 DOTTED_NAME.2: /[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)+/
 NAME: /[a-zA-Z_][a-zA-Z0-9_]*/
 NUM: /[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)/

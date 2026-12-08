@@ -44,7 +44,11 @@
 | `cli.py` | `musica` コマンド |
 | `api/` | ローカル専用 HTTP API（FastAPI、UI 用）。下記「Backend API」参照 |
 
-UI は `ui/`（Nuxt 3 + TypeScript）。
+UI は `ui/`（Nuxt 3 + Vue + TypeScript、`ssr: false` のクライアント描画、#29。[ui/README.md](../ui/README.md)）。
+UI 自身はサーバ処理・プロキシを持たず、ブラウザが Backend API を直接呼ぶ（API のループバック / Host / Origin /
+`Sec-Fetch-Site` 検査が唯一の関門のまま）。ページと API は同一サイト（`127.0.0.1` 同士か `localhost` 同士）に置く。
+タイムラインは Music IR（`files.ir`）から時間軸で描き（音符はトラックごとの対数周波数、synth / audio は時間のみ、
+制御カーブは standalone レンダラと同じ補間）、スペクトログラムは `POST /analyze` の結果を描くだけで、ブラウザでは音響解析しない。
 
 ## 時間モデル
 

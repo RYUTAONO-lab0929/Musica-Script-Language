@@ -1,0 +1,113 @@
+import { readFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+
+// Screenshots go to E2E_SCREENSHOT_DIR when set (kept out of the repository), else test-results/.
+const SHOTS = process.env.E2E_SCREENSHOT_DIR ?? 'test-results'
+
+async function audioMetadata(page: Page) {
+  const audio = page.getByTestId('audio')
+  await expect(audio).toHaveAttribute('src', /\/jobs\/[0-9a-f]{32}\/files\/(piece|mix)\.wav$/)
+  // the element itself must load the WAV from the backend (not just have a src)
+  await page.waitForFunction(() => {
+    const el = document.querySelector<HTMLAudioElement>('[data-testid="audio"]')
+    return !!el && el.readyState >= 1 && el.duration > 0 && !el.error
+  }, null, { timeout: 30_000 })
+  return audio.evaluate((el: HTMLAudioElement) => ({ src: el.src, duration: el.duration, readyState: el.readyState }))
+}
+
+test('compose → listen → edit → re-render', async ({ page, request }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+
+  // ---- compose (offline rule-based provider: no LLM)
+  await page.getByLabel('Instruction').fill('a slow waltz for bell')
+  await expect(page.getByLabel('Provider')).toHaveValue('rule-based')
+  await page.getByLabel('Max iterations').fill('1')
+  await page.getByLabel('Sample rate (Hz)').selectOption('22050')
+  await page.getByTestId('compose-button').click()
+
+  const jobStatus = page.getByTestId('job-status')
+  await expect(jobStatus).toContainText('compose', { timeout: 10_000 })
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+  await expect(page.getByTestId('job-error')).toHaveCount(0)
+
+  const editor = page.getByTestId('editor')
+  await expect(editor).toHaveValue(/meter 3\/4/)
+  await expect(editor).toHaveValue(/tempo 132/)
+
+  // ---- listen
+  const first = await audioMetadata(page)
+  expect(first.duration).toBeGreaterThan(1)
+  const wav = await request.get(first.src)
+  expect(wav.status()).toBe(200)
+  expect((await wav.body()).subarray(0, 4).toString('latin1')).toBe('RIFF')
+
+  // timeline from the job's Music IR, spectrogram from POST /analyze
+  await expect(page.getByTestId('timeline')).toBeVisible()
+  await expect(page.getByTestId('timeline-counts')).toContainText(/[1-9]\d* notes/)
+  await expect(page.getByTestId('spectrogram')).toBeVisible()
+  expect(await page.getByTestId('spectrogram').evaluate((c: HTMLCanvasElement) => c.width * c.height)).toBeGreaterThan(0)
+  await page.screenshot({ path: `${SHOTS}/01-composed.png`, fullPage: true })
+
+  // ---- edit: a syntax error is reported by /check with line:col and blocks rendering
+  const composed = await editor.inputValue()
+  await editor.fill(composed.replace('tempo 132', 'tempo 132 :'))
+  const diagnostics = page.getByTestId('diagnostics')
+  await expect(diagnostics).toContainText(/\d+:\d+/)
+  await expect(diagnostics).toContainText('error')
+  await expect(page.getByTestId('render-button')).toBeDisabled()
+  await page.screenshot({ path: `${SHOTS}/02-diagnostics.png`, fullPage: true })
+
+  // fix it with a real musical change
+  await editor.fill(composed.replace('tempo 132', 'tempo 90'))
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+  await expect(diagnostics).toHaveCount(0)
+
+  // ---- re-render
+  // the render rate follows the piece being heard
+  await expect(page.getByLabel('Render rate (Hz)')).toHaveValue('22050')
+  await page.getByTestId('render-button').click()
+  await expect(jobStatus).toContainText('render', { timeout: 10_000 })
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+
+  const second = await audioMetadata(page)
+  expect(second.src).not.toBe(first.src)
+  expect(second.src).toMatch(/\/mix\.wav$/)
+  // the render job used the edited source
+  const src = await request.get(second.src.replace(/mix\.wav$/, 'piece.msc'))
+  expect(await src.text()).toContain('tempo 90')
+  await expect(editor).toHaveValue(/tempo 90/)
+  await expect(page.getByTestId('timeline-counts')).toContainText(/[1-9]\d* notes/)
+
+  // history lists both jobs
+  await expect(page.getByRole('button', { name: /^Open render job/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /^Open compose job/ })).toHaveCount(1)
+  await page.screenshot({ path: `${SHOTS}/03-rerendered.png`, fullPage: true })
+})
+
+test('timeline shows notes, synth gestures and control curves of a hand-written piece', async ({ page }) => {
+  const source = readFileSync(new URL('../../examples/param_control.msc', import.meta.url), 'utf-8')
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+  await page.getByTestId('editor').fill(source)
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+  await page.getByLabel('Render rate (Hz)').selectOption('22050')
+  await page.getByTestId('render-button').click()
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+  await audioMetadata(page)
+  // param_control.msc: 4 bass notes + 12 x 2 bell notes, 1 granular tone, 4 track + 3 bus curves
+  await expect(page.getByTestId('timeline-counts')).toContainText('28 notes · 1 synth · 0 audio · 7 control curves')
+  const timeline = page.getByTestId('timeline')
+  await expect(timeline).toContainText('line · cutoff')
+  await expect(timeline).toContainText('bus space · space.1.cutoff')
+  await expect(timeline.locator('path.curve')).toHaveCount(7)
+  await expect(page.getByTestId('spectrogram')).toBeVisible()
+
+  // clicking an event reveals its source line in the editor
+  await page.getByText(/^Event list/).click()
+  await page.getByRole('button', { name: /^line: note A1 @ 0\.000 s/ }).click()
+  const sel = await page.getByTestId('editor').evaluate((el: HTMLTextAreaElement) =>
+    el.value.slice(el.selectionStart, el.selectionEnd))
+  expect(sel).toContain('seq [A1:4s, A1:4s, F1:4s, E1:4s]')
+  await page.screenshot({ path: `${SHOTS}/04-param-control.png`, fullPage: true })
+})

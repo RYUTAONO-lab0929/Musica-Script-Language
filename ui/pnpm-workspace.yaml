@@ -1,0 +1,4 @@
+# pnpm settings for the UI package (not a multi-package workspace).
+# esbuild ships its binary as a platform package; its install script is not needed.
+allowBuilds:
+  esbuild: false

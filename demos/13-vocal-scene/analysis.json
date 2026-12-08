@@ -1,0 +1,82 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -16.59800136663489,
+   -17.99522546769961
+  ],
+  "channels": 2,
+  "crest_factor_db": 15.496816396266468,
+  "dominant_frequencies_hz": [
+   82.49,
+   185.03,
+   196.01,
+   220.0,
+   246.83,
+   311.1,
+   329.5,
+   440.0
+  ],
+  "duration_s": 58.0,
+  "dynamic_range_db": 4.65151052687051,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -14.52,
+  "loudness": {
+   "channel_layout": "L/R/C (1.0 each)",
+   "channel_weights": [
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 564,
+   "integrated_lufs": -14.52,
+   "loudness_range_lu": 3.7,
+   "momentary_max_lufs": -10.95,
+   "note": "",
+   "short_term_max_lufs": -12.2,
+   "total_blocks": 577
+  },
+  "loudness_range_lu": 3.7,
+  "momentary_max_lufs": -10.95,
+  "onset_count": 386,
+  "peak_dbfs": -2.345221851246893,
+  "rms_dbfs": -17.84203824751336,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -12.2,
+  "silence_ratio": 0.006896551724137931,
+  "spectral_centroid_hz": 1038.3781806429863,
+  "spectral_flux": 0.02174274234185095,
+  "stereo_correlation": 0.7509889306298859,
+  "structure": {
+   "boundaries_s": [],
+   "frame_hop_s": 0.1134,
+   "frames": 512,
+   "kernel_half_width_frames": 18,
+   "mean_self_similarity": 0.9596,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": []
+  },
+  "structure_boundaries_s": [],
+  "true_peak_dbfs": -2.3292835185991585
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 2,
+  "duration_s": 58.0,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -2.3452213752674558,
+  "render_seconds": 0.893,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": null,
+  "tracks": [
+   "strings",
+   "cello",
+   "baritone",
+   "soprano"
+  ]
+ },
+ "render_wall_s": 0.9,
+ "sample_rate": 48000,
+ "wav_bytes": 16704044
+}

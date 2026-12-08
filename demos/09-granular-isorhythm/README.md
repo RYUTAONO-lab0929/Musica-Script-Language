@@ -54,7 +54,18 @@ of the isorhythm analysis).
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 54.00 s |
+| channels / sample rate | 2 / 48000 Hz |
+| sample peak | -3.40 dBFS |
+| true peak (4x oversampled) | -3.40 dBFS |
+| integrated loudness (BS.1770) | -16.7 LUFS |
+| loudness range | 2.7 LU |
+| onsets detected | 419 |
+| spectral centroid | 2662 Hz |
+| silence ratio | 0.070 |
+| structure boundaries | none |
 <!-- measured:end -->
 
 ## Limitations

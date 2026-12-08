@@ -51,13 +51,13 @@ rag/tal reports of 10, unpitched electronics in 12, the absence of vocal synthes
 | 04 | [Waltz in F (waltz in 3/4)](04-waltz/README.md) | `waltz.msc` | 44.0 s | 2 | -3.60 dBFS | -14.5 | 114 | common_practice.basic - passed |
 | 05 | [Row in four voices (twelve-tone chamber piece)](05-serial-chamber/README.md) | `serial.msc` | 58.0 s | 2 | -2.62 dBFS | -14.6 | 157 | serial.twelve_tone - passed |
 | 06 | [Moments in a ring (electroacoustic, 8 channels)](06-electroacoustic-space/README.md) | `space.msc` | 63.0 s | 8 | -3.30 dBFS | -15.7 | 255 | - |
-| 07 | [Shallows (chamber piece after Takemitsu's documented principles)](07-takemitsu-chamber/README.md) | `chamber.msc` | not rendered | | | | | generic.ranges - passed |
-| 08 | [Diary page (piece after Sakamoto's documented late-period principles)](08-sakamoto-late/README.md) | `diary.msc` | not rendered | | | | | generic.ranges - passed |
-| 09 | [Talea of grains (granular isorhythm, no MIDI)](09-granular-isorhythm/README.md) | `grains.msc` | not rendered | | | | | generic.ranges, isorhythm(tenor), isorhythm(motetus) - passed |
-| 10 | [Bhimpalasi in jhaptal (Hindustani rag, 5-limit svara tuning)](10-hindustani-raga/README.md) | `raga.msc` | not rendered | | | | | generic.ranges, rag bhimpalasi(alap), rag bhimpalasi(gat), tal jhaptal(gat), tal jhaptal(theka), tal jhaptal(bayan) - passed |
-| 11 | [Drift ring (8-channel spatial piece)](11-spatial-eight/README.md) | `ring.msc` | not rendered | | | | | generic.ranges - passed |
-| 12 | [Chorale and circuits (four-part chorale with live-electronic treatment)](12-chorale-electronic/README.md) | `hybrid.msc` | not rendered | | | | | common_practice.chorale - passed |
-| 13 | [Two voices at dusk (wordless recitative and duet)](13-vocal-scene/README.md) | `scene.msc` | not rendered | | | | | common_practice.basic, generic.ranges - passed |
+| 07 | [Shallows (chamber piece after Takemitsu's documented principles)](07-takemitsu-chamber/README.md) | `chamber.msc` | 60.0 s | 2 | -5.65 dBFS | -17.9 | 7 | generic.ranges - passed |
+| 08 | [Diary page (piece after Sakamoto's documented late-period principles)](08-sakamoto-late/README.md) | `diary.msc` | 64.0 s | 2 | -6.19 dBFS | -21.1 | 472 | generic.ranges - passed |
+| 09 | [Talea of grains (granular isorhythm, no MIDI)](09-granular-isorhythm/README.md) | `grains.msc` | 54.0 s | 2 | -3.40 dBFS | -16.7 | 419 | generic.ranges, isorhythm(tenor), isorhythm(motetus) - passed |
+| 10 | [Bhimpalasi in jhaptal (Hindustani rag, 5-limit svara tuning)](10-hindustani-raga/README.md) | `raga.msc` | 47.0 s | 2 | -7.90 dBFS | -18.1 | 80 | generic.ranges, rag bhimpalasi(alap), rag bhimpalasi(gat), tal jhaptal(gat), tal jhaptal(theka), tal jhaptal(bayan) - passed |
+| 11 | [Drift ring (8-channel spatial piece)](11-spatial-eight/README.md) | `ring.msc` | 34.0 s | 8 | -1.97 dBFS | -12.0 | 80 | generic.ranges - passed |
+| 12 | [Chorale and circuits (four-part chorale with live-electronic treatment)](12-chorale-electronic/README.md) | `hybrid.msc` | 56.0 s | 2 | -1.91 dBFS | -12.1 | 267 | common_practice.chorale - passed |
+| 13 | [Two voices at dusk (wordless recitative and duet)](13-vocal-scene/README.md) | `scene.msc` | 58.0 s | 2 | -2.33 dBFS | -14.5 | 386 | common_practice.basic, generic.ranges - passed |
 <!-- measured:end -->
 
 Profile claims are cited as `<profile id>#<claim id>` (see `musica profiles show <id>`); a

@@ -46,7 +46,18 @@ common-practice ruleset).
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 58.00 s |
+| channels / sample rate | 2 / 48000 Hz |
+| sample peak | -2.35 dBFS |
+| true peak (4x oversampled) | -2.33 dBFS |
+| integrated loudness (BS.1770) | -14.5 LUFS |
+| loudness range | 3.7 LU |
+| onsets detected | 386 |
+| spectral centroid | 1038 Hz |
+| silence ratio | 0.007 |
+| structure boundaries | none |
 <!-- measured:end -->
 
 ## Limitations

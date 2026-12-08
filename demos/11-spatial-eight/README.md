@@ -36,7 +36,18 @@ of the 8 rendered channels carries signal (RMS above −60 dBFS).
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 34.00 s |
+| channels / sample rate | 8 / 48000 Hz |
+| sample peak | -1.97 dBFS |
+| true peak (4x oversampled) | -1.97 dBFS |
+| integrated loudness (BS.1770) | -12.0 LUFS |
+| loudness range | 3.8 LU |
+| onsets detected | 80 |
+| spectral centroid | 3297 Hz |
+| silence ratio | 0.075 |
+| structure boundaries | 3.1, 6.2, 28.9 s |
 <!-- measured:end -->
 
 ## Limitations

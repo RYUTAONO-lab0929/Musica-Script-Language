@@ -46,7 +46,18 @@ is checked by the test suite instead.
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 60.00 s |
+| channels / sample rate | 2 / 48000 Hz |
+| sample peak | -5.65 dBFS |
+| true peak (4x oversampled) | -5.65 dBFS |
+| integrated loudness (BS.1770) | -17.9 LUFS |
+| loudness range | 13.5 LU |
+| onsets detected | 7 |
+| spectral centroid | 2858 Hz |
+| silence ratio | 0.126 |
+| structure boundaries | 13.0, 30.8, 46.4 s |
 <!-- measured:end -->
 
 ## Limitations

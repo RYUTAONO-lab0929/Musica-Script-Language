@@ -46,7 +46,18 @@ soft 0.
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 56.00 s |
+| channels / sample rate | 2 / 48000 Hz |
+| sample peak | -1.91 dBFS |
+| true peak (4x oversampled) | -1.91 dBFS |
+| integrated loudness (BS.1770) | -12.1 LUFS |
+| loudness range | 18.2 LU |
+| onsets detected | 267 |
+| spectral centroid | 856 Hz |
+| silence ratio | 0.003 |
+| structure boundaries | 31.9, 48.0 s |
 <!-- measured:end -->
 
 ## Limitations

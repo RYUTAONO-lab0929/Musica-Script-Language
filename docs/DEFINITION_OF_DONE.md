@@ -32,6 +32,6 @@
 | 17–19 | UI: compose, listen, edit & re-render | done (Nuxt Composition Studio with e2e; PR #76; follow-ups #81, remaining screens #30) |
 | 20 | WAV and stems export | done |
 | 21 | Score export where applicable | done (MIDI, MusicXML 4.0, MEI 5.0, PDF via engraver; PR #71) |
-| 22 | All 13 demo works generated | partial (demos/01–13: source, IR, validation; 48 kHz analysis of 07–13 pending; PR #96, #98) |
+| 22 | All 13 demo works generated | done (demos/01–13: source, IR, validation, 48 kHz analysis; PR #96, #98) |
 | 23 | Automated tests pass | yes (CI python/ui/ui-e2e green on main) |
 | 24–30 | Security review, no critical bugs, reproducible install, docs, Issue consistency, final review, Release | not started |

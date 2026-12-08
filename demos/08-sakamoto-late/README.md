@@ -46,7 +46,18 @@ passed, hard 0, soft 0. No common-practice ruleset applies: the detuned notes li
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 64.00 s |
+| channels / sample rate | 2 / 48000 Hz |
+| sample peak | -6.19 dBFS |
+| true peak (4x oversampled) | -6.19 dBFS |
+| integrated loudness (BS.1770) | -21.1 LUFS |
+| loudness range | 7.8 LU |
+| onsets detected | 472 |
+| spectral centroid | 1749 Hz |
+| silence ratio | 0.037 |
+| structure boundaries | none |
 <!-- measured:end -->
 
 ## Limitations

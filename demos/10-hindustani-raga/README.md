@@ -61,7 +61,18 @@ of any Indian instrument or of a voice); the reverb.
 ## Measured (48 kHz render, `python demos/build.py --render`)
 
 <!-- measured:begin (written by demos/build.py --render) -->
-not measured yet
+| measurement | value |
+|---|---|
+| duration | 47.00 s |
+| channels / sample rate | 2 / 48000 Hz |
+| sample peak | -7.91 dBFS |
+| true peak (4x oversampled) | -7.90 dBFS |
+| integrated loudness (BS.1770) | -18.1 LUFS |
+| loudness range | 1.6 LU |
+| onsets detected | 80 |
+| spectral centroid | 3583 Hz |
+| silence ratio | 0.064 |
+| structure boundaries | 46.4 s |
 <!-- measured:end -->
 
 ## Limitations

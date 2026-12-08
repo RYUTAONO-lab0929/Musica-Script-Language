@@ -1,0 +1,93 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -16.10555695972935,
+   -16.748814267117627
+  ],
+  "channels": 2,
+  "crest_factor_db": 14.992742721004912,
+  "dominant_frequencies_hz": [
+   109.95,
+   246.92,
+   261.66,
+   329.86,
+   440.0,
+   493.93,
+   659.09,
+   880.0
+  ],
+  "duration_s": 56.0,
+  "dynamic_range_db": 24.0175701221651,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -12.08,
+  "loudness": {
+   "channel_layout": "L/R/C (1.0 each)",
+   "channel_weights": [
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 337,
+   "integrated_lufs": -12.08,
+   "loudness_range_lu": 18.16,
+   "momentary_max_lufs": -8.38,
+   "note": "",
+   "short_term_max_lufs": -9.16,
+   "total_blocks": 557
+  },
+  "loudness_range_lu": 18.16,
+  "momentary_max_lufs": -8.38,
+  "onset_count": 267,
+  "peak_dbfs": -1.9141923943546957,
+  "rms_dbfs": -16.90693511535961,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -9.16,
+  "silence_ratio": 0.0026785714285714286,
+  "spectral_centroid_hz": 856.3548953407158,
+  "spectral_flux": 0.018089697944305108,
+  "stereo_correlation": 0.7879533154001822,
+  "structure": {
+   "boundaries_s": [
+    31.941,
+    48.037
+   ],
+   "frame_hop_s": 0.1095,
+   "frames": 512,
+   "kernel_half_width_frames": 18,
+   "mean_self_similarity": 0.8627,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": [
+    0.325,
+    0.556
+   ]
+  },
+  "structure_boundaries_s": [
+   31.941,
+   48.037
+  ],
+  "true_peak_dbfs": -1.9086650193236263
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 2,
+  "duration_s": 56.0,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -1.9141917333455092,
+  "render_seconds": 1.286,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": null,
+  "tracks": [
+   "soprano",
+   "alto",
+   "tenor",
+   "bass",
+   "sweep",
+   "grains"
+  ]
+ },
+ "render_wall_s": 1.3,
+ "sample_rate": 48000,
+ "wav_bytes": 16128044
+}

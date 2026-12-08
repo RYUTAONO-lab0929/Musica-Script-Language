@@ -1,0 +1,95 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -21.62845184313058,
+   -21.324242356311203
+  ],
+  "channels": 2,
+  "crest_factor_db": 17.10523924499282,
+  "dominant_frequencies_hz": [
+   185.03,
+   277.22,
+   370.06,
+   391.94,
+   523.22,
+   554.35,
+   783.97,
+   831.57
+  ],
+  "duration_s": 60.0,
+  "dynamic_range_db": 18.164770045530037,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -17.9,
+  "loudness": {
+   "channel_layout": "L/R/C (1.0 each)",
+   "channel_weights": [
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 453,
+   "integrated_lufs": -17.9,
+   "loudness_range_lu": 13.53,
+   "momentary_max_lufs": -13.34,
+   "note": "",
+   "short_term_max_lufs": -14.41,
+   "total_blocks": 597
+  },
+  "loudness_range_lu": 13.53,
+  "momentary_max_lufs": -13.34,
+  "onset_count": 7,
+  "peak_dbfs": -5.651372476045385,
+  "rms_dbfs": -22.756611721038205,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -14.41,
+  "silence_ratio": 0.12583333333333332,
+  "spectral_centroid_hz": 2858.2121078319783,
+  "spectral_flux": 0.010749870744943343,
+  "stereo_correlation": 0.48868299793065645,
+  "structure": {
+   "boundaries_s": [
+    12.987,
+    30.821,
+    46.427
+   ],
+   "frame_hop_s": 0.1173,
+   "frames": 512,
+   "kernel_half_width_frames": 17,
+   "mean_self_similarity": 0.8378,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": [
+    0.522,
+    1.0,
+    0.346
+   ]
+  },
+  "structure_boundaries_s": [
+   12.987,
+   30.821,
+   46.427
+  ],
+  "true_peak_dbfs": -5.645845101014314
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 2,
+  "duration_s": 60.0,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -5.651372223004628,
+  "render_seconds": 0.861,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": null,
+  "tracks": [
+   "flute",
+   "clarinet",
+   "harp",
+   "strings",
+   "breath"
+  ]
+ },
+ "render_wall_s": 0.9,
+ "sample_rate": 48000,
+ "wav_bytes": 17280044
+}

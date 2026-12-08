@@ -11,6 +11,7 @@ import soundfile as sf
 
 from musicascript.analysis import analyze
 from musicascript.ir.models import MusicIR
+from musicascript.ir.schema import schema_json
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
 from musicascript.lang.formatter import format_source
@@ -61,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("file")
     c.add_argument("-w", "--write", action="store_true")
 
+    c = sub.add_parser("schema", help="print or write the Music IR JSON Schema")
+    c.add_argument("-o", "--out", help="write the schema to this file instead of stdout")
+
     c = sub.add_parser("compose", help="natural language -> MusicaScript -> WAV (AI agent)")
     c.add_argument("prompt")
     c.add_argument("-o", "--out", required=True, help="output directory")
@@ -68,6 +72,17 @@ def main(argv: list[str] | None = None) -> int:
         "--provider", default="auto", help="claude-code | anthropic | openai | rule-based | auto"
     )
     c.add_argument("--max-iters", type=int, default=3)
+
+    c = sub.add_parser("assets", help="local asset registry (read-only scan of allow-listed roots)")
+    asub = c.add_subparsers(dest="assets_cmd", required=True)
+    s = asub.add_parser("scan", help="scan the roots listed in ~/.musicascript/config.toml")
+    s.add_argument("--root", help="only scan the root with this label")
+    s = asub.add_parser("list", help="list registered assets")
+    s.add_argument("--kind", help="vst3 | au | adg | adv | amxd | nki | audio")
+    s.add_argument("--public", action="store_true", help="publishable metadata (no paths)")
+    s.add_argument("--json", action="store_true")
+    s = asub.add_parser("show", help="show one asset (local view, includes its path)")
+    s.add_argument("id")
 
     a = ap.parse_args(argv)
     try:
@@ -114,12 +129,21 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(out, end="")
             return 0
+        if a.cmd == "schema":
+            js = schema_json()
+            if a.out:
+                Path(a.out).write_text(js, encoding="utf-8")
+            else:
+                print(js, end="")
+            return 0
         if a.cmd == "compose":
             from musicascript.agent.loop import compose
 
             result = compose(a.prompt, Path(a.out), provider=a.provider, max_iters=a.max_iters)
             print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
             return 0 if result.get("ok") else 1
+        if a.cmd == "assets":
+            return _assets(a)
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))
         return 1
@@ -160,6 +184,59 @@ def _validate(file: str, ruleset: str, as_json: bool) -> int:
             f"excepted {c['excepted']})"
         )
     return 0 if report["passed"] else 1
+
+
+def _assets(a: argparse.Namespace) -> int:
+    from musicascript import assets
+
+    try:
+        roots = assets.load_roots()
+    except assets.AssetConfigError as e:
+        print(f"config error: {e}", file=sys.stderr)
+        return 2
+    with assets.connect() as con:
+        if a.assets_cmd == "scan":
+            if a.root:
+                roots = [r for r in roots if r.label == a.root]
+            if not roots:
+                print(
+                    f"no roots to scan: add [[roots]] label/path entries to {assets.config_path()}",
+                    file=sys.stderr,
+                )
+                return 1
+            summary = [
+                {
+                    "root": res.root_label,
+                    "files_seen": res.files_seen,
+                    "truncated": res.truncated,
+                    "errors": res.errors,
+                    "counts": {
+                        k: n for k in assets.KINDS if (n := sum(x.kind == k for x in res.assets))
+                    },
+                }
+                for res in assets.scan_all(roots, con)
+            ]
+            print(json.dumps(summary, indent=2))
+            return 0
+        if a.assets_cmd == "list":
+            if a.public:
+                print(json.dumps(assets.public_export(con, a.kind), indent=2, ensure_ascii=False))
+                return 0
+            items = assets.list_assets(con, a.kind)
+            if a.json:
+                print(json.dumps(items, indent=2, ensure_ascii=False))
+            else:
+                for it in items:
+                    print(f"{it['id']}\t{it['kind']}\t{it['name']}")
+            return 0
+        if a.assets_cmd == "show":
+            item = assets.get_asset(con, a.id)
+            if item is None:
+                print(f"unknown asset id '{a.id}'", file=sys.stderr)
+                return 1
+            print(json.dumps(item, indent=2, ensure_ascii=False))
+            return 0
+    return 0
 
 
 def _asset_loader():  # type: ignore[no-untyped-def]

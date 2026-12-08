@@ -36,8 +36,57 @@ No invented sources. Composer-specific sources live with each profile in `knowle
 
 ## 3. Open research items (each has an Issue)
 
-- Ableton control surface options: Live Object Model via Max for Live, OSC bridges, MCP servers (LivePilot / Producer Pal) **[verify current versions & capabilities]**.
+- Ableton control surface options → researched in §4 and ADR-0004 (live smoke test still pending, #25).
 - music21 corpus licensing for Bach chorales; MEI/Humdrum sources for Machaut **[verify]**.
 - CompMusic / Dunya data access terms for Hindustani/Carnatic material **[verify]**.
 - CLAP audio-text embeddings for the asset search: model license and Apple Silicon performance **[verify]**.
 - Essentia vs librosa for sample analysis (license: Essentia AGPL-3.0 **[verify]**, librosa ISC **[verify]**).
+
+## 4. Ableton (MS-051 / #24, 2026-12-08)
+
+Decision record: [ADR-0004](adr/0004-ableton-control-path.md). Sources accessed 2026-12-08 are
+listed there.
+
+### 4.1 Measured on this machine (read-only; Live was not launched, no Set opened or changed)
+
+| Item | Result | Method |
+|---|---|---|
+| Ableton Live | 12.4.16 (build 2026-10-30), universal `x86_64 arm64` | `Info.plist` `CFBundleShortVersionString`; `lipo -archs` on the app binary |
+| Max bundled in Live | 9.1.5, universal | `Info.plist` of the Max.app inside Live's `App-Resources/Max/` |
+| Standalone Max.app | 9.1.4, universal | `Info.plist`, `lipo` |
+| Third-party Remote Scripts | present (names intentionally not recorded) | directory listing of the User Library `Remote Scripts` folder |
+| Ports to avoid for our bridge | 9877, 9878 (defaults in locally installed third-party bridge code); 11000/11001 (AbletonOSC, documented in its README) | reading the scripts' port constants; AbletonOSC README |
+| Live running? | **No**; none of the ports above was listening | `pgrep -x Live`; `lsof -iTCP -sTCP:LISTEN` |
+
+Consequence: **no control path was exercised against Live.** The capability comparison in
+ADR-0004 is documentation-based; the live smoke test is step 1 of #25 and needs the user.
+
+### 4.2 Findings from primary documentation
+
+- The Live Object Model (Cycling '74 LOM reference) supports: track creation, arrangement MIDI
+  clip creation at a time (`Track.create_midi_clip`), arrangement audio clips from a file
+  (`Track.create_audio_clip`), Live 11+ note API with probability / velocity deviation / release
+  velocity, native-device insertion by name (`Track.insert_device`, Live 12.3+), parameter and
+  routing control, session/arrangement record flags, undo/redo, and a settable
+  `TuningSystem.note_tunings` / `reference_pitch`.
+- The LOM has **no** Browser class, **no** Set save and **no** audio export/render. Clip
+  automation: only clearing is documented on the Clip page; writing envelopes **[unverified]**.
+- We found no Ableton-published reference for the Python Remote Script API **[unverified]**;
+  Remote-Script based tools (ableton-mcp, LivePilot, Producer Pal's remote script) describe
+  using one anyway → stability across Live updates **[unverified]**.
+- AbletonOSC (MIT, Live 11+): tracks, clips, notes, parameters, routing, record; arrangement is
+  read-only; no device loading, automation, render or save in its README.
+- LivePilot (BSL 1.1, v1.31.1, Live 12): Remote Script over local TCP + MCP server; device
+  loading, parameters, routing, audio capture; save/render not mentioned. BSL is not an open
+  source license (changes to MIT on 2030-04-13).
+- Producer Pal (MIT, Live 12.3+ with Max for Live, Node 20+): tracks, session/arrangement
+  clips, audio clips, native devices, Drum Rack/Simpler from samples, clip automation, routing,
+  browser search; REST API. Render/save not mentioned; "cannot group tracks" is listed as a
+  limitation on https://producer-pal.org/features (accessed 2026-12-08).
+
+### 4.3 Still open
+
+- Live smoke test in the dedicated test Set, incl. token and Test Set guard refusal checks
+  (ADR-0004 "Verification plan").
+- Whether envelope writing and browser loading work from our own Remote Script **[unverified]**.
+- Whether third-party plug-ins follow Live's tuning system **[unverified]**.

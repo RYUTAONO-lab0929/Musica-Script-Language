@@ -19,4 +19,10 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src
+      - name: Music IR schema drift check
+        run: |
+          f="schemas/$(uv run python -c 'from musicascript.ir import schema_filename; print(schema_filename())')"
+          uv run musica schema -o "$f"
+          git status --porcelain -- schemas/
+          test -z "$(git status --porcelain -- schemas/)" || { echo "::error::$f is stale or missing; run: uv run musica schema -o $f"; exit 1; }
       - run: uv run pytest -q -m "not local_only"

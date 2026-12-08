@@ -1,0 +1,18 @@
+// Fixture: continuous sound gestures only (no note events), free time, no meter
+piece "Tone only" {
+  meta { seed: 3 }
+  tuning edo(12, a4: 440hz)
+  length 4s
+
+  instrument drone = synth.fm(ratio: 1.5, index: 3, attack: 200ms, release: 500ms)
+  instrument hiss = synth.noise(color: "brown", cutoff: 3000hz)
+
+  part low on drone {
+    at 0s: tone 3s at 110hz vel 0.6
+  }
+
+  part air on hiss {
+    at 0.5s: tone 3s vel 0.4
+    gain: curve(0s: -40dB, 2s: -12dB, 4s: -40dB) interp smooth
+  }
+}

@@ -10,9 +10,12 @@
   },
   "locks": [
     {
-      "issue": "#32 part 2",
-      "what": "demos 07-13",
-      "branch": "feat/32-demos-part2"
+      "issue": "#32 MS-080 (part 2: works 7-13)",
+      "worker": "algorithmic composition agent",
+      "branch": "feat/32-demos-part2",
+      "started_at": "2026-12-08T23:08:00+00:00",
+      "heartbeat": "2026-12-08T23:08:00+00:00",
+      "state": "in progress"
     }
   ],
   "issues": {

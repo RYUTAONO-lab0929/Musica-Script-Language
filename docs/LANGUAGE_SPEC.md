@@ -333,7 +333,7 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | Per-note parameter size in the whole IR | 200 000 units (numbers + list elements + text/16 bytes) (MS272) |
 | Pitches per chord | 64 (MS908) |
 | Section instances played by the form | 2 000 (each `* n` ≤ 2 000) |
-| Section and part name length | 64 characters (MS209; a section name is copied into every `form` instance of the IR) |
+| Section and part name length | 64 characters (MS209; a section name is copied into every `form` instance of the IR). Only section and part names: other names (instruments, buses, `let`, `def`) are not capped |
 | `audio()` `cuts:` entries in the whole IR | 200 000 (MS298; one list holds at most 4 095, and it is copied into every event that uses it) |
 | Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |

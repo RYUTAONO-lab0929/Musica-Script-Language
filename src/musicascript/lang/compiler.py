@@ -200,9 +200,14 @@ class _Ctx:
     reported: set[tuple[str, A.Span]] = field(default_factory=set)  # once-per-location diags
     slice_times: int = 0  # audio slice cut times written to the IR so far
     # #78: identical diagnostics (a section played many times by `form` repeats every error
-    # of its material) are kept once; `n_errors` still counts every reported error, so code
-    # can ask "did this step report an error?" even when the diagnostic was a duplicate.
+    # of its material) are kept once. The key is (code, severity, message, (line, column)), so
+    # a per-call diagnostic must carry its own span: one left at (0, 0) would merge with the
+    # same diagnostic from another call. Only `err` / `warn` deduplicate; diagnostics appended
+    # straight to `diags` (e.g. limit errors) are kept as they are.
     seen_diags: set[tuple[str, str, str, A.Span]] = field(default_factory=set)
+    # errors reported through `err`, duplicates included, so code can ask "did this step
+    # report an error?" even when the diagnostic was merged. Diagnostics appended directly to
+    # `diags` are not counted.
     n_errors: int = 0
     failed_audio: set[tuple[A.Span, str]] = field(default_factory=set)  # (call site, part inst)
 
@@ -1313,7 +1318,9 @@ class _AudioArgs:
                 ctx.err("MS290", f"audio() argument '{a.name}' given twice", a.span)
             self.kw[a.name] = a
         if len(self.pos) > 1 or (self.pos and "asset" in self.kw):
-            ctx.err("MS290", "audio() takes at most one positional argument (the asset id)")
+            ctx.err(
+                "MS290", "audio() takes at most one positional argument (the asset id)", call.span
+            )
 
     def __contains__(self, name: str) -> bool:
         return name in self.kw
@@ -1650,7 +1657,10 @@ def _place(
     if audio_call is not None:
         site = (audio_call.span, inst.id)
         if site in ctx.failed_audio:
-            return  # its errors are reported; don't validate it again for every repetition
+            # its errors are reported; don't validate it again for every repetition. Accepted
+            # trade-off: a later repetition that would fail differently (e.g. a dur: in beats
+            # measured elsewhere on a tempo ramp) is not reported; compilation fails anyway.
+            return
         aev = _audio_event(audio_call, start, vel, inst, ctx)
         if aev is None:
             ctx.failed_audio.add(site)

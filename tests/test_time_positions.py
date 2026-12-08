@@ -1,5 +1,5 @@
-"""Issue #91: event positions before the start of the piece/section, or too large to be a
-finite time, are MS232 diagnostics (never a raw pydantic ValidationError or ValueError)."""
+"""Issue #91: an event that would start before 0s, or at a position too large to be a
+finite time, is an MS232 diagnostic (never a raw pydantic ValidationError or ValueError)."""
 
 import json
 from pathlib import Path
@@ -13,6 +13,7 @@ from musicascript.lang.diagnostics import Diagnostic
 
 HEAD = 'piece "t" {{\n  tempo {tempo}\n  instrument s = synth.sine()\n  {body}\n}}\n'
 BIG = "9" * 308  # finite literal; at 30 bpm it overflows to an infinite number of seconds
+C4, D4 = 261.626, 293.665
 
 
 def diags(body: str, tempo: str = "90") -> list[Diagnostic]:
@@ -31,30 +32,30 @@ def ms232(ds: list[Diagnostic]) -> list[Diagnostic]:
     "body,tempo,where",
     [
         # top-level parts, every time unit, constant tempo and a ramp
-        ("part p on s { at -1s: seq [C4:1b] }", "90", "-1s"),
-        ("part p on s { at -1b: seq [C4:1b] }", "90", "-1b"),
-        ("part p on s { at -5ms: tone 1s }", "90", "-5ms"),
-        ("part p on s { at -5b: seq [C4:1b] }", "60 -> 120 over 4b", "-5b"),
-        ("part p on s { at -0.5s: chord [C4, E4]:1b }", "90", "-0.5s"),
-        ('part p on s { at -1s: audio("x", dur: 1s) }', "90", "-1s"),
+        ("part p on s { at -1s: seq [C4:1b] }", "90", "at -1s"),
+        ("part p on s { at -1b: seq [C4:1b] }", "90", "at -1b"),
+        ("part p on s { at -5ms: tone 1s }", "90", "at -5ms"),
+        ("part p on s { at -5b: seq [C4:1b] }", "60 -> 120 over 4b", "at -5b"),
+        ("part p on s { at -0.5s: chord [C4, E4]:1b }", "90", "at -0.5s"),
+        ('part p on s { at -1s: audio("x", dur: 1s) }', "90", "at -1s"),
         # repeat: negative start, and relative offsets summing below 0
-        ("part p on s { repeat 2 every 1s from -1s: seq [C4:1b] }", "90", "-1s"),
-        ("part p on s { repeat 3 every -1s from 1s: seq [C4:1b] }", "90", "repetition 3"),
-        ("part p on s { repeat 3 every -1b from 1s: seq [C4:1b] }", "90", "repetition 3"),
+        ("part p on s { repeat 2 every 1s from -1s: seq [C4:1b] }", "90", "from -1s"),
+        ("part p on s { repeat 3 every -1s from 1s: seq [C4:1b] }", "90", "+ 2 * every -1s"),
+        ("part p on s { repeat 3 every -1b from 1s: seq [C4:1b] }", "90", "+ 2 * every -1b"),
         (
             "part p on s { repeat 3 every -3b from 1s: seq [C4:1b] }",
             "60 -> 120 over 4b",
-            "repetition 2",
+            "from 1s + 1 * every -3b",
         ),
         # choose() and def calls in the placed event
-        ("part p on s { at -1s: seq [choose([C4, D4]):1b] }", "90", "-1s"),
-        ("part p on s { at -1s: choose([seq [C4:1b], seq [D4:1b]]) }", "90", "-1s"),
-        ("def f(p) = seq [p:1b, rest:1b]\n part p on s { at -2b: f(C4) }", "90", "-2b"),
+        ("part p on s { at -1s: seq [choose([C4, D4]):1b] }", "90", "at -1s"),
+        ("part p on s { at -1s: choose([seq [C4:1b], seq [D4:1b]]) }", "90", "at -1s"),
+        ("def f(p) = seq [p:1b, rest:1b]\n part p on s { at -2b: f(C4) }", "90", "at -2b"),
     ],
 )
 def test_negative_positions_in_parts(body: str, tempo: str, where: str) -> None:
     (d,) = ms232(diags(body, tempo))
-    assert where in d.message and "the piece" in d.message
+    assert where in d.message and "before the start of the piece" in d.message
 
 
 @pytest.mark.parametrize(
@@ -67,35 +68,82 @@ def test_negative_positions_in_parts(body: str, tempo: str, where: str) -> None:
         "section A { p { at -1s: seq [choose([C4, D4]):1b] } }",
     ],
 )
-def test_negative_positions_in_sections(section: str) -> None:
+def test_section_material_before_the_piece_start(section: str) -> None:
+    # the first section starts at 0s, so a pickup before it would start before the piece
     (d,) = ms232(diags(f"part p on s {{ }}\n  {section}"))
-    assert "section 'A'" in d.message
+    assert "before the start of the piece" in d.message
 
 
-def test_section_position_is_relative_to_the_section() -> None:
-    # B starts at 2s: `at -1s` would be absolute 1s, but positions never precede the section
+def test_section_pickup_below_zero_in_a_later_section() -> None:
     body = (
         "part p on s { }\n"
-        "  section A length 2s { p { at 0s: seq [C4:1b] } }\n"
-        "  section B { p { at -1s: seq [C4:1b] } }\n"
+        "  section A length 1s { p { at 0s: seq [C4:1b] } }\n"
+        "  section B { p { at 0s: seq [D4:1b]\n at -2s: seq [C4:1b] } }\n"
         "  form [A, B]"
     )
     (d,) = ms232(diags(body))
-    assert "section 'B'" in d.message and "-1s" in d.message
+    assert "at -2s falls at -1s" in d.message
+
+
+@pytest.mark.parametrize(
+    "section_b,expected",
+    [
+        # pickups inside a section that still start after 0s stay valid (same times as before)
+        ("section B length 2s { p { at -1s: seq [C4:1b] } }", [(0.0, D4), (1.0, C4)]),
+        (
+            "section B { p { at 0s: seq [D4:1b]\n at -1s: seq [C4:1b] } }",
+            [(0.0, D4), (1.0, C4), (2.0, D4)],
+        ),
+        (
+            "section B { p { repeat 3 every -1s from 1s: seq [C4:1b] } }",
+            [(0.0, D4), (1.0, C4), (2.0, C4), (3.0, C4)],
+        ),
+        (
+            "section B { p { repeat 3 every -1b from 1s: seq [C4:1b] } }",
+            [(0.0, D4), (1.666666667, C4), (2.333333333, C4), (3.0, C4)],
+        ),
+    ],
+)
+def test_section_pickups_still_compile(section_b: str, expected: list[tuple[float, float]]) -> None:
+    body = (
+        "part p on s { }\n"
+        "  section A length 2s { p { at 0s: seq [D4:1b] } }\n"
+        f"  {section_b}\n"
+        "  form [A, B]"
+    )
+    ir, ds = compile_source(HEAD.format(tempo="90", body=body))
+    assert not [d for d in ds if d.severity == "error"]
+    got = sorted(
+        (round(e.start, 9), round(e.freq, 3))
+        for t in ir.tracks
+        for e in t.events
+        if isinstance(e, NoteEvent)
+    )
+    assert got == expected
 
 
 def test_reported_once_per_repeat_statement() -> None:
-    ds = diags("part p on s { repeat 20 every -1s from 1s: seq [C4:1b] }")
-    (d,) = ms232(ds)
-    assert "repetition 3" in d.message
+    (d,) = ms232(diags("part p on s { repeat 20 every -1s from 1s: seq [C4:1b] }"))
+    assert "from 1s + 2 * every -1s" in d.message
 
 
-def test_error_location_points_at_the_statement() -> None:
-    src = HEAD.format(
-        tempo="90", body="part p on s {\n    at 0s: seq [C4:1b]\n    at -1s: tone 1s\n  }"
-    )
-    (d,) = ms232(check_source(src))
-    assert d.line == 6
+def test_reported_once_when_form_repeats_the_section() -> None:
+    ms232(diags("part p on s { }\n  section A { p { at -1s: seq [C4:1b] } }\n  form [A * 3]"))
+
+
+def test_error_location_points_at_the_position() -> None:
+    body = "part p on s {\n    at 0s: seq [C4:1b]\n    at -1s: tone 1s\n  }"
+    (d,) = ms232(check_source(HEAD.format(tempo="90", body=body)))
+    assert (d.line, d.column) == (6, 8)
+
+
+def test_repeat_location_points_at_every_or_from() -> None:
+    body = "part p on s {\n    repeat 3 every -1s from 1s: tone 1s\n  }"
+    (d,) = ms232(check_source(HEAD.format(tempo="90", body=body)))
+    assert (d.line, d.column) == (5, 20)  # `every -1s`
+    body = "part p on s {\n    repeat 3 every 1s from -1s: tone 1s\n  }"
+    (d,) = ms232(check_source(HEAD.format(tempo="90", body=body)))
+    assert (d.line, d.column) == (5, 28)  # `from -1s`
 
 
 @pytest.mark.parametrize(

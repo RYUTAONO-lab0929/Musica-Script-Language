@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 05:26 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 05:54 JST by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -29,10 +29,12 @@ _Last updated: 2026-12-09 05:26 JST by the orchestrator (Claude Code session, /l
 - PR #76: UI Composition Studio (#29), Nuxt under ui/, CI jobs ui + ui-e2e. Follow-up #81.
 - PR #79: Hindustani rag/tal profile (#19): 4 profiles, 5-limit JI model (hypothesis), rāg grammar + tāl checkers, 9 verified sources.
 - PR #77: multi-role AI composition agent (#26): role-separated team, capped calls/time/tokens/cost, default scripted-fake provider, registry asset loader restricted to searched ids.
+- PR #83: Stockhausen (+ serial, space-and-moment work groups), Takemitsu, Sakamoto (late) profiles (#18); 22 sources verified; pcset/serial tool bindings. All six v1.0.0 profiles now exist.
+- PR #84: canon/fugue construction (#15): real/tonal answer, countersubject beam search with shared SearchBudget, episodes, canons; 4-voice exposition passes common_practice.chorale hard rules. Follow-up #85.
 
 ## In flight
-- #18 Stockhausen/Takemitsu/Sakamoto profiles: research agent working.
-- #15 canon/fugue construction (feat/15-canon-fugue): agent working.
+- #27 audio evaluation v2 (BS.1770 loudness, spectrogram, self-similarity, revise-loop stop criteria): agent working, no new heavy deps.
+- #85 fugue episode/diatonic_shift range validation: agent working.
 
 ## Host disk
 - Only ~2 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
@@ -48,7 +50,7 @@ _Last updated: 2026-12-09 05:26 JST by the orchestrator (Claude Code session, /l
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#81 UI follow-ups, #27 evaluation v2, #30 UI, #32 demo works, #5, #60, #63, #68, #74, #75, #78, #59, #57, #52, #48, #41.
+#81 UI follow-ups, #30 UI, #32 demo works, #5, #60, #63, #68, #74, #75, #78, #59, #57, #52, #48, #41.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

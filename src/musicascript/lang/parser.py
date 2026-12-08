@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
 from lark import Lark, Token, Transformer, v_args
-from lark.exceptions import UnexpectedCharacters, UnexpectedEOF, UnexpectedInput, UnexpectedToken
+from lark.exceptions import (
+    UnexpectedCharacters,
+    UnexpectedEOF,
+    UnexpectedInput,
+    UnexpectedToken,
+    VisitError,
+)
 from lark.tree import Meta
 
 from . import ast as A
@@ -33,19 +40,60 @@ def _tsp(tok: Token) -> A.Span:
 _UNIT_NORMAL = {"hz": "hz", "Hz": "hz", "kHz": "hz", "dB": "db", "db": "db"}
 
 
+class _LiteralError(Exception):
+    """A literal the grammar accepts but the language cannot represent."""
+
+    def __init__(self, diag: Diagnostic):
+        self.diag = diag
+        super().__init__(diag.message)
+
+
+def _num(tok: Token | str) -> float:
+    """A numeric literal as a finite float (MS002 for literals that overflow a float)."""
+    text = str(tok)
+    v = float(text)
+    if not math.isfinite(v):
+        line, col = (tok.line or 0, tok.column or 0) if isinstance(tok, Token) else (0, 0)
+        shown = text if len(text) <= 24 else text[:20] + "..."
+        raise _LiteralError(Diagnostic("MS002", "error", f"number {shown} is too large", line, col))
+    return v
+
+
+def _whole(tok: Token, what: str, code: str) -> int:
+    """A literal that must be a whole number (e.g. a form repeat count)."""
+    v = _num(tok)
+    if v != int(v):
+        raise _LiteralError(
+            Diagnostic(
+                code,
+                "error",
+                f"{what} must be a whole number, got {tok}",
+                tok.line or 0,
+                tok.column or 0,
+            )
+        )
+    return int(v)
+
+
+def _cents(tok: Token | None) -> float:
+    if tok is None:
+        return 0.0
+    return _num(Token(tok.type, str(tok)[:-1], line=tok.line, column=tok.column))
+
+
 @v_args(meta=True)
 class _ToAst(Transformer[Token, Any]):
     # ---- scalars ----
     def quantity(self, meta: Meta, ch: list[Token]) -> A.Quantity:
         num, unit = ch
-        v = float(num)
+        v = _num(num)
         u = str(unit)
         if u == "kHz":
             v *= 1000.0
         return A.Quantity(v, _UNIT_NORMAL.get(u, u), _tsp(num))
 
     def number(self, meta: Meta, ch: list[Token]) -> A.Number:
-        return A.Number(float(ch[0]), _tsp(ch[0]))
+        return A.Number(_num(ch[0]), _tsp(ch[0]))
 
     def string(self, meta: Meta, ch: list[Token]) -> A.String:
         raw = str(ch[0])
@@ -56,19 +104,25 @@ class _ToAst(Transformer[Token, Any]):
         return q
 
     def bare_time(self, meta: Meta, ch: list[Token]) -> A.Quantity:
-        return A.Quantity(float(ch[0]), "b", _tsp(ch[0]))
+        return A.Quantity(_num(ch[0]), "b", _tsp(ch[0]))
 
     def note_pitch(self, meta: Meta, ch: list[Token | None]) -> A.NotePitch:
         name = ch[0]
         assert name is not None
-        cents = float(str(ch[1])[:-1]) if len(ch) > 1 and ch[1] is not None else 0.0
+        cents = _cents(ch[1] if len(ch) > 1 else None)
         return A.NotePitch(str(name), cents, _tsp(name))
 
     def degree_pitch(self, meta: Meta, ch: list[Token | None]) -> A.DegreePitch:
         num = ch[0]
         assert num is not None
-        cents = float(str(ch[1])[:-1]) if len(ch) > 1 and ch[1] is not None else 0.0
-        return A.DegreePitch(int(float(num)), cents, _tsp(num))
+        cents = _cents(ch[1] if len(ch) > 1 else None)
+        return A.DegreePitch(int(_num(num)), cents, _tsp(num))
+
+    def call_pitch(self, meta: Meta, ch: list[A.Call]) -> A.Call:
+        return ch[0]
+
+    def name_pitch(self, meta: Meta, ch: list[Token]) -> A.NameRef:
+        return A.NameRef(str(ch[0]), _tsp(ch[0]))
 
     def q_pitch(self, meta: Meta, ch: list[A.Quantity]) -> A.HzPitch | A.Quantity:
         q = ch[0]
@@ -100,15 +154,60 @@ class _ToAst(Transformer[Token, Any]):
         args = tuple(a for a in ch[1:] if a is not None)
         return A.Call(str(fn), args, _tsp(fn))
 
+    # ---- v0.2 arithmetic / comparison / conditional ----
+    def _bin(self, op: str, meta: Meta, ch: list[Any]) -> A.BinOp:
+        left, right = ch[0], ch[-1]
+        return A.BinOp(op, left, right, getattr(left, "span", None) or _sp(meta))
+
+    def add(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("+", meta, ch)
+
+    def sub(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("-", meta, ch)
+
+    def mul(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("*", meta, ch)
+
+    def div(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("/", meta, ch)
+
+    def lt(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("<", meta, ch)
+
+    def le(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("<=", meta, ch)
+
+    def gt(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin(">", meta, ch)
+
+    def ge(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin(">=", meta, ch)
+
+    def eq(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("==", meta, ch)
+
+    def ne(self, meta: Meta, ch: list[Any]) -> A.BinOp:
+        return self._bin("!=", meta, ch)
+
+    def if_value(self, meta: Meta, ch: list[Any]) -> A.IfExpr:
+        return A.IfExpr(ch[0], ch[1], ch[2], _sp(meta))
+
     # ---- sequences ----
+    def param_entry(self, meta: Meta, ch: list[Any]) -> tuple[str, Any]:
+        return (str(ch[0]), ch[1])
+
+    def note_params(self, meta: Meta, ch: list[Any]) -> A.NoteParams:
+        return tuple(c for c in ch if c is not None)
+
     def note_item(self, meta: Meta, ch: list[Any]) -> A.NoteItem:
-        return A.NoteItem(ch[0], ch[1], _sp(meta))
+        return A.NoteItem(ch[0], ch[1], _sp(meta), ch[2] or ())
 
     def rest_item(self, meta: Meta, ch: list[Any]) -> A.RestItem:
         return A.RestItem(ch[0], _sp(meta))
 
     def chord_item(self, meta: Meta, ch: list[Any]) -> A.ChordItem:
-        return A.ChordItem(tuple(ch[:-1]), ch[-1], _sp(meta))
+        # children: pitches..., duration, note_params-or-None
+        return A.ChordItem(tuple(ch[:-2]), ch[-2], _sp(meta), ch[-1] or ())
 
     chord = chord_item
 
@@ -119,7 +218,7 @@ class _ToAst(Transformer[Token, Any]):
         return A.Tone(ch[0], ch[1] if len(ch) > 1 else None, _sp(meta))
 
     def event(self, meta: Meta, ch: list[Any]) -> A.Event:
-        vel = float(ch[1]) if len(ch) > 1 and ch[1] is not None else None
+        vel = _num(ch[1]) if len(ch) > 1 and ch[1] is not None else None
         return A.Event(ch[0], vel, _sp(meta))
 
     # ---- part items ----
@@ -127,7 +226,7 @@ class _ToAst(Transformer[Token, Any]):
         return A.AtStmt(ch[0], ch[1], _sp(meta))
 
     def repeat_stmt(self, meta: Meta, ch: list[Any]) -> A.RepeatStmt:
-        return A.RepeatStmt(int(float(ch[0])), ch[1], ch[2], ch[3], _sp(meta))
+        return A.RepeatStmt(int(_num(ch[0])), ch[1], ch[2], ch[3], _sp(meta))
 
     def curve_point(self, meta: Meta, ch: list[Any]) -> A.CurvePoint:
         return A.CurvePoint(ch[0], ch[1], _sp(meta))
@@ -168,16 +267,33 @@ class _ToAst(Transformer[Token, Any]):
     def bus_decl(self, meta: Meta, ch: list[Any]) -> A.BusDecl:
         return A.BusDecl(str(ch[0]), ch[1], _sp(meta), ch[2] or ())
 
+    def def_decl(self, meta: Meta, ch: list[Any]) -> A.DefDecl:
+        name, *params, body = ch
+        return A.DefDecl(str(name), tuple(str(p) for p in params if p is not None), body, _sp(meta))
+
+    def section_part(self, meta: Meta, ch: list[Any]) -> A.SectionPart:
+        return A.SectionPart(str(ch[0]), tuple(ch[1:]), _sp(meta))
+
+    def section_decl(self, meta: Meta, ch: list[Any]) -> A.SectionDecl:
+        return A.SectionDecl(str(ch[0]), ch[1], tuple(ch[2:]), _sp(meta))
+
+    def form_item(self, meta: Meta, ch: list[Any]) -> A.FormItem:
+        times = _whole(ch[1], "form repeat count", "MS263") if ch[1] is not None else 1
+        return A.FormItem(str(ch[0]), times, _sp(meta))
+
+    def form_decl(self, meta: Meta, ch: list[A.FormItem]) -> A.FormDecl:
+        return A.FormDecl(tuple(ch), _sp(meta))
+
     def let_decl(self, meta: Meta, ch: list[Any]) -> A.LetDecl:
         return A.LetDecl(str(ch[0]), ch[1], _sp(meta))
 
     def tempo_decl(self, meta: Meta, ch: list[Any]) -> A.TempoDecl:
-        to = float(ch[1]) if len(ch) > 1 and ch[1] is not None else None
+        to = _num(ch[1]) if len(ch) > 1 and ch[1] is not None else None
         over = ch[2] if len(ch) > 2 else None
-        return A.TempoDecl(float(ch[0]), to, over, _sp(meta))
+        return A.TempoDecl(_num(ch[0]), to, over, _sp(meta))
 
     def meter_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, tuple[int, int]]:
-        return ("meter", (int(float(ch[0])), int(float(ch[1]))))
+        return ("meter", (int(_num(ch[0])), int(_num(ch[1]))))
 
     def tuning_decl(self, meta: Meta, ch: list[A.Call]) -> tuple[str, A.Call]:
         return ("tuning", ch[0])
@@ -186,7 +302,7 @@ class _ToAst(Transformer[Token, Any]):
         return ("length", ch[0])
 
     def channels_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, int]:
-        return ("channels", int(float(ch[0])))
+        return ("channels", int(_num(ch[0])))
 
     def speakers_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, A.SpeakersDecl]:
         return ("speakers", A.SpeakersDecl(str(ch[0]), _sp(meta)))
@@ -201,8 +317,15 @@ class _ToAst(Transformer[Token, Any]):
         title = str(ch[0])[1:-1]
         kw: dict[str, Any] = {}
         lets, insts, buses, parts = [], [], [], []
+        defs, sections, forms = [], [], []
         for item in ch[1:]:
-            if isinstance(item, A.TempoDecl):
+            if isinstance(item, A.DefDecl):
+                defs.append(item)
+            elif isinstance(item, A.SectionDecl):
+                sections.append(item)
+            elif isinstance(item, A.FormDecl):
+                forms.append(item)
+            elif isinstance(item, A.TempoDecl):
                 kw["tempo"] = item
             elif isinstance(item, A.LetDecl):
                 lets.append(item)
@@ -220,6 +343,9 @@ class _ToAst(Transformer[Token, Any]):
             instruments=tuple(insts),
             buses=tuple(buses),
             parts=tuple(parts),
+            defs=tuple(defs),
+            sections=tuple(sections),
+            forms=tuple(forms),
             span=_sp(meta),
             **kw,
         )
@@ -236,10 +362,27 @@ def parse(source: str) -> A.Piece:
         )
     try:
         tree = _parser().parse(source)
+        result: A.Piece = _ToAst().transform(tree)
     except UnexpectedInput as e:
         raise MusicaError([_syntax_diag(e, source)]) from None
-    result: A.Piece = _ToAst().transform(tree)
+    except RecursionError:
+        # e.g. thousands of nested parentheses: refuse instead of crashing the host
+        raise MusicaError([_too_deep()]) from None
+    except VisitError as e:  # an exception inside a transformer callback
+        if isinstance(e.orig_exc, _LiteralError):
+            raise MusicaError([e.orig_exc.diag]) from None
+        if isinstance(e.orig_exc, RecursionError):
+            raise MusicaError([_too_deep()]) from None
+        raise MusicaError(
+            [Diagnostic("MS100", "error", f"cannot read this source: {e.orig_exc}")]
+        ) from None
+    except _LiteralError as e:
+        raise MusicaError([e.diag]) from None
     return result
+
+
+def _too_deep() -> Diagnostic:
+    return Diagnostic("MS903", "error", "source nests too deeply to parse")
 
 
 def _syntax_diag(e: UnexpectedInput, source: str) -> Diagnostic:

@@ -1,4 +1,4 @@
-# MusicaScript v0.1 — concise guide for code generation
+# MusicaScript v0.2 — concise guide for code generation
 
 A program is one `piece "Title" { ... }`. Comments start with `//`.
 
@@ -32,9 +32,15 @@ A program is one `piece "Title" { ... }`. Comments start with `//`.
 
 ## Events
 - `seq [C4:1b, E4:0.5b, rest:1b, chord [C4, E4, G4]:2b, 440hz:500ms, theme]` — notes advance in time.
-- `chord [C4, E4, G4]:2b`
+- `chord [C4, E4, G4]:2b` (at most 64 pitches)
 - `tone 10s` or `tone 10s at 110hz` — a continuous sound gesture (no notes), good for noise/granular/drones.
 - functions: `transpose(seq, 7st)`, `transpose(seq, -50c)`, `retrograde(seq)`, `invert(seq, E4)`, `augment(seq, 2)`, `concat(a, b, ...)`, `loop(seq, 4)`
+- per-note parameters (data carried into the IR, not MIDI): `seq [C4:1b {articulation: staccato, dynamic: "mf"}]`; numbers, strings, words or number lists, no units (at most 32 per note; lists ≤ 256 numbers, text ≤ 256 bytes).
+
+## v0.2: chance, functions, form
+- `choose([a, b, c])` or `choose([a, b, c], [3, 1, 1])` picks one candidate (sequence, chord, pitch, interval...), reproducibly from `meta { seed: n }`: `seq [choose([C4, E4]):1b]`, `transpose(m, choose([5st, 7st]))`. A `let` is evaluated once; a `def` call each time.
+- `def name(a, b) = <value>` — pure function; arithmetic `+ - * /`, comparisons `< <= > >= == !=`, `if c then x else y`. Recursion must reach a base case (max depth 64, 2000000 evaluation steps; every note copied counts as a step): `def ladder(s, n) = if n <= 1 then s else concat(s, ladder(transpose(s, 2st), n - 1))`.
+- Sections: declare parts (they may hold only controls), then `section A length 8b { lead { at 0b: motif } bass { repeat 4 every 2b from 0b: seq [D2:2b] } }` (times relative to the section) and `form [A * 2, B, A]` (without `form`: each section once, in order).
 
 ## Instruments (standalone runtime, no MIDI involved)
 - `synth.sine(attack, release)`

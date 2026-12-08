@@ -101,11 +101,29 @@ def _v030_to_v040(data: RawIR) -> RawIR:
     return data
 
 
+def _v040_to_v050(data: RawIR) -> RawIR:
+    """0.4.0 -> 0.5.0 (language v0.2) is purely additive: `MusicIR.form` (played section
+    instances) and `NoteEvent.params` (per-note parameter map), both optional with empty
+    defaults, so every 0.4.0 document is a valid 0.5.0 document with no form and no per-note
+    parameters: only the version string changes. Every older document passes through this
+    step too, so one that already uses either field is rejected here."""
+    if "form" in data:
+        raise MigrationError("schemas before 0.5.0 have no MusicIR.form")
+    tracks = data.get("tracks")
+    for t in tracks if isinstance(tracks, list) else []:
+        events = t.get("events") if isinstance(t, dict) else None
+        for e in events if isinstance(events, list) else []:
+            if isinstance(e, dict) and e.get("kind", "note") == "note" and "params" in e:
+                raise MigrationError("schemas before 0.5.0 have no NoteEvent.params")
+    return data
+
+
 MIGRATIONS: dict[str, Migration] = {
     "0.1.0": Migration("0.2.0", _v010_to_v020),
     "0.2.0": Migration("0.3.0", _v020_to_v030),
     "0.3.0": Migration("0.4.0", _v030_to_v040),
-    "0.4.0": Migration("0.4.0", _identity),
+    "0.4.0": Migration("0.5.0", _v040_to_v050),
+    "0.5.0": Migration("0.5.0", _identity),
 }
 
 

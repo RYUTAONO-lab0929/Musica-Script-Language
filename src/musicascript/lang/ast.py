@@ -54,6 +54,9 @@ class DegreePitch:
 
 
 Pitch = Union[NotePitch, HzPitch, DegreePitch]
+# v0.2: a pitch position may also hold a name (e.g. a def parameter) or a call (choose(...)),
+# resolved to a Pitch by the compiler
+PitchExpr = Union[Pitch, "NameRef", "Call"]
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,30 @@ class NameRef:
     span: Span = (0, 0)
 
 
-Value = Union[Quantity, Number, String, NotePitch, ListValue, NameRef, "Seq", "Call"]
+@dataclass(frozen=True)
+class BinOp:
+    """v0.2 arithmetic (`+ - * /`) or comparison (`< <= > >= == !=`) of two values."""
+
+    op: str
+    left: Value
+    right: Value
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
+class IfExpr:
+    """v0.2 `if <cond> then <a> else <b>`; the condition is true when it is a non-zero number."""
+
+    cond: Value
+    then: Value
+    other: Value
+    span: Span = (0, 0)
+
+
+Value = Union[Quantity, Number, String, NotePitch, ListValue, NameRef, BinOp, IfExpr, "Seq", "Call"]
+
+# v0.2 per-note parameter map: (name, value) pairs in source order
+NoteParams = tuple[tuple[str, Value], ...]
 
 
 @dataclass(frozen=True)
@@ -88,9 +114,10 @@ class Call:
 # ---- sequence items ----
 @dataclass(frozen=True)
 class NoteItem:
-    pitch: Pitch
+    pitch: PitchExpr
     dur: Quantity
     span: Span = (0, 0)
+    params: NoteParams = ()
 
 
 @dataclass(frozen=True)
@@ -101,9 +128,10 @@ class RestItem:
 
 @dataclass(frozen=True)
 class ChordItem:
-    pitches: tuple[Pitch, ...]
+    pitches: tuple[PitchExpr, ...]
     dur: Quantity
     span: Span = (0, 0)
+    params: NoteParams = ()
 
 
 SeqItem = Union[NoteItem, RestItem, ChordItem, Call, NameRef]
@@ -118,7 +146,7 @@ class Seq:
 @dataclass(frozen=True)
 class Tone:
     dur: Quantity
-    pitch: Pitch | None = None
+    pitch: PitchExpr | None = None
     span: Span = (0, 0)
 
 
@@ -205,6 +233,46 @@ class LetDecl:
 
 
 @dataclass(frozen=True)
+class DefDecl:
+    """v0.2 pure user function `def name(params) = body`."""
+
+    name: str
+    params: tuple[str, ...]
+    body: Value
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
+class SectionPart:
+    """The material of one part inside a section; times are relative to the section start."""
+
+    part: str
+    items: tuple[AtStmt | RepeatStmt, ...]
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
+class SectionDecl:
+    name: str
+    length: Quantity | None
+    parts: tuple[SectionPart, ...]
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
+class FormItem:
+    section: str
+    times: int = 1
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
+class FormDecl:
+    items: tuple[FormItem, ...]
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
 class SpeakersDecl:
     name: str
     span: Span = (0, 0)
@@ -233,3 +301,6 @@ class Piece:
     buses: tuple[BusDecl, ...] = ()
     parts: tuple[PartDecl, ...] = ()
     span: Span = (0, 0)
+    defs: tuple[DefDecl, ...] = ()  # v0.2
+    sections: tuple[SectionDecl, ...] = ()  # v0.2
+    forms: tuple[FormDecl, ...] = ()  # v0.2 (more than one is an error)

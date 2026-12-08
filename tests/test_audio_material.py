@@ -395,7 +395,7 @@ def test_migrate_030_to_040() -> None:
     ev = {"kind": "audio", "start": 0, "dur": 1, "asset": "audio_x", "offset": 0.5, "rate": 2}
     data["tracks"][0]["events"].append(ev)
     out = migrate(data)
-    assert out["schema_version"] == SCHEMA_VERSION == "0.4.0"
+    assert out["schema_version"] == SCHEMA_VERSION == "0.5.0"
     ir = MusicIR.model_validate(out)
     aev = [e for e in ir.tracks[0].events if e.kind == "audio"][0]
     assert (aev.offset, aev.rate, aev.stretch, aev.pitch, aev.slice) == (0.5, 2.0, 1.0, 0.0, None)

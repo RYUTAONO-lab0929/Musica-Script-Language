@@ -439,6 +439,7 @@ events = st.one_of(
         freq=freqs,
         label=labels,
         velocity=vels,
+        params=params,
         source=sources,
     ),
     st.builds(
@@ -569,6 +570,15 @@ def music_irs(draw: st.DrawFn) -> MusicIR:
         if tuning_kind == "ratios":
             steps = [2 ** (c / 1200) for c in steps]
         tuning = IR.Tuning(kind=tuning_kind, steps=steps, reference_hz=draw(ref_hz))
+    form: list[IR.SectionSpan] = []
+    t0 = 0.0
+    seen: dict[str, int] = {}
+    for name in draw(st.lists(st.sampled_from(["A", "B", "coda"]), max_size=4)):
+        t0 += draw(st.floats(0.0, 4.0))
+        length = draw(st.floats(0.25, 16.0))
+        seen[name] = seen.get(name, 0) + 1
+        form.append(IR.SectionSpan(name=name, start=t0, end=t0 + length, occurrence=seen[name]))
+        t0 += length
     return MusicIR(
         title=draw(st.text(max_size=30)),
         seed=draw(st.integers(0, 2**31 - 1)),
@@ -581,6 +591,7 @@ def music_irs(draw: st.DrawFn) -> MusicIR:
         buses=buses,
         tracks=tracks,
         speakers=layout,
+        form=form,
         meta=draw(st.dictionaries(ids, param_values, max_size=3)),
         provenance=IR.Provenance(
             compiler="hypothesis",
@@ -610,10 +621,60 @@ def test_ir_migration_is_identity_and_idempotent_on_current_docs(ir: MusicIR) ->
     assert load_ir(ir.to_json()) == ir
 
 
-def _downgrade_to_v030(raw: dict[str, object]) -> dict[str, object]:
-    """Express a current document as schema 0.3.0: audio events lose their 0.4.0 fields
-    (whose defaults mean plain playback)."""
+def _has_v050_fields(ir: MusicIR) -> bool:
+    return bool(ir.form) or any(
+        isinstance(e, IR.NoteEvent) and e.params for t in ir.tracks for e in t.events
+    )
+
+
+def _downgrade_to_v040(raw: dict[str, object]) -> dict[str, object]:
+    """Express a current document as schema 0.4.0: drop `MusicIR.form` and
+    `NoteEvent.params`, the only fields 0.5.0 added."""
     out = json.loads(json.dumps(raw))
+    out["schema_version"] = "0.4.0"
+    out.pop("form")
+    for t in out["tracks"]:  # type: ignore[union-attr]
+        for e in t["events"]:
+            if e["kind"] == "note":
+                e.pop("params")
+    return out
+
+
+@settings(max_examples=40)
+@given(music_irs())
+def test_ir_v040_docs_migrate_to_current(ir: MusicIR) -> None:
+    """0.4.0 -> 0.5.0 only changes the version for documents without form / note params,
+    and a 0.4.0 document that already uses one of them is rejected."""
+    v040 = _downgrade_to_v040(json.loads(ir.to_json()))
+    up = migrate(v040)
+    assert up["schema_version"] == SCHEMA_VERSION
+    assert migrate(up) == up
+    model = MusicIR.model_validate(up)
+    assert model.form == []
+    if not _has_v050_fields(ir):
+        assert model == ir
+    bad = json.loads(json.dumps(v040))
+    bad["form"] = []
+    with pytest.raises(ValueError, match="schemas before 0.5.0 have no MusicIR.form"):
+        migrate(bad)
+    notes = [
+        (i, j)
+        for i, t in enumerate(v040["tracks"])  # type: ignore[arg-type]
+        for j, e in enumerate(t["events"])
+        if e["kind"] == "note"
+    ]
+    if notes:
+        i, j = notes[0]
+        bad = json.loads(json.dumps(v040))
+        bad["tracks"][i]["events"][j]["params"] = {}
+        with pytest.raises(ValueError, match="schemas before 0.5.0 have no NoteEvent.params"):
+            migrate(bad)
+
+
+def _downgrade_to_v030(raw: dict[str, object]) -> dict[str, object]:
+    """Express a current document as schema 0.3.0: on top of the 0.4.0 downgrade, audio
+    events lose their 0.4.0 fields (whose defaults mean plain playback)."""
+    out = _downgrade_to_v040(raw)
     out["schema_version"] = "0.3.0"
     for t in out["tracks"]:  # type: ignore[union-attr]
         for e in t["events"]:
@@ -624,7 +685,8 @@ def _downgrade_to_v030(raw: dict[str, object]) -> dict[str, object]:
 
 
 def _without_040_audio_fields(ir: MusicIR) -> MusicIR:
-    """`ir` with every 0.4.0 audio-event field at its default (what a 0.3.0 doc can say)."""
+    """`ir` with every 0.4.0 audio-event field and 0.5.0 field at its default (what a
+    0.3.0 doc can say)."""
     return MusicIR.model_validate(migrate(_downgrade_to_v030(json.loads(ir.to_json()))))
 
 

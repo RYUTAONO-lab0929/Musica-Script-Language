@@ -1,4 +1,4 @@
-// MusicaScript grammar v0.1 (Lark, LALR)
+// MusicaScript grammar v0.2 (Lark, LALR)
 // Normative. docs/LANGUAGE_SPEC.md describes the semantics.
 
 start: piece
@@ -16,6 +16,9 @@ piece: "piece" STRING "{" piece_item* "}"
            | instrument_decl
            | bus_decl
            | part_decl
+           | def_decl
+           | section_decl
+           | form_decl
 
 meta_decl: "meta" "{" (meta_entry (";" | ",")?)* "}"
 meta_entry: NAME ":" value
@@ -38,6 +41,18 @@ bus_control: DOTTED_NAME ":" curve_or_value
 
 part_decl: "part" NAME "on" NAME [route] "{" part_item* "}"
 route: "->" NAME
+
+// ---------- v0.2: pure user functions, sections and form ----------
+// def <name>(<param>, ...) = <value>   (pure: no I/O; recursion depth and evaluation steps bounded)
+def_decl: "def" NAME "(" [NAME ("," NAME)*] ")" "=" value
+// section <name> [length <time>] { <part> { at / repeat ... } ... }   (times relative to the section)
+section_decl: "section" NAME ["length" time] "{" section_part* "}"
+section_part: NAME "{" section_item* "}"
+?section_item: at_stmt
+             | repeat_stmt
+// form [A, B * 2, A]   (order and repetition of sections)
+form_decl: "form" "[" form_item ("," form_item)* "]"
+form_item: NAME ["*" NUM]
 
 ?part_item: at_stmt
           | repeat_stmt
@@ -68,24 +83,46 @@ seq: "seq" "[" [seq_item ("," seq_item)*] "]"
          | chord_item
          | call
          | NAME -> ref
-note_item: pitch ":" time
+note_item: pitch ":" time [note_params]
 rest_item: "rest" ":" time
-chord_item: "chord" "[" pitch ("," pitch)* "]" ":" time
-chord: "chord" "[" pitch ("," pitch)* "]" ":" time
+chord_item: "chord" "[" pitch ("," pitch)* "]" ":" time [note_params]
+chord: "chord" "[" pitch ("," pitch)* "]" ":" time [note_params]
 tone: "tone" time ("at" pitch)?
+// v0.2 per-note parameter map, e.g. C4:1b {articulation: staccato, dynamic: "mf", bright: 0.3}
+note_params: "{" [param_entry ("," param_entry)*] "}"
+param_entry: NAME ":" value
 
 call: (DOTTED_NAME | NAME) "(" [arg ("," arg)*] ")"
 arg: NAME ":" value  -> kwarg
    | value           -> posarg
 
-?value: scalar
-      | STRING                 -> string
-      | listval
-      | NOTE_NAME CENTS?       -> note_pitch
-      | "@" NAME               -> expr_ref
-      | call
-      | NAME                   -> name_ref
-      | seq
+// v0.2: conditional, comparison and arithmetic (numbers, and quantities of one unit)
+?value: "if" value "then" value "else" value -> if_value
+      | comparison
+?comparison: sum
+           | sum "<" sum  -> lt
+           | sum "<=" sum -> le
+           | sum ">" sum  -> gt
+           | sum ">=" sum -> ge
+           | sum "==" sum -> eq
+           | sum "!=" sum -> ne
+?sum: product
+    | sum "+" product -> add
+    | sum "-" product -> sub
+?product: atom
+        | product "*" atom -> mul
+        | product "/" atom -> div
+?atom: scalar
+     | STRING                 -> string
+     | listval
+     | NOTE_NAME CENTS?       -> note_pitch
+     | "^" NUM CENTS?         -> degree_pitch
+     | "@" NAME               -> expr_ref
+     | call
+     | NAME                   -> name_ref
+     | seq
+     | chord
+     | "(" value ")"
 listval: "[" [value ("," value)*] "]"
 
 ?scalar: quantity
@@ -98,6 +135,8 @@ time: quantity
 pitch: NOTE_NAME CENTS?        -> note_pitch
      | "^" NUM CENTS?          -> degree_pitch
      | quantity                -> q_pitch
+     | call                    -> call_pitch   // v0.2, e.g. choose([C4, E4]):1b
+     | NAME                    -> name_pitch   // v0.2, e.g. a def parameter: p:1b
 
 NOTE_NAME.4: /[A-G](bb|x|#|b)?-?[0-9]/
 CENTS.4: /[+-][0-9]+(\.[0-9]+)?c\b/

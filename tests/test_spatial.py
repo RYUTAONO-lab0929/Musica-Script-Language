@@ -260,7 +260,9 @@ def test_spatial_fixture_loads_and_round_trips() -> None:
     assert ir.schema_version == SCHEMA_VERSION
     assert ir.speakers == speaker_layout("ring8")
     assert {c.target for c in ir.tracks[0].controls} == {"azimuth", "distance", "elevation"}
-    assert json.loads(ir.to_json()) == {**data, "schema_version": SCHEMA_VERSION}
+    assert ir.form == []
+    out = json.loads(ir.to_json())
+    assert out == json.loads(MusicIR.model_validate(migrate(data)).to_json())
 
 
 def test_migrate_020_to_030() -> None:

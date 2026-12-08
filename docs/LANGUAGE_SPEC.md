@@ -1,8 +1,12 @@
-# MusicaScript Language Specification — v0.1
+# MusicaScript Language Specification — v0.2
 
 Normative grammar: [`src/musicascript/lang/grammar.lark`](../src/musicascript/lang/grammar.lark) (Lark, LALR(1)).
 Typed standard library: [`src/musicascript/lang/stdlib.py`](../src/musicascript/lang/stdlib.py).
 Condensed guide used by AI agents: [`src/musicascript/agent/language_guide.md`](../src/musicascript/agent/language_guide.md).
+
+v0.2 adds sections and form, seeded `choose`, pure `def` functions with arithmetic and conditionals, and per-note
+parameter maps (§3, §4); it emits Music IR schema 0.5.0. Every v0.1 program is a v0.2 program with the same
+music (the v0.1 test-suite and examples compile unchanged; only the IR version and new empty fields differ).
 
 ## 1. Design goals
 
@@ -22,6 +26,11 @@ Influences studied (design ideas only, no code reused): SuperCollider (separatio
 - Quantities: number immediately followed by a unit: `s ms b hz Hz kHz dB db st c %`.
 - Note names: `[A-G](bb|b|#|x)?-?[0-9]` e.g. `C4`, `F#3`, `Bb-1`; optional cents suffix `+31c` / `-14c`.
 - Degree pitches: `^n` (0-based scale degree of the active tuning, from its tonic), with optional cents.
+- Operators (v0.2): `+ - * /`, `< <= > >= == !=`, `( )`; `*` also in `form [A * 2]`.
+- Keywords: `piece meta tempo over meter tuning length channels speakers let instrument bus part on at repeat
+  every from vel curve interp seq rest chord tone` and (v0.2) `def section form if then else`. The lexer is
+  contextual (Lark): a keyword is only recognised where the grammar allows it, so e.g. `let form = ...` still names a
+  `let`; avoid keywords as names anyway, since `if` cannot be referenced where a value may start with `if`.
 
 ## 3. Program structure
 
@@ -34,10 +43,13 @@ piece "<title>" {
   length <time>
   channels <1..16>
   speakers stereo | ring8          // optional loudspeaker layout (Music IR 0.3.0)
-  let <name> = <expr>
+  let <name> = <expr>               // binds a sequence; for numbers use def <name>() = <value>
   instrument <name> = <device>(<named args>)
   bus <name> = <fx>(...) | <fx>(...) ... [{ <effect>.<param>: <value> | curve(...) ... }]
   part <name> on <instrument> [-> <bus>] { <part items> }
+  def <name>(<param>, ...) = <value>                               // v0.2 pure function
+  section <name> [length <time>] { <part> { <at|repeat> ... } ... }  // v0.2
+  form [<section> [* <n>], ...]                                      // v0.2
 }
 ```
 
@@ -47,11 +59,13 @@ Part items:
 - `<control>: <value>` or `<control>: curve(<time>: <value>, ...) [interp linear|exp|step|smooth]`
 
 Events/expressions:
-- `seq [item, ...]` where item = `<pitch>:<dur>` | `rest:<dur>` | `chord [<pitch>, ...]:<dur>` | `<name>` | `<call>`
-- `chord [...]:<dur>`
+- `seq [item, ...]` where item = `<pitch>:<dur> [{params}]` | `rest:<dur>` | `chord [<pitch>, ...]:<dur> [{params}]` | `<name>` | `<call>`
+- `chord [...]:<dur> [{params}]` — `{params}` = `{<name>: <value>, ...}` per-note parameters (v0.2)
 - `tone <dur> [at <pitch>]` — a continuous sound gesture; compiles to a `synth` event, not a note.
 - `audio(...)` — playback of a registered audio asset (see Audio material); compiles to an `audio` event.
-- Calls: `transpose(s, 7st|-31c)`, `retrograde(s)`, `invert(s, <axis pitch>)`, `augment(s, k)`, `concat(a, b, ...)`, `loop(s, n)`.
+- Calls: `transpose(s, 7st|-31c)`, `retrograde(s)`, `invert(s, <axis pitch>)`, `augment(s, k)`, `concat(a, b, ...)`, `loop(s, n)`,
+  `choose([a, b, ...] [, [weights]])` (v0.2) and calls of `def` functions (v0.2).
+- Values (v0.2) additionally: arithmetic, comparisons, `if … then … else …`, `( … )` (see §4).
 
 ## 4. Semantics
 
@@ -156,6 +170,102 @@ The standalone runtime pans by pairwise 2-D VBAP with constant power and attenua
 edge speakers over 30° around the middle of the gap. Granular voices with stereo `spread` are folded to mono before
 panning when a layout is declared (details: MUSIC_IR_SPEC "Spatial").
 
+### Values, arithmetic and conditionals (v0.2)
+
+Wherever a value is expected (function arguments, `def` bodies, `choose` lists, per-note parameters) these are
+also allowed, with the usual precedence (`* /` over `+ -` over comparisons; parentheses group):
+
+| Form | Meaning |
+|---|---|
+| `a + b`, `a - b`, `a * b`, `a / b` | numbers; or quantities of **one** unit: `2b + 1b`, `4st / 2`, `3 * 100c`, `4b / 2b` (= 2, a number). Mixed units (`2st + 1c`), division by zero and non-finite results are errors (MS252). |
+| `a < b`, `<=`, `>`, `>=`, `==`, `!=` | numbers, or quantities of one unit; `==`/`!=` also compare strings. The result is the number 1 or 0. |
+| `if c then a else b` | `c` must evaluate to a number; non-zero picks `a`. Only the chosen branch is evaluated. `else` is required. |
+
+`C4 -14c` and `C4-14c` stay C4 lowered by 14 cents (a cents suffix, as in v0.1); pitches themselves take no
+arithmetic (transpose them instead). For names and numbers, `n - 1` and `n-1` both subtract. Pitch positions (`<pitch>:<dur>`, `chord [...]`, `tone ... at`) also
+accept a name (e.g. a `def` parameter) or a call (e.g. `choose([C4, E4]):1b`); degree pitches `^n` and `chord [...]:<dur>`
+are values (they can be `choose` candidates and arguments).
+
+### Sections and form (v0.2)
+
+```
+part lead on bell -> room { pan: -0.3 }       // a part may now have only controls
+section A length 8b {                          // length is optional
+  lead { at 0b: motif  at 4b: answer }         // only at / repeat inside; times relative to the section
+}
+section B { lead { repeat 4 every 1b from 0b: seq [C4:1b] } }
+form [A * 2, B, A]                             // order and repetition; without form: each section once, in order
+```
+
+- A section groups material for already declared parts (`<part> { at ... repeat ... }`; unknown part: MS311). Controls
+  (`gain`, curves, …) stay in the `part` declaration and cover the whole piece.
+- `form [X, Y * n, ...]` plays sections back to back from time 0; `* n` repeats (a whole number 1..2000, MS263; at most
+  2000 section instances in all). Unknown names: MS310. A second `form` is an error (MS201). Without `form`, sections play once each in
+  declaration order. A part's own `at`/`repeat` statements stay at absolute times and are merged with the form.
+- Each instance starts where the previous one ends. Its span is `length` (a duration measured where the instance starts,
+  so `b` follows tempo ramps), or, without `length`, the end of its last sound. Material sounding past `length` is
+  kept and overlaps the next section (warning MS312, once per section). A section with neither material nor length is
+  an error (MS313).
+- Inside a section, a position in `b` counts beats from the beat at which the instance starts; `s`/`ms` are seconds
+  from its start.
+- Every instance is evaluated anew, so `choose` inside a repeated section can differ per repeat.
+- The compiler records every instance in Music IR `form` (`{name, start, end, occurrence}`, schema 0.5.0); the events
+  themselves are in the parts' tracks.
+
+### Stochastic choice (v0.2)
+
+`choose([a, b, c])` picks one candidate uniformly; `choose([a, b, c], [3, 2, 1])` or `choose([...], weights: [...])`
+picks with the given non-negative weights (positive sum; a weight 0 is never picked). Candidates are any values:
+sequences, names, chords, pitches (`choose([C4, ^3]):1b`), intervals (`transpose(m, choose([5st, 7st]))`), numbers.
+Only the picked candidate is evaluated. Errors: MS265.
+
+Reproducibility: draw *k* of the *n*-th `choose` call in the source (counted in source order) is
+`SHA-256("musicascript/choose|<seed>|<n>|<k>")` read as a fraction in [0, 1). The seed is the `--seed` compile option
+(`musica check|compile|render --seed N`, `compile_source(src, seed=N)`) if given, else `meta { seed: N }`, else 0; it
+must be an integer 0..2^53−1 (MS212; source numbers are floats, so larger integers would not be read exactly) and is written to the IR's `seed`. Consequences (tested):
+- same source + same seed → byte-identical Music IR; a different seed generally gives different choices;
+- reformatting (`musica fmt`) never changes the choices, and adding or removing a `choose` call only renumbers the calls
+  after it;
+- there is no hidden global random state, clock or entropy source.
+
+Evaluation order (which decides *k*): parts in declaration order, then the form; statements in order; `repeat`
+iterations in order. A `let` is evaluated once, at its first use, so `let m = seq [choose([C4, D4]):1b]` is the same
+everywhere; a `def` call evaluates its body on every call.
+
+### User functions (v0.2)
+
+```
+def ladder(s, n, step) = if n <= 1 then s else concat(s, ladder(transpose(s, step), n - 1, step))
+def hit(p, level) = seq [p:0.25b {dynamic: level}, rest:0.25b]
+part a on bell { at 0b: ladder(seq [C4:1b], 4, 2st)  at 8b: hit(choose([C4, E4]), 0.5 + 0.25) }
+```
+
+- `def <name>(<params>) = <value>` declares a pure function at piece level. Its body sees only its parameters, the
+  piece's `let`s and the other `def`s (lexical scope; a caller's parameters are not visible). Recursion, including
+  mutual recursion, is allowed.
+- Arguments are evaluated once, before the call (by value), positionally or by parameter name; wrong arity or unknown
+  names: MS260. A `def` may return a sequence, a number, a quantity or a pitch. A body is checked when it is called.
+- Purity: the language has no I/O, no host-code execution, no file, network, clock or environment access; built-in and
+  user functions only compute values. `def` names may not shadow built-ins (MS266) or other `def`/`let` names (MS201).
+- Termination is guaranteed by counted limits (§5), never by wall-clock time, so a program compiles identically on every
+  machine: recursion depth (MS906), evaluation steps per compilation (MS907) and expression nesting (MS903). Hitting
+  one stops the compilation with that diagnostic. A step is one evaluated expression node **or one unit of note data
+  created or copied** by a sequence operation (a `let` reference, `seq`, `transpose`, `loop`, `concat`, …): a note
+  costs 1, plus 1 per extra chord member, plus the size of its per-note parameters (1 per number or list element,
+  1 per 16 bytes of text). Writing per-note parameters to IR events is charged the same way. So the budget bounds
+  the real work even when a few calls move very large sequences.
+
+### Per-note parameters (v0.2)
+
+A note or chord may carry a parameter map: `C4:1b {articulation: staccato, dynamic: "mf", bright: 0.3}`,
+`chord [C4, E4]:2b {roll: 1}`. Values are numbers, strings, bare words (stored as strings) or lists of numbers,
+computed with the usual expressions (a `def` parameter works). Quantities with units, duplicate names and more than 32
+entries are errors (MS272). The map is copied to every note of a chord and survives `transpose`, `invert`,
+`retrograde`, `augment`, `loop` and `concat`.
+
+Parameters are carried into Music IR `NoteEvent.params` (or `SynthEvent.params` on an unpitched instrument) as data.
+No name is reserved and none maps to MIDI; a runtime uses names it understands. The standalone runtime currently
+interprets none of them, so they do not change its audio; `vel` remains the way to set loudness.
 ### Audio material
 
 `audio(...)` is an event (after `at <time>:` or `repeat ...:`, or through a `let` name) that plays a registered
@@ -202,14 +312,33 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | Piece length, and end time of every event | 1200 s |
 | `repeat` / `loop` count | 2 000 |
 | `let` reference depth | 32 (catches recursion) |
+| Expression nesting (incl. calls) | 400 (MS903; deeper sources are refused by the parser, also MS903) |
+| `def` recursion depth | 64 nested calls (MS906) |
+| Evaluation steps per compilation (nodes + notes copied) | 2 000 000 (MS907) |
+| `def` parameters | 16 |
+| `choose` candidates | 256 |
+| Per-note parameters per note | 32 (MS272) |
+| Per-note parameter value size | lists ≤ 256 numbers, strings/words ≤ 256 UTF-8 bytes (MS272) |
+| Per-note parameter size in the whole IR | 200 000 units (numbers + list elements + text/16 bytes) (MS272) |
+| Pitches per chord | 64 (MS908) |
+| Section instances played by the form | 2 000 (each `* n` ≤ 2 000) |
 | Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |
+
+Every limit is a count, not a time budget: a time budget would make the same program compile on one machine and
+fail on another, breaking reproducibility. The step budget bounds compile time instead: a naive `fib(40)` stops with
+MS907 after 1.72–1.85 s on the development laptop (Apple silicon, Python 3.12; 3 runs), and a program that
+repeatedly transposes a 50 000-note `let` inside doubly recursive `def`s stops after 0.57 s (3 runs); these are
+measurements, not guarantees for other machines. The budget leaves room for v0.1-style programs at the event limit:
+24 `repeat 2000` statements of `transpose(m, k)` (48 000 notes) take 480 001 steps, under a quarter of the budget
+(tested). Number literals that overflow a 64-bit float are rejected when parsing (MS002).
 
 ## 6. Diagnostics
 
 | Code | Meaning |
 |---|---|
 | MS001 | source too large |
+| MS002 | number literal too large (overflows a 64-bit float) |
 | MS100 | syntax error (with expected tokens) |
 | MS201–204 | duplicate / unknown declarations, bad channel count |
 | MS205 | unknown speaker layout, or `channels` differs from its speaker count |
@@ -217,12 +346,18 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | MS207 | (warning) `elevation` on a horizontal layout does not change the standalone render |
 | MS208 | plugin bus effect in a piece with more than 2 channels |
 | MS210–211 | tuning / tempo errors |
+| MS212 | seed is not an integer in 0..2^53−1 |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |
 | MS240–242 | pitch errors |
 | MS250–251 | unknown names / wrong expression kind |
-| MS260–264 | function call errors |
+| MS252 | arithmetic or comparison on incompatible values, division by zero, non-finite result |
+| MS253 | `if` condition is not a number |
+| MS260–264 | function call errors (MS260 also: wrong arguments to a `def`) |
+| MS265 | `choose` errors (empty list, weights count/sign/sum) |
+| MS266 | invalid `def` (shadows a built-in, repeated or too many parameters) |
 | MS270–271 | velocity / duration errors |
+| MS272 | invalid per-note parameter (unit, duplicate, kind, more than 32, value too large, total size exceeded) |
 | MS280–284 | control errors (unknown/non-numeric target, interpolation, value/unit, order, range) |
 | MS285 | (warning) instrument parameter is sampled at note onset only |
 | MS286 | bus control names no effect of that bus, or an ambiguous one (use `<kind>_<n>`) |
@@ -237,9 +372,22 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | MS297 | (warning) `audio()` `pitch:` given as a bare whole number ≥ 2: read as a frequency ratio |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
-| MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |
+| MS310 | `form` names an unknown section |
+| MS311 | a section uses an unknown part |
+| MS312 | (warning) a section's material sounds past its `length` |
+| MS313 | a section has neither material nor `length` |
+| MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s; MS904 is reported once per compilation) |
 | MS905 | bus has more than 16 effects or 64 controls |
+| MS906 | `def` recursion deeper than 64 |
+| MS907 | evaluation step budget exceeded |
+| MS908 | chord with more than 64 pitches |
 
 ## 7. Tooling
 
-`musica check | compile | render | analyze | fmt | compose` (see `README.md`). The formatter is idempotent and semantics-preserving (tested).
+`musica check | compile | render | analyze | fmt | compose` (see `README.md`); `check`, `compile` and `render` take
+`--seed N`. The formatter is idempotent and semantics-preserving, including v0.2 syntax (tested); it never changes
+`choose` results. There is no editor syntax-highlighting definition in this repository yet; the Lark grammar is the
+reference for one.
+
+Examples: `examples/form_and_chance.msc` (sections, form, `choose`, per-note parameters) and
+`examples/functions.msc` (recursive `def`, arithmetic, conditionals, 19-EDO).

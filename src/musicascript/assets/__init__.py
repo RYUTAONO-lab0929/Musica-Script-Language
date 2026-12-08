@@ -3,6 +3,7 @@
 The IR refers to assets by registry id only; paths never leave the local registry.
 """
 
+from .analysis import analyze_file, analyze_registry, analyze_signal, get_analysis
 from .config import AssetConfigError, Root, config_path, home_dir, load_roots, registry_path
 from .loader import AssetError, load_asset, resolve_path
 from .registry import (
@@ -15,9 +16,18 @@ from .registry import (
     to_public,
 )
 from .scanner import KINDS, AssetRecord, ScanResult, asset_id, scan_root
+from .search import VOCABULARY, parse_query
+from .search import search as search_samples
 
 __all__ = [
     "KINDS",
+    "VOCABULARY",
+    "analyze_file",
+    "analyze_registry",
+    "analyze_signal",
+    "get_analysis",
+    "parse_query",
+    "search_samples",
     "AssetConfigError",
     "AssetError",
     "AssetRecord",

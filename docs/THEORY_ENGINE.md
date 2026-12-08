@@ -188,14 +188,22 @@ second). The countersubject is additionally kept within an octave of its partner
 fourths and fifths against it treated as dissonances and parallel fourths forbidden, so it is
 usable above and below the subject (invertible at the octave); it is searched against all
 its entries (answer and subject versions) at once. Soft preferences (steps, leap recovery,
-imperfect consonances, spacing, voice ranges) only rank candidates. Free voices may rest for
-single notes at a cost; if a free voice still has no solution it rests for that entry and the
-result says so (`rests`). Bounds: `SearchLimits(beam_width=24, max_nodes=200_000,
-max_seconds=20)` per search (hard caps 5,000,000 nodes / 300 s); a free voice tries at most
-four attempts (wider beam, half notes, crossing allowed at a cost), the countersubject and
-canon at most two. Reaching a limit raises `SearchLimitError`; an empty beam raises
-`SearchFailed`. With the same inputs and seed the output is identical (the seed only drives
-the tie-breaking jitter).
+imperfect consonances, spacing, voice ranges) only rank candidates. The countersubject never
+rests except during the tonal head; if no rhythm (complementary, two per beat, one per beat)
+fits every entry, the call raises `SearchFailed` — measured for the example subject: 16 of
+the 24 SATB entry orders succeed, the others raise (e.g. a bass countersubject under a
+soprano answer). Free voices may rest for at most a quarter of their notes (reported as
+`rest_notes`); if a free voice still has no solution it rests for that entry and the result
+says so (`rests`). Bounds: `SearchLimits(beam_width=24, max_nodes=200_000, max_seconds=20)`
+(hard caps 5,000,000 nodes / 300 s) bound the **whole call**: every search and retry of one
+`exposition`/`canon` draws on one `SearchBudget` (shared node count and deadline, clock
+checked every 64 nodes); `result.nodes` is the total. A free voice tries at most four
+attempts (wider beam, half notes, crossing allowed at a cost), the countersubject three
+rhythms with two beam widths each, a canon two beam widths. Reaching a limit raises
+`SearchLimitError`; an empty beam raises `SearchFailed`. With the same inputs and seed the
+output is identical (the seed only drives the tie-breaking jitter). Arguments are checked
+at the API edge (`TheoryError`): MIDI pitches 0–127, finite bpm in (0, 1000], integer seeds,
+counts and steps, voices in score order.
 
 **Scope.** All entry points take `style` and `tuning` and raise `RulesetScopeError` outside
 `COMMON_PRACTICE_STYLES` or for any tuning other than `edo12`. In the knowledge bindings the
@@ -210,8 +218,14 @@ aids, not analyses of Bach's fugues.
 starts after the tonal head (rounded up to a beat), because against a mutated head the same
 line cannot fit both the subject and the answer; countersubject rhythm (one note per beat
 where the partner moves faster, else two); free counterpoint in quarter notes; episodes in
-the voice that entered first; harmonic minor for fugues, natural minor for canons; the
-6th/7th degrees of minor treated as one degree in either form for diatonic transposition.
+the voice that entered first; harmonic minor for fugues, natural minor for canons; in
+fugue episodes the 6th/7th degrees of minor are treated as one degree in either form for
+diatonic transposition, while in canons a leader note outside the natural-minor scale keeps
+its alteration in the followers. In C major, G A B C is answered C E F# G (only the opening
+G belongs to the head). A subject made only of tonic and dominant notes makes the whole
+subject a tonal head; `exposition` then raises `TheoryError` (use `answer_kind="real"`).
+`subject_from_track` keeps gaps as rests and refuses rhythms off a 1/8-beat grid instead of
+rounding them.
 The output satisfies the *hard* chorale rules; soft rules (spacing, overlap, ranges,
 leading-tone resolution) are reported, not guaranteed. No cadence planning or harmonic
 rhythm is modelled.

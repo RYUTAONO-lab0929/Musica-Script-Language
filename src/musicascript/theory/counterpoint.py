@@ -42,7 +42,9 @@ Soft preferences (beam cost): stepwise motion, recovering leaps, few repeated no
 imperfect over perfect consonances on beats, adjacent upper voices within an octave, range
 of derived voices, no perfect intervals by contrary motion. A seeded jitter breaks ties.
 
-The search is a beam search bounded by `SearchLimits` (beam width, node cap, wall clock).
+The search is a beam search bounded by `SearchLimits` (beam width, node cap, wall clock);
+a `SearchBudget` shares one node cap and one deadline between several searches. Rests are
+candidates only if the domain offers `None`, and at most `max_rests` per line.
 With the same inputs and seed it is deterministic, unless a limit is hit, in which case it
 raises `SearchLimitError` instead of returning a partial result.
 """
@@ -78,12 +80,44 @@ class SearchLimits:
     max_seconds: float = 20.0
 
     def __post_init__(self) -> None:
+        for name in ("beam_width", "max_nodes"):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise TheoryError(f"{name} must be an integer, got {v!r}")
+        if isinstance(self.max_seconds, bool) or not isinstance(self.max_seconds, int | float):
+            raise TheoryError(f"max_seconds must be a number, got {self.max_seconds!r}")
         if not 1 <= self.beam_width <= 4096:
             raise TheoryError("beam_width must be in [1, 4096]")
         if not 1 <= self.max_nodes <= MAX_NODES_CAP:
             raise TheoryError(f"max_nodes must be in [1, {MAX_NODES_CAP}]")
-        if not 0 < self.max_seconds <= MAX_SECONDS_CAP:
+        if not 0 < self.max_seconds <= MAX_SECONDS_CAP:  # also rejects NaN
             raise TheoryError(f"max_seconds must be in (0, {MAX_SECONDS_CAP}]")
+
+
+class SearchBudget:
+    """One node budget and one wall-clock deadline shared by every search of one call.
+
+    `exposition` and `canon` create one budget from their `SearchLimits`, so `max_nodes` and
+    `max_seconds` bound the whole call (all sub-searches and retries), not each search.
+    The clock is checked every `CHECK_EVERY` nodes."""
+
+    CHECK_EVERY = 64
+
+    def __init__(self, limits: SearchLimits) -> None:
+        self.limits = limits
+        self.deadline = time.monotonic() + limits.max_seconds
+        self.nodes = 0
+
+    def spend(self, where: str) -> None:
+        self.nodes += 1
+        if self.nodes > self.limits.max_nodes:
+            raise SearchLimitError(f"node cap {self.limits.max_nodes} reached ({where})")
+        if self.nodes % self.CHECK_EVERY == 0:
+            self.check_time(where)
+
+    def check_time(self, where: str) -> None:
+        if time.monotonic() > self.deadline:
+            raise SearchLimitError(f"time limit {self.limits.max_seconds:g}s reached ({where})")
 
 
 @dataclass(frozen=True)
@@ -151,6 +185,7 @@ class LineProblem:
     forbidden_steps: frozenset[frozenset[int]] = frozenset()  # pitch-class pairs (aug 2nd)
     seed: int = 0
     rest_cost: float = 4.0
+    max_rests: int = 0  # rests allowed among the line's notes (when the domain offers None)
 
 
 @dataclass(frozen=True)
@@ -198,28 +233,30 @@ class _Line:
         return self.starts[n] if n < len(self.starts) else self.t1
 
 
-def search_line(problem: LineProblem, limits: SearchLimits) -> tuple[list[int | None], SearchStats]:
-    """Best pitch sequence for the leader, or raise `SearchFailed` / `SearchLimitError`."""
+def search_line(
+    problem: LineProblem,
+    limits: SearchLimits | SearchBudget,
+    *,
+    beam_width: int | None = None,
+) -> tuple[list[int | None], SearchStats]:
+    """Best pitch sequence for the leader, or raise `SearchFailed` / `SearchLimitError`.
+
+    `limits`: a `SearchBudget` shared with other searches, or `SearchLimits` for a budget of
+    this search alone. `beam_width` overrides the limits' beam width."""
+    budget = limits if isinstance(limits, SearchBudget) else SearchBudget(limits)
+    width = beam_width if beam_width is not None else budget.limits.beam_width
     line = _Line(problem.t0, problem.durations)
     rng = random.Random(problem.seed)
-    deadline = time.monotonic() + limits.max_seconds
     beam = [_State((), 0.0, problem.t0, tuple(dict(w.history) for w in problem.worlds), ())]
     nodes = 0
     rejects: dict[str, int] = {}
+    budget.check_time("before the search")
     for i, start in enumerate(line.starts):
         cands: list[tuple[float, tuple[int, ...], _State]] = []
         for st in beam:
             for p in problem.domain(i, start):
                 nodes += 1
-                if nodes > limits.max_nodes:
-                    raise SearchLimitError(
-                        f"node cap {limits.max_nodes} reached at note {i + 1}/{len(line.starts)}"
-                    )
-                if nodes % 512 == 0 and time.monotonic() > deadline:
-                    raise SearchLimitError(
-                        f"time limit {limits.max_seconds:g}s reached at note {i + 1}/"
-                        f"{len(line.starts)}"
-                    )
+                budget.spend(f"at note {i + 1}/{len(line.starts)}")
                 new = _extend(problem, line, st, p, rejects)
                 if new is None:
                     continue
@@ -233,9 +270,9 @@ def search_line(problem: LineProblem, limits: SearchLimits) -> tuple[list[int | 
                 f"(tick {start}); rejected candidates by reason: {worst or 'empty domain'}"
             )
         cands.sort(key=lambda c: (c[0], c[1]))
-        beam = [c[2] for c in cands[: limits.beam_width]]
+        beam = [c[2] for c in cands[:width]]
     best = beam[0]
-    return list(best.notes), SearchStats(nodes, len(best.notes), limits.beam_width, best.cost)
+    return list(best.notes), SearchStats(nodes, len(best.notes), width, best.cost)
 
 
 # ------------------------------------------------------------------------ extension
@@ -272,6 +309,9 @@ def _extend(
     def reject(reason: str) -> None:
         rejects[reason] = rejects.get(reason, 0) + 1
 
+    if p is None and sum(1 for x in st.notes if x is None) >= problem.max_rests:
+        reject("too many rests")
+        return None
     mcost = _melodic_cost(problem, st.notes, p)
     if mcost is None:
         reject("melodic")

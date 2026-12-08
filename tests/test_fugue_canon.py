@@ -2,21 +2,32 @@
 
 from __future__ import annotations
 
+import itertools
+import math
 import runpy
 import shutil
 import sys
+import time
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
-from musicascript.ir.models import MusicIR, Tuning
+from musicascript.ir.models import (
+    DeviceDef,
+    MusicIR,
+    NoteEvent,
+    Provenance,
+    TempoSegment,
+    Track,
+    Tuning,
+)
 from musicascript.knowledge import load_catalog
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms
 from musicascript.knowledge.loader import builtin_pack_dir
 from musicascript.theory import COMMON_PRACTICE_STYLES, RulesetScopeError, TheoryError, validate
 from musicascript.theory import fugue as F
-from musicascript.theory.counterpoint import SearchLimitError, SearchLimits
+from musicascript.theory.counterpoint import SearchFailed, SearchLimitError, SearchLimits
 from musicascript.theory.view import midi_name
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -346,3 +357,171 @@ def test_example_script_writes_a_valid_ir(tmp_path: Path, monkeypatch: pytest.Mo
     ir = MusicIR.from_json(out.read_text(encoding="utf-8"))
     assert validate(ir, "common_practice.chorale")["passed"]
     assert ir.meta["style"] == "baroque" and ir.meta["key"] == "C major"
+
+
+# ------------------------------------------------------------------ review fixes (PR #84)
+def test_countersubject_never_rests_beyond_the_tonal_head_for_any_entry_order() -> None:
+    """Every SATB entry order either yields a passing exposition whose countersubject sounds
+    throughout (after the tonal-head rest) or raises SearchFailed; never an all-rest line."""
+    ok = 0
+    for order in itertools.permutations(F.SATB):
+        try:
+            r = F.exposition(SUBJECT, "C major", entry_order=order)
+        except SearchFailed as e:
+            assert "no countersubject" in str(e) or "no pitch" in str(e)
+            continue
+        ok += 1
+        assert r.passed, (order, r.report["violations"])
+        head, *body = r.countersubject
+        assert head.pitch is None and head.beats == 2
+        assert body and all(t.pitch is not None for t in body), (order, r.countersubject)
+        cs = next(x for x in r.search if x["line"] == "countersubject")
+        assert cs["rest_notes"] == 0
+        for x in r.search:
+            if "rest_notes" in x and x["line"] != "countersubject":
+                assert x["rest_notes"] <= x["notes"] // 4, (order, x)
+    assert ok >= 8  # measured: 16 of 24 orders succeed for this subject
+
+
+def test_limits_bound_the_whole_call_not_each_search() -> None:
+    full = F.exposition(SUBJECT, "C major", seed=0)
+    assert full.nodes > 0
+    per_search = max(x.get("nodes", 0) for x in full.search)
+    cap = (per_search + full.nodes) // 2  # above every single search, below the total
+    assert per_search < cap < full.nodes
+    with pytest.raises(SearchLimitError, match="node cap"):
+        F.exposition(SUBJECT, "C major", seed=0, limits=SearchLimits(max_nodes=cap))
+    ok = F.exposition(SUBJECT, "C major", seed=0, limits=SearchLimits(max_nodes=full.nodes))
+    assert ok.nodes <= full.nodes
+
+
+def test_time_limit_bounds_a_long_subject() -> None:
+    long_subject = SUBJECT * 16  # 128 beats
+    assert F.line_beats(long_subject) == 128
+    t = time.monotonic()
+    with pytest.raises(SearchLimitError, match="time limit"):
+        F.exposition(
+            long_subject,
+            "C major",
+            episode_repeats=2,
+            limits=SearchLimits(max_seconds=0.3, max_nodes=5_000_000),
+        )
+    assert time.monotonic() - t < 2.0  # deadline 0.3 s + one clock-check interval + setup
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bpm": 0},
+        {"bpm": -5},
+        {"bpm": math.nan},
+        {"bpm": math.inf},
+        {"bpm": True},
+        {"bpm": 1001},
+        {"seed": 1.5},
+        {"seed": True},
+        {"episode_repeats": 2, "episode_step": 10**6},
+        {"episode_repeats": 1.5},
+        {"voices": ("alto", "soprano", "tenor", "bass")},
+        {"voices": ("soprano", "alto", "tenor", "baritone")},
+    ],
+)
+def test_exposition_rejects_bad_arguments(kwargs: dict[str, object]) -> None:
+    with pytest.raises(TheoryError):
+        F.exposition(SUBJECT, "C major", **kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bpm": 0},
+        {"beats": True},
+        {"beats": 2.5},
+        {"augmentation": 1.5},
+        {"interval_steps": 10**6},
+        {"voices": 5},
+        {"inversion": "yes"},
+        {"seed": "1"},
+    ],
+)
+def test_canon_rejects_bad_arguments(kwargs: dict[str, object]) -> None:
+    with pytest.raises(TheoryError):
+        F.canon("C major", **kwargs)  # type: ignore[arg-type]
+
+
+def test_bad_pitches_steps_and_limits_are_rejected() -> None:
+    for pitch in (True, 128, -1, 2.5, "H4", "C10"):
+        with pytest.raises(TheoryError):
+            F.make_line([(pitch, 1)])  # type: ignore[list-item]
+    assert F.make_line([(0, 1), (127, 1), ("G9", 1)])[2].pitch == 127
+    with pytest.raises(TheoryError):
+        F.sequence(SUBJECT, "C major", step=10**6)
+    with pytest.raises(TheoryError):
+        F.diatonic_shift(60, 10**6, "C major")
+    for bad in (
+        {"beam_width": 2.5},
+        {"max_nodes": 1e5},
+        {"max_nodes": True},
+        {"max_seconds": math.nan},
+    ):
+        with pytest.raises(TheoryError):
+            SearchLimits(**bad)  # type: ignore[arg-type]
+
+
+def test_canon_from_leader_keeps_chromatic_notes_in_minor() -> None:
+    # C minor: A natural and B natural (raised 6th/7th) stay raised an octave below
+    c = F.canon_from_leader([("C4", 1), ("A4", 1), ("B4", 1)], "C minor", interval_steps=-7)
+    assert [e.label for e in c.ir.tracks[1].events] == ["C3", "A3", "B3"]
+    # and a natural-minor leader is imitated inside the natural-minor scale
+    d = F.canon_from_leader([("C4", 1), ("Ab4", 1), ("Bb4", 1)], "C minor", interval_steps=-7)
+    assert [e.label for e in d.ir.tracks[1].events] == ["C3", "Ab3", "Bb3"]
+
+
+def test_tonal_answer_head_rule_is_pinned() -> None:
+    """Modelling choice: only the opening run of 1^/5^ notes is mutated (here: just G)."""
+    ans = F.answer(F.make_line([("G4", 1), ("A4", 1), ("B4", 1), ("C5", 1)]), "C major")
+    assert ans.kind == "tonal" and ans.head == 1
+    assert names(ans.line) == ["C5", "E5", "F#5", "G5"]
+
+
+def test_subject_of_only_tonic_and_dominant_raises() -> None:
+    only_1_5 = F.make_line([("C4", 1), ("G4", 1), ("C5", 1), ("G4", 1)])
+    with pytest.raises(TheoryError, match="tonal head fills the whole subject"):
+        F.exposition(only_1_5, "C major")
+    assert F.exposition(only_1_5, "C major", answer_kind="real").passed
+
+
+def _one_track_ir(events: list[NoteEvent], **meta: object) -> MusicIR:
+    return MusicIR(
+        title="t",
+        duration=60,
+        tempo=[TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=60)],
+        tuning=Tuning(kind="edo", reference_hz=440, divisions=12),
+        instruments=[DeviceDef(id="i", kind="synth.sine")],
+        tracks=[Track(id="v", instrument="i", events=events)],
+        meta=meta,  # type: ignore[arg-type]
+        provenance=Provenance(compiler="test", source_sha256=""),
+    )
+
+
+def test_subject_from_track_keeps_gaps_as_rests_and_refuses_off_grid_rhythm() -> None:
+    hz = lambda m: 440.0 * 2 ** ((m - 69) / 12)  # noqa: E731
+    ir = _one_track_ir(
+        [
+            NoteEvent(start=0.5, dur=1.0, freq=hz(60)),
+            NoteEvent(start=2.0, dur=0.5, freq=hz(62)),
+        ]
+    )
+    line = F.subject_from_track(ir, "v")
+    assert [(t.pitch, t.beats) for t in line] == [
+        (None, Fraction(1, 2)),
+        (60, Fraction(1)),
+        (None, Fraction(1, 2)),
+        (62, Fraction(1, 2)),
+    ]
+    odd = _one_track_ir([NoteEvent(start=0.0, dur=0.3, freq=hz(60))])
+    with pytest.raises(TheoryError, match="grid"):
+        F.subject_from_track(odd, "v")
+    medieval = _one_track_ir([NoteEvent(start=0.0, dur=1.0, freq=hz(60))], style="ars_nova")
+    with pytest.raises(RulesetScopeError, match="reading a fugue subject"):
+        F.subject_from_track(medieval, "v")

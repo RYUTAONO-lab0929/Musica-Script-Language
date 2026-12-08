@@ -231,10 +231,21 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            if a.max_jobs_gib < 0 or a.job_ttl_days < 0:
-                print("retention limits must be >= 0", file=sys.stderr)
+            import math
+
+            from musicascript.api.jobs import JobHomeLockedError
+
+            if not all(math.isfinite(v) and v >= 0 for v in (a.max_jobs_gib, a.job_ttl_days)):
+                print(
+                    "--max-jobs-gib / --job-ttl-days must be finite numbers >= 0 (0 = no limit)",
+                    file=sys.stderr,
+                )
                 return 2
-            serve(a.host, a.port, tuple(a.allow_provider), a.max_jobs_gib, a.job_ttl_days)
+            try:
+                serve(a.host, a.port, tuple(a.allow_provider), a.max_jobs_gib, a.job_ttl_days)
+            except JobHomeLockedError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
             return 0
     except MusicaError as e:
         _print_diags(e.diagnostics, getattr(a, "file", "<source>"), getattr(a, "json", False))

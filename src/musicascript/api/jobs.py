@@ -5,16 +5,21 @@
 - Every job has a wall-clock limit; on timeout or cancel its process group is terminated,
   then killed.
 - Each job owns one directory `<jobs_dir>/<id>/`; ids are random 128-bit hex strings.
+- One server process per MUSICASCRIPT_HOME: the manager holds an exclusive lock on
+  `api/server.lock` for its lifetime; a second one is refused (`JobHomeLockedError`).
 - Every state transition is written to the job history (`store.HistoryStore`). Only active
-  jobs are kept in memory; finished jobs are read back from the history, also after a
-  restart. Jobs a previous server process left queued/running become `interrupted`.
+  jobs (and finished jobs whose final write failed, until it succeeds) are kept in memory;
+  finished jobs are read back from the history, also after a restart. Jobs a previous
+  server process left queued/running become `interrupted`.
 - Retention runs on startup, on submit and after every job: finished job dirs beyond the
-  limits are deleted (only direct children of the jobs root, never an active job's dir) and
-  their history rows become `expired`.
+  limits are moved into `<jobs_dir>/.trash/` under the lock and deleted outside it (only
+  direct, non-symlink children of the jobs root; never an active job's dir, nor the job that
+  has just finished). Their history rows become `expired` and lose the result body.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import logging
@@ -27,7 +32,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from multiprocessing.process import BaseProcess
@@ -101,6 +106,10 @@ class JobStorageError(RuntimeError):
     """Not enough free disk space for a new job."""
 
 
+class JobHomeLockedError(RuntimeError):
+    """Another server process already uses this MUSICASCRIPT_HOME."""
+
+
 @dataclass
 class Job:
     id: str
@@ -170,6 +179,16 @@ def list_output_files(job_dir: Path) -> list[str]:
     return sorted(out)
 
 
+def is_job_dir(jobs_dir: Path, d: Path) -> bool:
+    """`d` is a real (non-symlink) directory directly inside the jobs root, named like a job."""
+    if not JOB_ID_RE.match(d.name) or d.parent != jobs_dir:
+        return False
+    try:
+        return not d.is_symlink() and d.is_dir() and d.resolve().parent == jobs_dir.resolve()
+    except OSError:
+        return False
+
+
 def _sha256(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -188,22 +207,39 @@ class JobManager:
         self.settings = settings
         # Everything written to the history is redacted: no local paths in stored data.
         self.redact: Callable[[Any], Any] = redact or Redactor(settings)
-        self._jobs: dict[str, Job] = {}  # active (queued / running) jobs only
+        self._jobs: dict[str, Job] = {}  # active (queued / running) jobs
+        # finished jobs whose final history write failed; retried, served from memory meanwhile
+        self._unsaved: dict[str, Job] = {}
         self._lock = threading.Lock()
+        _private_dir(settings.jobs_dir.parent)
+        _private_dir(settings.jobs_dir)
+        self._home_lock = _lock_home(settings.jobs_dir.parent / "server.lock")
+        try:
+            self.store = HistoryStore(settings.history_path)
+            now = time.time()
+            self.store.mark_interrupted(now, _INTERRUPTED)
+            # rows whose directory disappeared (deleted by hand, older retention) are expired
+            gone = [
+                jid
+                for jid in self.store.timestamps()
+                if not is_job_dir(settings.jobs_dir, settings.jobs_dir / jid)
+            ]
+            self.store.mark_expired(gone, now)
+            self._empty_trash(list(self._trash_dir.iterdir()) if self._trash_dir.is_dir() else [])
+            with self._lock:
+                trash = self._prune()
+            self._empty_trash(trash)
+        except BaseException:
+            self._home_lock.close()
+            raise
         self._pool = ThreadPoolExecutor(
             max_workers=settings.max_running_jobs, thread_name_prefix="musica-job"
         )
         self._mp = multiprocessing.get_context("spawn")
-        _private_dir(settings.jobs_dir.parent)
-        _private_dir(settings.jobs_dir)
-        self.store = HistoryStore(settings.history_path)
-        now = time.time()
-        self.store.mark_interrupted(now, _INTERRUPTED)
-        # rows whose directory disappeared (deleted by hand, older retention) are expired
-        gone = [jid for jid in self.store.timestamps() if not (settings.jobs_dir / jid).is_dir()]
-        self.store.mark_expired(gone, now)
-        with self._lock:
-            self._prune()
+
+    @property
+    def _trash_dir(self) -> Path:
+        return self.settings.jobs_dir / ".trash"
 
     # ------------------------------------------------------------ public API
     def submit(self, kind: JobKind, payload: dict[str, Any]) -> Job:
@@ -211,12 +247,14 @@ class JobManager:
             self.settings.render_timeout_s if kind == "render" else self.settings.compose_timeout_s
         )
         with self._lock:
+            trash = self._safe_prune(reserve=1)
+        self._empty_trash(trash)  # before the free-space check
+        with self._lock:
             active = len(self._jobs)
             if active >= self.settings.max_pending_jobs:
                 raise JobLimitError(
                     f"too many active jobs ({active}); limit is {self.settings.max_pending_jobs}"
                 )
-            self._prune(reserve=1)
             if shutil.disk_usage(self.settings.jobs_dir).free < self.settings.min_free_bytes:
                 raise JobStorageError("not enough free disk space for a new job")
             job_id = uuid.uuid4().hex
@@ -238,18 +276,21 @@ class JobManager:
         return job
 
     def get(self, job_id: str) -> Job | None:
-        """An active job, or a finished one from the history (also from earlier runs)."""
+        """An active job, or a finished one from the history (also from earlier runs).
+        In-memory state wins over the database."""
         if not JOB_ID_RE.match(job_id):
             return None
         # under the lock: a job's final state and the retention pass after it appear together
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._jobs.get(job_id) or self._unsaved.get(job_id)
             row = None if job is not None else self.store.get(job_id)
         if job is not None:
             return job
         return self._from_row(row) if row else None
 
     def history(self, **query: Any) -> tuple[int, list[dict[str, Any]]]:
+        with self._lock:
+            self._flush_unsaved()
         return self.store.query(**query)
 
     def cancel(self, job: Job) -> None:
@@ -265,7 +306,10 @@ class JobManager:
             if j.status not in FINAL:
                 self.cancel(j)
         self._pool.shutdown(wait=True, cancel_futures=True)
+        with self._lock:
+            self._flush_unsaved()
         self.store.close()
+        self._home_lock.close()  # releases the flock
 
     # ------------------------------------------------------------ internals
     def _row(self, job: Job) -> dict[str, Any]:
@@ -317,16 +361,22 @@ class JobManager:
             job.done.set()
         return job
 
-    def _persist(self, job: Job) -> None:
+    def _persist(self, job: Job) -> bool:
         try:
             self.store.upsert(self._row(job))
         except sqlite3.Error:  # keep the job going; the history misses this transition
             log.exception("could not write job %s to the history", job.id)
+            return False
+        return True
 
-    def _finish(self, job: Job, status: JobStatus) -> None:
+    def _flush_unsaved(self) -> None:
         # caller holds self._lock
-        job.status = status
-        job.finished_at = time.time()
+        for jid, job in list(self._unsaved.items()):
+            if self._persist(job):
+                del self._unsaved[jid]
+
+    def _bookkeep(self, job: Job) -> None:
+        """Fill the history fields of a finished job from its directory and result."""
         job.files = list_output_files(job.dir)
         job.bytes = _tree_bytes(job.dir)
         summary = mix_analysis(job.result)
@@ -337,10 +387,22 @@ class JobManager:
                 job.iterations = job.result["iterations"]
             else:
                 job.iterations = _iteration_on_disk(job.dir)
+            job.source_hash = None
             piece = job.dir / "piece.msc"
             if piece.is_file() and not piece.is_symlink():
                 job.source_hash = _sha256(piece.read_text(encoding="utf-8"))
-        self._persist(job)
+
+    def _finish(self, job: Job, status: JobStatus) -> None:
+        # caller holds self._lock. Never raises: the job always leaves the active set and
+        # `done` is always set, even if bookkeeping or the history write fails.
+        job.status = status
+        job.finished_at = time.time()
+        try:
+            self._bookkeep(job)
+        except Exception:
+            log.exception("could not collect the history fields of job %s", job.id)
+        if not self._persist(job):
+            self._unsaved[job.id] = job
         self._jobs.pop(job.id, None)
         job.done.set()
 
@@ -351,6 +413,22 @@ class JobManager:
             job.status = "running"
             job.started_at = time.time()
             self._persist(job)
+        outcome: JobStatus = "failed"
+        try:
+            outcome = self._run(job)
+        except Exception as e:  # never leave a job `running` with `done` unset
+            log.exception("job %s supervisor failed", job.id)
+            job.error = {"type": type(e).__name__, "message": str(e)[:2000]}
+            outcome = "failed"
+        finally:
+            with self._lock:
+                self._finish(job, outcome)
+                # the job that just finished is exempt: it alone may exceed a byte limit
+                trash = self._safe_prune(exempt={job.id})
+            self._empty_trash(trash)
+
+    def _run(self, job: Job) -> JobStatus:
+        """Run the worker process to its end; returns the outcome."""
         proc = self._mp.Process(
             target=worker.run,
             args=(job.kind, str(job.dir), job.payload, os.getpid(), job.timeout_s),
@@ -359,74 +437,92 @@ class JobManager:
         try:
             proc.start()
         except OSError as e:
-            with self._lock:
-                job.error = {"type": "WorkerStartError", "message": str(e)}
-                self._finish(job, "failed")
-            return
+            job.error = {"type": "WorkerStartError", "message": str(e)}
+            return "failed"
         job.pid = proc.pid
         deadline = time.monotonic() + job.timeout_s
         outcome: JobStatus | None = None
-        while proc.is_alive():
-            if job.cancel_requested.is_set():
-                outcome = "cancelled"
-            elif time.monotonic() > deadline:
-                outcome = "timed_out"
-            if outcome:
+        try:
+            while proc.is_alive():
+                if job.cancel_requested.is_set():
+                    outcome = "cancelled"
+                elif time.monotonic() > deadline:
+                    outcome = "timed_out"
+                if outcome:
+                    break
+                proc.join(0.05)
+        finally:
+            if proc.is_alive():
                 _stop(proc)
-                break
-            proc.join(0.05)
-        with self._lock:
-            if outcome == "cancelled":
-                job.error = {"type": "Cancelled", "message": "job cancelled by request"}
-            elif outcome == "timed_out":
-                job.error = {
-                    "type": "Timeout",
-                    "message": f"job exceeded its {job.timeout_s:g} s wall-clock limit",
-                }
-            else:
-                outcome = self._collect(job, proc.exitcode)
-            self._finish(job, outcome)
-            self._prune()
+        if outcome == "cancelled":
+            job.error = {"type": "Cancelled", "message": "job cancelled by request"}
+            return outcome
+        if outcome == "timed_out":
+            job.error = {
+                "type": "Timeout",
+                "message": f"job exceeded its {job.timeout_s:g} s wall-clock limit",
+            }
+            return outcome
+        return self._collect(job, proc.exitcode)
 
-    def _prune(self, reserve: int = 0) -> None:
-        """Delete finished job dirs beyond the retention limits, oldest first, and mark their
-        history rows `expired`. Caller holds self._lock.
+    def _safe_prune(self, reserve: int = 0, exempt: Iterable[str] = ()) -> list[Path]:
+        # caller holds self._lock; retention problems must not fail a submit or a job
+        try:
+            self._flush_unsaved()
+            return self._prune(reserve, exempt)
+        except Exception:
+            log.exception("retention pass failed")
+            return []
+
+    def _prune(self, reserve: int = 0, exempt: Iterable[str] = ()) -> list[Path]:
+        """Pick finished job dirs beyond the retention limits, oldest first, move them into the
+        trash dir and mark their history rows `expired`. Caller holds self._lock and deletes
+        the returned trash paths after releasing it (`_empty_trash`).
 
         Only direct, non-symlink children of the jobs root named like a job id are candidates
-        (dirs left by older versions without a history row included, aged by mtime). Active
-        jobs - in memory, or queued/running in the history (e.g. another server process) - are
-        never touched and not counted. `reserve` keeps room for jobs about to be created."""
+        (dirs left by older versions without a history row included, aged by mtime). Never
+        touched and not counted: active jobs, finished jobs not yet saved to the history and
+        rows still queued/running in the history. `exempt` ids (the job that has just
+        finished) count towards the limits but are never deleted. `reserve` keeps room for
+        jobs about to be created."""
         s = self.settings
         root = s.jobs_dir
-        root_real = root.resolve()
+        skip = set(self._jobs) | set(self._unsaved)
+        keep = set(exempt)
         known = self.store.timestamps()
         entries: list[tuple[float, Path, int]] = []
         for d in root.iterdir():
-            if d.name in self._jobs or not JOB_ID_RE.match(d.name):
-                continue
-            if d.is_symlink() or not d.is_dir() or d.resolve().parent != root_real:
+            if d.name in skip or not is_job_dir(root, d):
                 continue
             info = known.get(d.name)
             if info is not None and info[0] in ACTIVE:
                 continue
-            ts = info[1] if info is not None else d.stat().st_mtime
-            entries.append((ts, d, _tree_bytes(d)))
+            if info is not None:
+                ts, size = info[1], info[2]
+            else:
+                ts, size = d.stat().st_mtime, None
+            entries.append((ts, d, size if size is not None else _tree_bytes(d)))
         entries.sort(key=lambda e: e[0])  # oldest first
         count = len(entries)
         total = sum(e[2] for e in entries)
         now = time.time()
         expired: list[str] = []
+        trash: list[Path] = []
         for ts, d, size in entries:
-            if (
+            if d.name in keep or (
                 count + reserve <= s.max_retained_jobs
                 and (s.max_jobs_bytes is None or total <= s.max_jobs_bytes)
                 and (s.job_ttl_s is None or now - ts <= s.job_ttl_s)
             ):
                 continue
-            shutil.rmtree(d, ignore_errors=True)  # removes symlinks, never follows them
-            if d.exists():
-                log.warning("retention could not fully remove job %s", d.name)
+            _private_dir(self._trash_dir)
+            target = self._trash_dir / f"{d.name}-{uuid.uuid4().hex[:8]}"
+            try:
+                d.rename(target)  # same file system: atomic, fast; deleted outside the lock
+            except OSError:
+                log.warning("retention could not move job %s", d.name)
                 continue
+            trash.append(target)
             count -= 1
             total -= size
             if d.name in known:
@@ -436,18 +532,55 @@ class JobManager:
                 self.store.mark_expired(expired, now)
             except sqlite3.Error:
                 log.exception("could not mark pruned jobs as expired")
+        return trash
+
+    def _empty_trash(self, paths: Iterable[Path]) -> None:
+        """Delete trash entries (outside self._lock). Only children of the trash dir."""
+        trash = self._trash_dir
+        for p in paths:
+            if p.parent != trash:
+                continue
+            if p.is_symlink() or not p.is_dir():
+                p.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(p, ignore_errors=True)  # removes symlinks, never follows them
+        try:
+            trash.rmdir()  # only if empty
+        except OSError:
+            pass
 
     @staticmethod
     def _collect(job: Job, exitcode: int | None) -> JobStatus:
         res, err = job.dir / worker.RESULT, job.dir / worker.ERROR
-        if res.is_file():
-            job.result = json.loads(res.read_text(encoding="utf-8"))
-            return "completed"
-        if err.is_file():
-            job.error = json.loads(err.read_text(encoding="utf-8"))
-        else:
-            job.error = {"type": "WorkerExit", "message": f"worker exited with code {exitcode}"}
+        try:
+            if res.is_file():
+                job.result = json.loads(res.read_text(encoding="utf-8"))
+                return "completed"
+            if err.is_file():
+                job.error = json.loads(err.read_text(encoding="utf-8"))
+                return "failed"
+        except (OSError, ValueError) as e:
+            job.result = None
+            job.error = {"type": "WorkerResultError", "message": f"unreadable job output: {e}"}
+            return "failed"
+        job.error = {"type": "WorkerExit", "message": f"worker exited with code {exitcode}"}
         return "failed"
+
+
+def _lock_home(path: Path) -> Any:
+    """Exclusive, non-blocking flock held for the manager's lifetime (released on close or
+    when the process dies). The fd is not inherited by job workers (O_CLOEXEC)."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    f = os.fdopen(fd, "r+")
+    try:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        f.close()
+        raise JobHomeLockedError(
+            "another MusicaScript server is already using this MUSICASCRIPT_HOME; "
+            "stop it first or set MUSICASCRIPT_HOME to a different directory"
+        ) from e
+    return f
 
 
 def _private_dir(p: Path) -> None:

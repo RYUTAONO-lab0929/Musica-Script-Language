@@ -15,8 +15,13 @@ from typing import Any
 import pytest
 from test_api import FAKE_KEY, LONG_SRC, _forbidden_strings, _make_client, _wait, _wait_running
 
+from musicascript.api import Settings, create_app
+from musicascript.api import jobs as jobs_mod
 from musicascript.api import store as store_mod
+from musicascript.api.jobs import JobHomeLockedError, JobManager
+from musicascript.api.security import Redactor
 from musicascript.api.store import HistoryStore, HistoryStoreError
+from musicascript.cli import main
 
 DAY = 24 * 3600.0
 
@@ -217,13 +222,20 @@ def test_history_list_filter_and_pagination(tmp_path: Path, home: Path) -> None:
 
 # ---------------------------------------------------------------- retention
 def test_retention_by_size_on_startup(tmp_path: Path, home: Path) -> None:
-    old, mid, new = (_seed(tmp_path, n, _bytes=1000) for n in (1, 2, 3))
+    res = {"analysis": {"rms_dbfs": -20.0}}
+    old, mid, new = (
+        _seed(tmp_path, n, _bytes=1000, result=res, analysis_summary={"rms_dbfs": -20.0})
+        for n in (1, 2, 3)
+    )
     with _make_client(tmp_path, max_jobs_bytes=2500) as c:
         jobs_dir = _jobs_dir(tmp_path)
         assert not (jobs_dir / old).exists()
         assert (jobs_dir / mid).is_dir() and (jobs_dir / new).is_dir()
         j = c.get(f"/jobs/{old}").json()
         assert j["status"] == "expired" and j["expired_at"] is not None
+        # the result body goes with the files (bounded DB growth); the summary stays
+        assert j["result"] is None and j["analysis_summary"] == {"rms_dbfs": -20.0}
+        assert c.get(f"/jobs/{mid}").json()["result"] == res
         assert c.get(f"/jobs/{old}/files/mix.wav").status_code == 404
         listed = {x["id"]: x for x in c.get("/jobs").json()["jobs"]}
         assert listed[old]["files"] == [] and listed[mid]["files"] == ["mix.wav"]
@@ -272,13 +284,18 @@ def test_retention_after_job_never_touches_running_job(
         _wait_running(c, long_id)
         running_dir = _jobs_dir(tmp_path) / long_id
         (running_dir / "partial.bin").write_bytes(b"0" * 10_000)
+        # an older finished job, written while the server runs (after its startup pass)
+        old = _seed(tmp_path, 9, _bytes=1000)
         quick = _wait(
             c, c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"]
         )
-        # the quick job finished, then retention ran (limit 0 bytes): its own dir is gone,
-        # the running job's dir is untouched
-        assert quick["status"] == "expired"
-        assert not (_jobs_dir(tmp_path) / quick["id"]).exists()
+        # the quick job finished, then retention ran (limit 0 bytes): the older job is gone,
+        # the job that just finished is exempt from that pass, the running job is untouched
+        assert quick["status"] == "completed"
+        assert (_jobs_dir(tmp_path) / quick["id"] / "mix.wav").is_file()
+        assert c.get(f"/jobs/{old}").json()["status"] == "expired"
+        assert not (_jobs_dir(tmp_path) / old).exists()
+        assert not (_jobs_dir(tmp_path) / ".trash").exists()  # deleted, not just moved
         assert (running_dir / "partial.bin").is_file()
         assert c.get(f"/jobs/{long_id}").json()["status"] == "running"
         assert c.post(f"/jobs/{long_id}/cancel").json()["status"] == "cancelled"
@@ -386,3 +403,138 @@ def test_store_wal_and_forward_migration(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(store_mod, "MIGRATIONS", list(v2[:1]))
     with pytest.raises(HistoryStoreError, match="schema version 2"):
         HistoryStore(db)  # written by a newer version: refused, not downgraded
+
+
+# ---------------------------------------------------------------- review fixes (PR #56)
+def _manager(tmp_path: Path, **kw: Any) -> JobManager:
+    return JobManager(Settings(jobs_dir=_jobs_dir(tmp_path), **kw))
+
+
+def test_one_server_per_home(tmp_path: Path, home: Path) -> None:
+    """A second server must not mark the first one's running jobs interrupted or prune them."""
+    first = _manager(tmp_path, max_retained_jobs=0)
+    try:
+        job = first.submit("render", {"source": LONG_SRC, "sample_rate": 22050})
+        t0 = time.monotonic()
+        while job.status != "running":
+            assert time.monotonic() - t0 < 60
+            time.sleep(0.05)
+        with pytest.raises(JobHomeLockedError, match="already using this MUSICASCRIPT_HOME"):
+            _manager(tmp_path, max_retained_jobs=0)
+        with pytest.raises(JobHomeLockedError):
+            create_app(Settings(jobs_dir=_jobs_dir(tmp_path)))
+        assert [r["status"] for r in _db_rows(tmp_path)] == ["running"]
+        assert (_jobs_dir(tmp_path) / job.id).is_dir()
+        first.cancel(job)
+        assert job.done.wait(15) and job.status == "cancelled"
+    finally:
+        first.shutdown()
+    second = _manager(tmp_path)  # the lock is released on shutdown
+    try:
+        again = second.get(job.id)
+        assert again is not None and again.status == "cancelled"
+    finally:
+        second.shutdown()
+
+
+def test_final_history_write_failure_keeps_job_in_memory(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = _manager(tmp_path, max_jobs_bytes=0)
+    try:
+        real = m.store.upsert
+
+        def flaky(row: dict[str, Any]) -> None:
+            if row["status"] not in ("queued", "running"):
+                raise sqlite3.OperationalError("disk I/O error")
+            real(row)
+
+        monkeypatch.setattr(m.store, "upsert", flaky)
+        job = m.submit("render", {"source": "piece {", "sample_rate": 22050})
+        assert job.done.wait(60)
+        got = m.get(job.id)
+        assert got is job and got.status == "failed"  # memory wins over the stale row
+        assert [r["status"] for r in _db_rows(tmp_path)] == ["running"]
+        assert (_jobs_dir(tmp_path) / job.id).is_dir()  # unsaved: never pruned
+        monkeypatch.setattr(m.store, "upsert", real)
+        m.history()  # retries the write
+        assert [r["status"] for r in _db_rows(tmp_path)] == ["failed"]
+        assert m.get(job.id) is not job  # now read back from the history
+    finally:
+        m.shutdown()
+
+
+def test_bookkeeping_and_supervisor_errors_still_finish_job(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_: Any) -> Any:
+        raise OSError("unreadable job dir")
+
+    m = _manager(tmp_path)
+    try:
+        monkeypatch.setattr(jobs_mod, "list_output_files", boom)
+        job = m.submit("render", {"source": "piece {", "sample_rate": 22050})
+        assert job.done.wait(60) and job.status == "failed"
+        monkeypatch.setattr(JobManager, "_collect", staticmethod(boom))
+        job2 = m.submit("render", {"source": "piece {", "sample_rate": 22050})
+        assert job2.done.wait(60) and job2.status == "failed"
+        assert job2.error is not None and job2.error["type"] == "OSError"
+        assert {r["status"] for r in _db_rows(tmp_path)} == {"failed"}
+    finally:
+        m.shutdown()
+
+
+def test_leftover_trash_cleaned_on_startup(tmp_path: Path, home: Path) -> None:
+    trash = _jobs_dir(tmp_path) / ".trash"
+    (trash / ("a" * 32 + "-1")).mkdir(parents=True)
+    (trash / ("a" * 32 + "-1") / "mix.wav").write_bytes(b"0")
+    precious = tmp_path / "precious"
+    precious.mkdir()
+    (precious / "keep.txt").write_text("keep")
+    (trash / "link").symlink_to(precious, target_is_directory=True)
+    with _make_client(tmp_path):
+        assert not trash.exists()
+        assert (precious / "keep.txt").is_file()
+
+
+def test_history_files_are_private(tmp_path: Path, home: Path, hello_src: str) -> None:
+    with _make_client(tmp_path) as c:
+        _wait(c, c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"])
+        db = _db(tmp_path)
+        files = [db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")]
+        assert all(f.exists() for f in files)
+        for f in [*files, db.with_name("server.lock")]:
+            assert f.stat().st_mode & 0o777 == 0o600, f
+
+
+def test_redactor_keys_file_urls_and_user_homes(tmp_path: Path, home: Path) -> None:
+    r = Redactor(Settings(jobs_dir=home / "api" / "jobs"))
+    assert r({"/Users/someone/a/b.wav": 1}) == {"<path>": 1}
+    assert r("see file:///opt/x/y.wav now") == "see <path> now"
+    assert r("open ~alice/Music/a.wav") == "open <path>"
+    assert r("open ~/a.wav") == "open <path>"
+    for keep in ("about ~5/8 of the bar", "meter 3/4", "stems/a.wav"):
+        assert r(keep) == keep
+
+
+def test_retention_flags_must_be_finite() -> None:
+    for flag in ("--max-jobs-gib", "--job-ttl-days"):
+        for bad in ("nan", "inf", "-1"):
+            assert main(["serve", flag, bad]) == 2, (flag, bad)
+
+
+def test_rehydrated_symlinked_job_dir_not_served(
+    tmp_path: Path, home: Path, hello_src: str
+) -> None:
+    with _make_client(tmp_path) as c:
+        job_id = _wait(
+            c, c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"]
+        )["id"]
+    job_dir = _jobs_dir(tmp_path) / job_id
+    elsewhere = tmp_path / "elsewhere"
+    job_dir.rename(elsewhere)
+    job_dir.symlink_to(elsewhere, target_is_directory=True)
+    with _make_client(tmp_path) as c:
+        assert c.get(f"/jobs/{job_id}/files/mix.wav").status_code == 404
+        assert c.post("/analyze", json={"job_id": job_id}).status_code in (404, 409)
+    assert (elsewhere / "mix.wav").is_file()  # retention did not follow the link either

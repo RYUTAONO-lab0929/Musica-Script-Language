@@ -12,6 +12,7 @@ import importlib.metadata
 import importlib.util
 import ipaddress
 import json
+import math
 import platform
 import re
 import shutil
@@ -51,6 +52,7 @@ from .jobs import (
     JobLimitError,
     JobManager,
     JobStorageError,
+    is_job_dir,
     mix_analysis,
 )
 from .models import AnalyzeBody, ComposeBody, RenderBody, SourceBody
@@ -192,6 +194,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def resolve_job_file(job: Job, rel: str) -> Path:
         parts = rel.split("/")
         if not SERVABLE_FILE_RE.match(rel) or any(p in ("", ".", "..") for p in parts):
+            raise HTTPException(404, "no such file")
+        # a job dir read back from the history must still be a real, direct child of the root
+        if not is_job_dir(cfg.jobs_dir, job.dir):
             raise HTTPException(404, "no such file")
         base = job.dir.resolve()
         target = base.joinpath(*parts)
@@ -488,6 +493,9 @@ def serve(
 
     if not is_loopback(host):
         raise ValueError(f"refusing to bind {host!r}: the API is local-only (use 127.0.0.1)")
+    for name, v in (("max_jobs_gib", max_jobs_gib), ("job_ttl_days", job_ttl_days)):
+        if v is not None and (not math.isfinite(v) or v < 0):
+            raise ValueError(f"{name} must be a finite number >= 0 (0 = no limit)")
     unknown = set(enabled_providers) - set(AI_PROVIDERS)
     if unknown:
         raise ValueError(f"unknown provider(s): {', '.join(sorted(unknown))}")

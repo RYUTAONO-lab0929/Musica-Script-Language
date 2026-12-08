@@ -10,6 +10,7 @@ forward and a database written by a newer version is refused.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Iterable, Iterator, Sequence
@@ -117,12 +118,12 @@ class HistoryStore:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = threading.Lock()
+        # Create the file 0600 before SQLite opens it: SQLite gives the -wal / -shm sidecars
+        # the database file's mode. Existing files (and sidecars) are tightened too.
+        os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+        _chmod_private(path)
         self._con = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._con.row_factory = sqlite3.Row
-        try:
-            path.chmod(0o600)  # job history is private to the user
-        except OSError:
-            pass
         try:
             with self._lock:
                 self._con.execute("PRAGMA busy_timeout=5000")
@@ -131,6 +132,8 @@ class HistoryStore:
         except BaseException:
             self._con.close()
             raise
+        for suffix in ("-wal", "-shm"):
+            _chmod_private(path.with_name(path.name + suffix))
 
     def close(self) -> None:
         with self._lock:
@@ -167,7 +170,9 @@ class HistoryStore:
     def mark_expired(self, ids: Iterable[str], now: float) -> None:
         with self._lock, _tx(self._con):
             self._con.executemany(
-                "UPDATE jobs SET status = 'expired', expired_at = ?, files = '[]' WHERE id = ?",
+                # the result body goes with the files (bounded DB growth); the summary stays
+                "UPDATE jobs SET status = 'expired', expired_at = ?, files = '[]', result = NULL "
+                "WHERE id = ?",
                 [(now, i) for i in ids],
             )
 
@@ -177,14 +182,14 @@ class HistoryStore:
             row = self._con.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return _decode(row) if row else None
 
-    def timestamps(self) -> dict[str, tuple[str, float]]:
-        """id -> (status, finished_at or created_at) for every job not yet expired."""
+    def timestamps(self) -> dict[str, tuple[str, float, int | None]]:
+        """id -> (status, finished_at or created_at, bytes) for every job not yet expired."""
         with self._lock:
             rows = self._con.execute(
-                "SELECT id, status, COALESCE(finished_at, created_at) FROM jobs "
+                "SELECT id, status, COALESCE(finished_at, created_at), bytes FROM jobs "
                 "WHERE status != 'expired'"
             ).fetchall()
-        return {r[0]: (r[1], float(r[2])) for r in rows}
+        return {r[0]: (r[1], float(r[2]), r[3]) for r in rows}
 
     def query(
         self,
@@ -218,6 +223,14 @@ class HistoryStore:
                 [*args, limit, offset],
             ).fetchall()
         return total, [_decode(r) for r in rows]
+
+
+def _chmod_private(p: Path) -> None:
+    try:
+        if p.exists() and not p.is_symlink() and p.stat().st_mode & 0o077:
+            p.chmod(0o600)  # job history is private to the user
+    except OSError:
+        pass
 
 
 def _encode(col: str, v: Any) -> Any:

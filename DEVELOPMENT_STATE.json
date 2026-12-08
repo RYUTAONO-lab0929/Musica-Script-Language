@@ -1,8 +1,8 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T00:55:00+09:00",
-  "current_milestone": "M3/M4/M5",
+  "updated_at": "2026-12-09T02:10:00+09:00",
+  "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
     "max_parallel_agents": 4,
@@ -10,34 +10,36 @@
   },
   "locks": [
     {
-      "issue": "#13 MS-031",
+      "issue": "#14 MS-032",
       "worker": "theory agent",
-      "branch": "feat/13-common-practice-rules",
-      "started_at": "2026-12-09T00:55:00+09:00",
-      "heartbeat": "2026-12-09T00:55:00+09:00"
+      "branch": "feat/14-posttonal-tools",
+      "pr": 55,
+      "state": "fixing review (isorhythm false positives, serial P->R elision)",
+      "started_at": "2026-12-09T01:20:00+09:00",
+      "heartbeat": "2026-12-09T02:10:00+09:00"
     },
     {
-      "issue": "#11 MS-023",
+      "issue": "#44 MS-070a",
+      "worker": "backend agent",
+      "branch": "feat/44-job-history",
+      "pr": 56,
+      "state": "fixing review (server lock, final persist failure, prune under lock)",
+      "started_at": "2026-12-09T01:30:00+09:00",
+      "heartbeat": "2026-12-09T02:10:00+09:00"
+    },
+    {
+      "issue": "#6 MS-014",
+      "worker": "qa agent",
+      "branch": "test/6-property-tests",
+      "started_at": "2026-12-09T01:50:00+09:00",
+      "heartbeat": "2026-12-09T02:10:00+09:00"
+    },
+    {
+      "issue": "#22 MS-042",
       "worker": "dsp agent",
-      "branch": "feat/11-spatial-audio",
-      "started_at": "2026-12-09T00:55:00+09:00",
-      "heartbeat": "2026-12-09T00:55:00+09:00"
-    },
-    {
-      "issue": "#21 MS-041",
-      "worker": "assets agent",
-      "branch": "feat/21-sample-analysis-search",
-      "started_at": "2026-12-09T00:55:00+09:00",
-      "heartbeat": "2026-12-09T00:55:00+09:00"
-    },
-    {
-      "issue": "IMSLP dataset (no issue; user request)",
-      "worker": "datasets agent",
-      "branch": "feat/imslp-metadata-collector",
-      "pr": 47,
-      "state": "fixing independent review findings (redirect robots bypass, circuit breaker, error wrapping, exFAT, opt-in downloads)",
-      "started_at": "2026-12-09T00:00:00+09:00",
-      "heartbeat": "2026-12-09T00:55:00+09:00"
+      "branch": "feat/22-audio-material",
+      "started_at": "2026-12-09T02:10:00+09:00",
+      "heartbeat": "2026-12-09T02:10:00+09:00"
     }
   ],
   "issues": {
@@ -73,7 +75,7 @@
     ]
   },
   "evidence": {
-    "tests": "349 passed (pytest -m 'not local_only') on PR #46 head 889211f, merged to main 2026-12-09; 4 local_only AU tests passed with macOS system AUs only",
+    "tests": "main f729c5c CI green (pytest -m 'not local_only'); PR #51 head 409 passed, PR #53 head 496 passed",
     "lint": "ruff check + format clean; mypy src clean",
     "first_render": {
       "source": "examples/hello.msc",
@@ -84,7 +86,9 @@
       "midi_used": false
     },
     "real_llm_compose": "docs/evidence/9-real-llm-compose.md (ai_generated=true, 1 iteration, 30 s, peak -1.0 dBFS, RMS -16.5 dBFS, silence 0)",
-    "imslp_metadata": "External SSD only (not in repo). Bach + Machaut: 1,278 works parsed, 24,491 file records (21,248 score / 2,283 recording / 927 MIDI / 33 other), ~4,750 with imageinfo so far; 0 files downloaded (robots.txt disallows /images/). See docs/datasets/IMSLP.md on PR #47."
+    "imslp_metadata": "External SSD only. Bach + Machaut: 1,278 works, 24,491 file records (21,248 score / 2,283 recording / 927 MIDI / 33 other); imageinfo collection resumed after PR #54 (~8,200 files still pending at 02:10 JST); 0 files downloaded (robots.txt disallows /images/).",
+    "spatial": "PR #51: ring8 rotating source 99.98% energy on target channel; constant power |Σg²−1| ≤ 4.4e-16; distance 1/max(r,1m) (-6.02 dB/doubling); legacy fixtures bit-identical on macOS",
+    "sample_analysis": "PR #53: synthetic-signal measurements in docs/SAMPLE_ANALYSIS.md; 8ch/192k/60s FLAC peak RSS 505 MB (was 2.4 GB)"
   },
   "environment": {
     "python": "3.12 (uv)",

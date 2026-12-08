@@ -56,6 +56,19 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
      or presets elsewhere gets "operation not permitted" (it may then fail; that is
      reported as unavailable). Reads are not restricted. `sandbox-exec` is deprecated by
      Apple; if it is missing, plugin jobs fail rather than run unconfined.
+   - **What the confinement does NOT cover (macOS):**
+     - *Out-of-process AUv3.* The AU host asks for in-process loading
+       (`kAudioComponentInstantiation_LoadInProcess`). AUv2 plugins always load in-process.
+       An AUv3 app extension may still be loaded by the system as a separate extension
+       process. That process is outside the worker's sandbox profile and outside its
+       process group, so neither the write confinement nor the SIGKILL-on-timeout applies
+       to it; the system tears it down when the worker exits. Each AU plugin entry in the
+       render report has `au_loaded_in_process` (true/false, or null when the OS does not
+       say), so an out-of-process load is visible.
+     - *Preferences.* `CFPreferences` / `NSUserDefaults` writes are performed by `cfprefsd`
+       via Mach IPC, not by the worker, so a plugin can still change its own preference
+       domain. File writes made directly by plugin code are the only writes that are
+       confined.
    - **Other platforms:** no write confinement (only the environment/HOME redirection
      above); the report's `plugin_isolation` field says which mode was used.
    - **Data path:** audio crosses the process boundary as float32 `.npy` files in the job

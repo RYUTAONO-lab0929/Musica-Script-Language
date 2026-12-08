@@ -23,6 +23,7 @@ from ..base import (
 from ..params import unique_keys
 
 INSTANTIATE_TIMEOUT_S = 20.0
+LOAD_IN_PROCESS = 2  # kAudioComponentInstantiation_LoadInProcess (AudioToolbox SDK constant)
 MAX_FRAMES = 4096
 _WRITABLE = 1 << 31
 
@@ -72,8 +73,11 @@ class AVFoundationBackend:
             done.set()
 
         a, b, m = spec.au_description
+        # Ask for in-process loading (kAudioComponentInstantiation_LoadInProcess). AUv2 always
+        # loads in-process; an AUv3 extension may still be loaded out-of-process, in which
+        # case it runs outside the worker's sandbox and process group (see ADR-0005).
         AV.AVAudioUnit.instantiateWithComponentDescription_options_completionHandler_(
-            (a, b, m, 0, 0), 0, completion
+            (a, b, m, 0, 0), LOAD_IN_PROCESS, completion
         )
         t0 = time.monotonic()
         while not done.is_set():
@@ -97,6 +101,9 @@ class AVFoundationPlugin:
         tree = node.AUAudioUnit().parameterTree()
         self._params = list(tree.allParameters() or []) if tree is not None else []
         self._by_id = {str(int(p.address())): p for p in self._params}
+        au = node.AUAudioUnit()
+        in_proc = au.isLoadedInProcess() if hasattr(au, "isLoadedInProcess") else None
+        self.host_info = {"au_loaded_in_process": None if in_proc is None else bool(in_proc)}
 
     def parameters(self) -> list[ParamInfo]:
         names = [str(p.displayName() or p.identifier() or "param") for p in self._params]

@@ -103,6 +103,7 @@ class _Ctx:
             "automated": res.automated,
             "seconds": round(res.seconds, 3),
         }
+        entry.update(res.host_info)
         if res.automated:
             entry["automation_step_frames"] = res.automation_step
         if role == "instrument":

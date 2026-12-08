@@ -301,3 +301,26 @@ def test_pan_is_a_balance_on_plugin_stereo_output(registry: dict[str, str]) -> N
                  executor=InProcessExecutor(_fake()))  # fmt: skip
     left, right = np.abs(res.mix[:, 0]).max(), np.abs(res.mix[:, 1]).max()
     assert right > 0.1 and left < 0.6 * right  # dry left is muted; reverb tail leaks a bit
+
+
+def test_stealing_never_moves_note_offs_of_finished_notes() -> None:
+    from musicascript.runtime.plugin.midi import EXTRA_CHANNELS
+
+    c = 2 ** (0.5 / 12)
+    k = len(EXTRA_CHANNELS)
+    notes = [NoteSpec(0.0, 1.0, 200 * 2 ** (i / 12) * c, 1) for i in range(k)]  # 0-1 s
+    notes += [NoteSpec(1.0, 2.0, 800 * 2 ** (i / 12) * c, 1) for i in range(k)]  # 1-3 s
+    notes.append(NoteSpec(2.0, 0.5, 3000 * c, 1))  # forces one steal at 2 s
+    plan = plan_midi(notes, 100, 400)
+    assert plan.stolen_voices == 1
+    first = {
+        (m.data[0] & 15, m.data[1])
+        for m in plan.messages
+        if m.data[0] & 0xF0 == 0x90 and m.frame == 0
+    }
+    offs = [
+        m.frame
+        for m in plan.messages
+        if m.data[0] & 0xF0 == 0x80 and (m.data[0] & 15, m.data[1]) in first
+    ]
+    assert len(offs) == k and set(offs) == {100}

@@ -78,6 +78,7 @@ class JobResult:
     midi: dict[str, Any] = field(default_factory=dict)
     automation_step: int = 0
     seconds: float = 0.0
+    host_info: dict[str, Any] = field(default_factory=dict)
 
     def meta(self) -> dict[str, Any]:
         return {
@@ -87,6 +88,7 @@ class JobResult:
             "midi": self.midi,
             "automation_step": self.automation_step,
             "seconds": self.seconds,
+            "host_info": self.host_info,
         }
 
     @classmethod
@@ -112,6 +114,7 @@ class JobResult:
             {str(k): v for k, v in dict(d.get("midi", {})).items()},
             int(d.get("automation_step", 0)),
             float(d.get("seconds", 0.0)),
+            {str(k): v for k, v in dict(d.get("host_info", {})).items()},
         )
 
 
@@ -155,8 +158,9 @@ def run_job(job: Job, backend: PluginBackend) -> JobResult:
         if not np.all(np.isfinite(audio)):
             raise PluginError(f"{job.device}: plugin produced NaN/Inf")
         step = int(getattr(plugin, "automation_step", 0)) if b.automation else 0
+        info = dict(getattr(plugin, "host_info", {}) or {})
         return JobResult(
-            infos, audio, backend.name, b.automated_keys, midi, step, time.monotonic() - t0
+            infos, audio, backend.name, b.automated_keys, midi, step, time.monotonic() - t0, info
         )
     finally:
         plugin.close()
@@ -338,9 +342,11 @@ class SubprocessExecutor:
                 ap = d / "audio_out.npy"
                 if ap.is_symlink():
                     raise ValueError("audio output is a symlink")
-                audio = np.load(ap, allow_pickle=False)
-                if audio.dtype != np.float32 or audio.shape != (job.n, 2):
+                mm = np.load(ap, mmap_mode="r", allow_pickle=False)
+                if mm.dtype != np.float32 or mm.shape != (job.n, 2):
                     raise ValueError("unexpected audio output")
+                audio = np.array(mm)  # copy only after the size is known to be right
+                del mm
             return JobResult.from_meta(meta, audio)
         except PluginError:
             raise

@@ -131,12 +131,13 @@ def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
             plan.overlapping_bent_notes += 1
             free = [c for c in EXTRA_CHANNELS if free_at[c] <= x.on]
             ch = min(free or EXTRA_CHANNELS, key=lambda c: (free_at[c], c))
-            if not free:  # steal the voice that ends first
-                old = [k for k in pending if k[0] == ch]
-                for k in old:
+            for k in [k for k in pending if k[0] == ch]:
+                if pending[k][0] > x.on:  # still sounding: steal it (end it now)
                     events.remove(pending.pop(k))
                     events.append((x.on, 0, bytes([0x80 | ch, k[1], 0])))
-                plan.stolen_voices += 1
+                    plan.stolen_voices += 1
+                else:  # already ended: its note-off stays where it is
+                    pending.pop(k)
             free_at[ch] = x.off
         else:
             ch = BASE_CHANNEL

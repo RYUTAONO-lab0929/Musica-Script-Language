@@ -50,6 +50,7 @@ Events/expressions:
 - `seq [item, ...]` where item = `<pitch>:<dur>` | `rest:<dur>` | `chord [<pitch>, ...]:<dur>` | `<name>` | `<call>`
 - `chord [...]:<dur>`
 - `tone <dur> [at <pitch>]` — a continuous sound gesture; compiles to a `synth` event, not a note.
+- `audio(...)` — playback of a registered audio asset (see Audio material); compiles to an `audio` event.
 - Calls: `transpose(s, 7st|-31c)`, `retrograde(s)`, `invert(s, <axis pitch>)`, `augment(s, k)`, `concat(a, b, ...)`, `loop(s, n)`.
 
 ## 4. Semantics
@@ -59,7 +60,7 @@ A tempo map converts beats to seconds: constant tempo, or a linear tempo ramp ov
 
 ### Pitch and tuning
 `frequency(name, cents, tuning)` (in `musicascript.tuning`) is the only place where note names become frequencies:
-- `edo(n)`: the 12 spelled names map to the nearest step of n-EDO relative to `a4`.
+- `edo(n)`: the 12 spelled names map to the nearest step of n-EDO relative to `a4`. A name exactly halfway between two steps (e.g. `D#4` in 19-EDO) takes the upper step, so the same spelling is always exactly an octave apart in adjacent octaves.
 - `ratios` / `cents`: one octave starting at C (step 0 = 1/1 or 0 c). Note names require 12 steps; other sizes use `^n`.
 Transformations operate on frequency (`transpose` multiplies by 2^(cents/1200); `invert` reflects geometrically around the axis), so they are tuning-neutral.
 
@@ -155,6 +156,43 @@ The standalone runtime pans by pairwise 2-D VBAP with constant power and attenua
 edge speakers over 30° around the middle of the gap. Granular voices with stereo `spread` are folded to mono before
 panning when a layout is declared (details: MUSIC_IR_SPEC "Spatial").
 
+### Audio material
+
+`audio(...)` is an event (after `at <time>:` or `repeat ...:`, or through a `let` name) that plays a registered
+audio asset (Music IR 0.4.0 `AudioEvent`). The asset is a registry id, never a path (MS291); without one, the part's
+`sampler` asset is used. Parts with a `plugin.*` instrument cannot hold audio events (MS294).
+
+```
+instrument kit = sampler(asset: "audio_0123456789abcdef0123")
+part beat on kit {
+  at 0b: audio(onset: 2, dur: 1b)                          // 3rd onset slice of the whole file
+  at 1b: audio(slice: 1, of: 8, dur: 1b, reverse: true)    // 2nd of 8 equal slices, backwards
+  at 2b: audio(offset: 1.2s, length: 0.5s, stretch: 1.5, pitch: 1.75)   // 7/4 up, 1.5x longer
+  at 4b: audio("audio_00000000000000000042", length: 0.4s, loop: true, xfade: 30ms, dur: 4b)
+}
+```
+
+| Argument | Value | Meaning |
+|---|---|---|
+| (first) / `asset:` | string | registry id (`musica assets list --kind audio`) |
+| `dur:` | s, ms, b | sounding duration in the piece (beats measured at the event). May be omitted only with `length:` and no slicing or looping: then `length × stretch / rate` |
+| `offset:`, `length:` | s, ms | region of the asset (asset time; beats are rejected) |
+| `onset: n` | integer | n-th onset slice of the region (0-based; detected when rendering) |
+| `slice: n` + `of: k` / `cuts: [t, ...]` | integer | n-th of k equal slices / slices between cut times (s or ms from the region start) |
+| `reverse:`, `loop:` | `true` / `false` | play backwards / repeat until `dur` |
+| `xfade:` | s, ms | loop crossfade (default 10 ms) |
+| `stretch:` | number 1/16..16 | duration factor, pitch kept |
+| `pitch:` | `c`, `st` or a ratio | pitch shift, duration kept: `350c`, `-2st`, `1.5` (= 701.955 c); ±4800 c. A bare number is always a frequency ratio: `pitch: 2` is an octave, not 2 semitones (warning MS297 for bare whole numbers ≥ 2) |
+| `rate:` | number 1/16..16 | varispeed (pitch and speed together) |
+| `gain:` | dB | −120..24 |
+| `fade_in:`, `fade_out:` | s, ms | edge fades (default 2 ms) |
+| `fade:` | `equal_power` / `linear` | fade and loop-crossfade shape |
+| `vel` | 0..1 | as for notes (amplitude factor) |
+
+Overlap two events with a matching fade-out / fade-in to crossfade them (`linear` for the same recording,
+`equal_power` for unrelated material). `rate × pitch ratio` must stay in 1/16..16. Algorithms, measured accuracy and
+artefacts: MUSIC_IR_SPEC "Audio material".
+
 ## 5. Limits (enforced by the compiler)
 
 | Limit | Value |
@@ -190,6 +228,13 @@ panning when a layout is declared (details: MUSIC_IR_SPEC "Spatial").
 | MS286 | bus control names no effect of that bus, or an ambiguous one (use `<kind>_<n>`) |
 | MS287 | effect parameter cannot be controlled continuously |
 | MS288 | the same target is controlled twice |
+| MS290 | `audio()` argument errors (unknown / duplicate argument, type, unit, range, used inside a sequence) |
+| MS291 | `audio()` asset missing or not a registry id (paths are rejected) |
+| MS292 | `audio()` slicing arguments inconsistent (`onset` / `slice` + `of` / `cuts`) |
+| MS293 | `audio()` duration unknown at compile time (add `dur:`) |
+| MS294 | `audio()` on a part with a `plugin.*` instrument |
+| MS296 | (warning) `audio()` fade longer than half of `dur`, or loop `xfade` longer than half the looped material: shortened at render time |
+| MS297 | (warning) `audio()` `pitch:` given as a bare whole number ≥ 2: read as a frequency ratio |
 | MS301 | (warning) material longer than declared length |
 | MS302 | no sound events |
 | MS901–904 | resource limits (events, piece length, nesting, event end > 1200 s) |

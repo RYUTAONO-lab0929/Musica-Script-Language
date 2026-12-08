@@ -1,0 +1,502 @@
+{
+  "format": "musicascript.derived-stats/0.1.0",
+  "generator": {
+    "command": "uv run --extra corpus python scripts/knowledge/derive_bach_chorale_stats.py --out src/musicascript/knowledge/data/derived/bach-chorales-music21.json",
+    "script": "scripts/knowledge/derive_bach_chorale_stats.py"
+  },
+  "input": {
+    "corpus_directory": "music21/corpus/bach (*.mxl)",
+    "excluded": {
+      "parts != 4 (12)": 1,
+      "parts != 4 (14)": 1,
+      "parts != 4 (15)": 1,
+      "parts != 4 (2)": 1,
+      "parts != 4 (5)": 16,
+      "parts != 4 (6)": 5,
+      "parts != 4 (7)": 7,
+      "parts != 4 (8)": 11,
+      "parts != 4 (9)": 1
+    },
+    "files_considered": 408,
+    "files_sha256": "ee58e6cd99f0ada2bb62e696259a85d65989da56efbd38a6fde04e043bf8f590",
+    "included": 364,
+    "key_method": "music21 Score.analyze('key') (Krumhansl-Schmuckler)",
+    "music21_version": "10.5.2",
+    "source": "SRC-MUSIC21-CORPUS",
+    "voice_order": "parts top to bottom = soprano, alto, tenor, bass"
+  },
+  "stats": {
+    "cadences_at_soprano_fermatas": {
+      "counts": {
+        "authentic": 785,
+        "deceptive": 24,
+        "half": 599,
+        "other": 805,
+        "plagal": 45
+      },
+      "total": 2258
+    },
+    "chorale_ruleset": {
+      "pieces_with_violation": {
+        "common_practice.chorale.contrary_parallels": 68,
+        "common_practice.chorale.leading_tone": 82,
+        "common_practice.chorale.overlap": 314,
+        "common_practice.chorale.parallel_fifths": 37,
+        "common_practice.chorale.parallel_octaves": 22,
+        "common_practice.chorale.spacing": 143,
+        "common_practice.chorale.voice_crossing": 199,
+        "common_practice.chorale.voice_range": 193
+      },
+      "ruleset": "common_practice.chorale",
+      "violations": {
+        "common_practice.chorale.contrary_parallels": 79,
+        "common_practice.chorale.leading_tone": 110,
+        "common_practice.chorale.overlap": 1071,
+        "common_practice.chorale.parallel_fifths": 47,
+        "common_practice.chorale.parallel_octaves": 23,
+        "common_practice.chorale.spacing": 404,
+        "common_practice.chorale.voice_crossing": 651,
+        "common_practice.chorale.voice_range": 413
+      },
+      "violations_per_1000_slice_transitions": {
+        "common_practice.chorale.contrary_parallels": 2.672,
+        "common_practice.chorale.leading_tone": 3.72,
+        "common_practice.chorale.overlap": 36.224,
+        "common_practice.chorale.parallel_fifths": 1.59,
+        "common_practice.chorale.parallel_octaves": 0.778,
+        "common_practice.chorale.spacing": 13.664,
+        "common_practice.chorale.voice_crossing": 22.019,
+        "common_practice.chorale.voice_range": 13.969
+      }
+    },
+    "corpus": {
+      "notes": 84737,
+      "onset_slices": 29930,
+      "pieces": 364,
+      "slice_transitions": 29566
+    },
+    "format": "musicascript.chorale-stats/0.1.0",
+    "harmony": {
+      "distinct_roman_numerals": 286,
+      "labelled_slices": 24971,
+      "quality_counts": {
+        "augmented": 99,
+        "diminished": 1307,
+        "diminished7": 328,
+        "dominant7": 3056,
+        "half-diminished7": 759,
+        "major": 10836,
+        "major7": 979,
+        "minor": 5536,
+        "minor7": 2071
+      },
+      "quality_shares": {
+        "augmented": 0.004,
+        "diminished": 0.0523,
+        "diminished7": 0.0131,
+        "dominant7": 0.1224,
+        "half-diminished7": 0.0304,
+        "major": 0.4339,
+        "major7": 0.0392,
+        "minor": 0.2217,
+        "minor7": 0.0829
+      },
+      "top_30_roman_numerals": [
+        {
+          "count": 2211,
+          "roman": "V",
+          "share": 0.0885
+        },
+        {
+          "count": 2051,
+          "roman": "I",
+          "share": 0.0821
+        },
+        {
+          "count": 1549,
+          "roman": "i",
+          "share": 0.062
+        },
+        {
+          "count": 838,
+          "roman": "III",
+          "share": 0.0336
+        },
+        {
+          "count": 833,
+          "roman": "I6",
+          "share": 0.0334
+        },
+        {
+          "count": 763,
+          "roman": "V7",
+          "share": 0.0306
+        },
+        {
+          "count": 698,
+          "roman": "IV",
+          "share": 0.028
+        },
+        {
+          "count": 683,
+          "roman": "vi",
+          "share": 0.0274
+        },
+        {
+          "count": 682,
+          "roman": "V6",
+          "share": 0.0273
+        },
+        {
+          "count": 636,
+          "roman": "VII",
+          "share": 0.0255
+        },
+        {
+          "count": 498,
+          "roman": "i6",
+          "share": 0.0199
+        },
+        {
+          "count": 492,
+          "roman": "IV6",
+          "share": 0.0197
+        },
+        {
+          "count": 484,
+          "roman": "ii",
+          "share": 0.0194
+        },
+        {
+          "count": 401,
+          "roman": "vii°6",
+          "share": 0.0161
+        },
+        {
+          "count": 356,
+          "roman": "iv6",
+          "share": 0.0143
+        },
+        {
+          "count": 354,
+          "roman": "v",
+          "share": 0.0142
+        },
+        {
+          "count": 351,
+          "roman": "VI",
+          "share": 0.0141
+        },
+        {
+          "count": 344,
+          "roman": "III6",
+          "share": 0.0138
+        },
+        {
+          "count": 320,
+          "roman": "iv",
+          "share": 0.0128
+        },
+        {
+          "count": 316,
+          "roman": "V/V",
+          "share": 0.0127
+        },
+        {
+          "count": 313,
+          "roman": "V65",
+          "share": 0.0125
+        },
+        {
+          "count": 279,
+          "roman": "V42",
+          "share": 0.0112
+        },
+        {
+          "count": 272,
+          "roman": "VII6",
+          "share": 0.0109
+        },
+        {
+          "count": 236,
+          "roman": "ii6",
+          "share": 0.0095
+        },
+        {
+          "count": 233,
+          "roman": "V7/V",
+          "share": 0.0093
+        },
+        {
+          "count": 224,
+          "roman": "iii",
+          "share": 0.009
+        },
+        {
+          "count": 218,
+          "roman": "ii7",
+          "share": 0.0087
+        },
+        {
+          "count": 211,
+          "roman": "ii°6",
+          "share": 0.0084
+        },
+        {
+          "count": 202,
+          "roman": "ii65",
+          "share": 0.0081
+        },
+        {
+          "count": 195,
+          "roman": "iiø65",
+          "share": 0.0078
+        }
+      ],
+      "unlabelled_slices": 4959
+    },
+    "melodic_intervals": {
+      "all_voices": {
+        "histogram_abs_semitones": {
+          "0": 11635,
+          "1": 21106,
+          "10": 61,
+          "11": 29,
+          "12": 1087,
+          "2": 32645,
+          "3": 3252,
+          "4": 3175,
+          "5": 6090,
+          "6": 297,
+          "7": 3260,
+          "8": 323,
+          "9": 284,
+          ">12": 37
+        },
+        "share_leaps_3_plus": 0.2149,
+        "share_repeated": 0.1397,
+        "share_steps_1_2": 0.6454,
+        "total": 83281
+      },
+      "alto": {
+        "histogram_abs_semitones": {
+          "0": 4323,
+          "1": 5785,
+          "10": 6,
+          "11": 1,
+          "12": 33,
+          "2": 7475,
+          "3": 686,
+          "4": 1087,
+          "5": 1163,
+          "6": 23,
+          "7": 291,
+          "8": 61,
+          "9": 60,
+          ">12": 1
+        },
+        "share_leaps_3_plus": 0.1625,
+        "share_repeated": 0.2059,
+        "share_steps_1_2": 0.6316,
+        "total": 20995
+      },
+      "bass": {
+        "histogram_abs_semitones": {
+          "0": 646,
+          "1": 5787,
+          "10": 46,
+          "11": 28,
+          "12": 933,
+          "2": 8357,
+          "3": 841,
+          "4": 801,
+          "5": 2602,
+          "6": 148,
+          "7": 1918,
+          "8": 120,
+          "9": 104,
+          ">12": 36
+        },
+        "share_leaps_3_plus": 0.3388,
+        "share_repeated": 0.0289,
+        "share_steps_1_2": 0.6324,
+        "total": 22367
+      },
+      "soprano": {
+        "histogram_abs_semitones": {
+          "0": 2747,
+          "1": 4353,
+          "10": 5,
+          "11": 0,
+          "12": 47,
+          "2": 8350,
+          "3": 806,
+          "4": 532,
+          "5": 890,
+          "6": 8,
+          "7": 355,
+          "8": 44,
+          "9": 17,
+          ">12": 0
+        },
+        "share_leaps_3_plus": 0.1489,
+        "share_repeated": 0.1513,
+        "share_steps_1_2": 0.6997,
+        "total": 18154
+      },
+      "tenor": {
+        "histogram_abs_semitones": {
+          "0": 3919,
+          "1": 5181,
+          "10": 4,
+          "11": 0,
+          "12": 74,
+          "2": 8463,
+          "3": 919,
+          "4": 755,
+          "5": 1435,
+          "6": 118,
+          "7": 696,
+          "8": 98,
+          "9": 103,
+          ">12": 0
+        },
+        "share_leaps_3_plus": 0.1931,
+        "share_repeated": 0.1801,
+        "share_steps_1_2": 0.6269,
+        "total": 21765
+      }
+    },
+    "method": {
+      "cadences": "soprano fermatas; last two distinct roman numerals in the global key",
+      "harmony": "theory.analyze_harmony per onset slice; non-chord tones not filtered",
+      "intervals": "consecutive notes per voice, rests ignored, absolute semitones",
+      "ir": "12-EDO, A4 = 440 Hz, 1 quarter note = 1 s, meta.style = baroque",
+      "key": "one global key per piece (no modulation tracking)"
+    },
+    "voice_ranges": {
+      "alto": {
+        "highest": "D5",
+        "highest_midi": 74,
+        "lowest": "F3",
+        "lowest_midi": 53,
+        "median_midi": 65,
+        "pieces_at_highest": [
+          "bwv117.4",
+          "bwv153.9",
+          "bwv162.6-lpz",
+          "bwv174.5",
+          "bwv177.4",
+          "bwv183.5",
+          "bwv197.5",
+          "bwv226.2",
+          "bwv244.3",
+          "bwv248.28",
+          "bwv261",
+          "bwv316",
+          "bwv327",
+          "bwv330",
+          "bwv36.8-2",
+          "bwv362",
+          "bwv385",
+          "bwv404",
+          "bwv415"
+        ],
+        "pieces_at_lowest": [
+          "bwv248.5",
+          "bwv254"
+        ]
+      },
+      "bass": {
+        "highest": "E4",
+        "highest_midi": 64,
+        "lowest": "C2",
+        "lowest_midi": 36,
+        "median_midi": 51,
+        "pieces_at_highest": [
+          "bwv197.7-a",
+          "bwv244.29-a",
+          "bwv248.28",
+          "bwv257",
+          "bwv398"
+        ],
+        "pieces_at_lowest": [
+          "bwv179.6",
+          "bwv24.6",
+          "bwv248.5",
+          "bwv26.6",
+          "bwv272",
+          "bwv276",
+          "bwv291",
+          "bwv292",
+          "bwv305",
+          "bwv322",
+          "bwv325",
+          "bwv328",
+          "bwv344",
+          "bwv346",
+          "bwv365",
+          "bwv368",
+          "bwv370",
+          "bwv373",
+          "bwv383",
+          "bwv401",
+          "bwv406",
+          "bwv425",
+          "bwv56.5",
+          "bwv6.6"
+        ]
+      },
+      "soprano": {
+        "highest": "A5",
+        "highest_midi": 81,
+        "lowest": "A3",
+        "lowest_midi": 57,
+        "median_midi": 71,
+        "pieces_at_highest": [
+          "bwv184.5",
+          "bwv229.2",
+          "bwv25.6",
+          "bwv327"
+        ],
+        "pieces_at_lowest": [
+          "bwv254"
+        ]
+      },
+      "tenor": {
+        "highest": "A4",
+        "highest_midi": 69,
+        "lowest": "C3",
+        "lowest_midi": 48,
+        "median_midi": 59,
+        "pieces_at_highest": [
+          "bwv117.4",
+          "bwv119.9",
+          "bwv153.1",
+          "bwv177.4",
+          "bwv227.1",
+          "bwv227.11",
+          "bwv229.2",
+          "bwv244.29-a",
+          "bwv244.54",
+          "bwv245.14",
+          "bwv278",
+          "bwv290",
+          "bwv3.6",
+          "bwv361",
+          "bwv375",
+          "bwv379",
+          "bwv415",
+          "bwv429",
+          "bwv80.8",
+          "bwv89.6"
+        ],
+        "pieces_at_lowest": [
+          "bwv322",
+          "bwv328",
+          "bwv350"
+        ]
+      }
+    }
+  }
+}

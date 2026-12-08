@@ -1,9 +1,9 @@
-# Music IR Specification — schema 0.3.0
+# Music IR Specification — schema 0.4.0
 
 Implementation: [`src/musicascript/ir/models.py`](../src/musicascript/ir/models.py) (Pydantic v2, `extra="forbid"`, frozen).
-JSON Schema: [`schemas/music-ir-0.3.0.json`](../schemas/music-ir-0.3.0.json), generated from `MusicIR.model_json_schema()` by
+JSON Schema: [`schemas/music-ir-0.4.0.json`](../schemas/music-ir-0.4.0.json), generated from `MusicIR.model_json_schema()` by
 [`ir/schema.py`](../src/musicascript/ir/schema.py) (sorted keys, 2-space indent, plus `$schema` = JSON Schema 2020-12 and
-`x-schema-version`). Regenerate with `uv run musica schema -o schemas/music-ir-0.3.0.json`; `musica schema` without `-o`
+`x-schema-version`). Regenerate with `uv run musica schema -o schemas/music-ir-0.4.0.json`; `musica schema` without `-o`
 prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file differs from the generated schema.
 
 ## Principles
@@ -13,6 +13,9 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 - Pitch is **frequency in Hz** (+ optional label). MIDI note numbers are derived only at export time, by an adapter.
 - Notes, sound gestures and audio-file playback are peer event kinds; continuous control is a separate first-class list.
 - Assets are referenced by registry id, never by filesystem path (keeps the IR publishable).
+- Every float is **finite**: NaN/±Inf are rejected at validation (`allow_inf_nan=False`), because JSON cannot carry them
+  and a document containing them could not be loaded back. `MusicIR` → JSON → `MusicIR` is an exact round trip
+  (property-tested in `tests/test_properties.py`).
 
 ## Top level `MusicIR`
 
@@ -37,7 +40,9 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 
 - `note`: `start, dur, freq, label?, velocity, source`
 - `synth`: `start, dur, freq?, velocity, params, source` — sound without note semantics (noise, textures, drones)
-- `audio`: `start, dur, asset, offset, rate, velocity, source` — playback of a registered asset
+- `audio`: `start, dur, asset, offset, rate, velocity, source` — playback of a registered asset; 0.4.0 adds
+  `length, slice, reverse, loop, loop_xfade, stretch, pitch, gain_db, fade_in, fade_out, fade_shape`
+  (see Audio material)
 
 ## Control curves
 
@@ -108,10 +113,92 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
   libsndfile (through `soundfile`) writes it with channel mask 0xFF for 8 channels, i.e. a 7.1 assignment that would
   mislabel a ring, and `soundfile` offers no way to set mask 0.
 
+## Audio material (0.4.0)
+
+`AudioEvent` fields (all but `start`, `dur`, `asset` optional; defaults = plain playback):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `asset` | — | registry id; must match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$` (no `/`, `~`, `:`), so a path cannot be stored |
+| `offset`, `length` | 0, null | region `[offset, offset + length)` of the asset in seconds (null = to the asset end) |
+| `slice` | null | `{by: onsets, index}`, `{by: count, index, count}` or `{by: times, index, times}` (cuts in s from the region start, ascending); one slice of the region |
+| `reverse` | false | play the (sliced) material backwards |
+| `loop`, `loop_xfade` | false, 0.01 s | repeat the material until `dur`, crossfading `loop_xfade` s at the loop point |
+| `rate` | 1 | varispeed (tape-style): pitch and speed change together |
+| `stretch` | 1 | time-stretch: duration × `stretch`, pitch kept (1/16..16) |
+| `pitch` | 0 | pitch shift in cents, duration kept (−4800..4800); any ratio, so non-12-EDO targets work |
+| `gain_db`, `velocity` | 0 dB, 0.8 | amplitude `velocity · 10^(gain_db/20)` |
+| `fade_in`, `fade_out`, `fade_shape` | 2 ms, 2 ms, `equal_power` | edge fades (`linear` or `equal_power`); also the loop crossfade shape |
+
+`dur` is the sounding time in the piece: the event is cut at `dur` (and at the piece end), or ends earlier when
+non-looped material runs out. `rate · 2^(pitch/1200)` must lie in 1/16..16 (render error otherwise). Overlapping
+events with a fade-out and a fade-in of the same length form a crossfade: `linear` sums correlated material (the same
+recording) back exactly (tested to 1e-12), `equal_power` keeps the level of uncorrelated material (noise: within
+0.5 dB, tested). Audio events are mono (stereo assets are folded to mono by the loader); their output is mixed into
+the track like a voice, so track `gain`, `pan` / `azimuth` / `distance` (VBAP with a layout) and the bus chain apply.
+The track instrument does not sound for audio events; parts holding them must not use a `plugin.*` instrument.
+
+Standalone processing (`runtime/standalone/material.py`), in this order, all deterministic:
+
+1. Region and slice. Onset slices use `assets.analysis.detect_onsets`, i.e. the detector of the sample-analysis
+   `onset_count` descriptor (docs/SAMPLE_ANALYSIS.md) run on the region (preceded by silence, so the region start
+   is onset 0 when it starts in sound; an onset less than ~50 ms after it merges with it), refined to the sample
+   where the energy of 32-sample sub-frames first rises ≥ 9 dB. Slice i runs from onset i to onset i+1. Asking for
+   more onsets than detected, or a slice that is empty at the render rate (e.g. 4096 equal slices of 1 ms, or
+   two cuts closer than one sample), is a render error. Limitation: frames within 50 dB of the loudest one count
+   as sounding, so if the noise floor of the material is less than ~50 dB below its peak, noise fluctuations
+   of ≥ 9 dB can be detected as (false) onsets.
+2. Anti-alias: before reading faster than real time (ratio > 1), a zero-phase 8th-order Butterworth low-pass at
+   0.9 × the new Nyquist frequency (tested: a 15 kHz partial read at 2× is ≥ 60 dB below the kept partial).
+3. Reverse, then loop: the first X = `loop_xfade` samples play once, then the body `x[X:]` repeats, its last X
+   samples crossfaded with `x[:X]`, so the seam is continuous whenever the material is. X is clamped to half the
+   material (the compiler warns with MS296 when it can tell). The loop is read lazily (a 120 s loop of a 0.25 s region holds only the region and the body).
+4. Varispeed by `rate · 2^(pitch/1200)`: 4-point Catmull-Rom interpolation.
+5. Time-stretch by `stretch · 2^(pitch/1200)` with a phase vocoder, so pitch-shift = resampling + stretch and
+   stretch and pitch are independent. The phase vocoder goes back to Flanagan & Golden, "Phase Vocoder", Bell
+   System Technical Journal 45(9), 1966; the FFT short-time analysis/resynthesis with separate analysis and
+   synthesis hops used for time-scale modification here follows Portnoff, "Implementation of the digital phase
+   vocoder using the fast Fourier transform", IEEE Trans. ASSP 24(3), 1976, and Dolson, "The phase vocoder: a
+   tutorial", Computer Music Journal 10(4), 1986. Hann window of 2048 samples (4096 at 96 kHz), synthesis hop
+   N/4 (smaller when compressing, so the analysis hop stays ≤ N/4), frames centred so output time t reads input
+   time t/α to within half a sample; overlap-add normalised by the summed squared window. Phases: identity phase
+   locking (Laroche & Dolson, "Improved phase vocoder time-scale modification of audio", IEEE Trans. Speech and
+   Audio Processing 7(3), 1999): peaks are bins larger than two neighbours on each side; a peak's phase advances
+   by its instantaneous frequency × hop, other bins keep their phase offset to the peak of their region (regions
+   end at the midpoint between adjacent peaks, one of the two boundary choices the paper describes, the other
+   being the lowest-amplitude bin between them). Skipped when the
+   factor is exactly 1 (plain playback is sample-exact). The stretch runs frame by frame; per-frame cost does not
+   depend on the event length (a 60 s stretched, pitch-shifted loop renders in about 1 s on an Apple-silicon Mac).
+6. Fades and gain.
+
+Measured on generated signals (`tests/test_audio_material.py`, 48 kHz):
+
+| Quantity | Result |
+|---|---|
+| Pitch-shift f0 error (440 Hz sine; +350, −500, +701.955, +1200, −1731, +3.86 c) | ≤ 1.4·10⁻⁷ c |
+| Stretch timing: energy centroids of Gaussian bursts, stretch 0.5–3 with pitch 0 / +350 c | ≤ 0.003 ms |
+| Energy per second of material after stretch | within a few % depending on material (≤ 1.2 % on the four-burst test signal; 4.3 % was measured independently for a single Gaussian burst at stretch 0.5) |
+| Amplitude ripple of a stretched two-partial tone (stretch 1.37) | 0.71 dB |
+| Onset positions (abrupt bursts; 22.05 / 48 / 96 kHz) | −1.3..−1.0 / −0.5 / −0.5 ms (never late) |
+| Loop seam (sine, region not a whole number of periods), max sample step vs source | linear 1.00×, equal-power 1.12× (no crossfade: 17.8×) |
+
+Known artefacts and limits: the phase vocoder smears transients over about one window (43 ms at 48 kHz; stretched
+attacks start up to a few tens of ms early) and noisy or dense material can sound "phasy"; there is no transient
+preservation. Equal-power crossfades raise correlated material by up to 3 dB inside the crossfade (use `linear` for
+loops of tonal material). Fades longer than half the sounding length are shortened to half of it (compiler
+warning MS296 when `dur` is shorter than twice a fade).
+
+Memory: rendering loads each asset whole (mono float64, at most 600 s, `assets.loader`); per track, loaded
+assets are kept in a cache of at most 256 MiB, and an asset larger than that (e.g. > ~350 s at 96 kHz) bypasses
+the cache and is loaded again for every event that uses it. The phase vocoder keeps two float64 buffers of the
+event's output length (output and summed window): for a 600 s event at 96 kHz that is about 460 MB each
+(~0.9 GB peak, plus the returned event and the track buffers), so very long stretched events at high sample
+rates are memory-heavy; unstretched playback, reverse and loops do not allocate these buffers.
+
 ## Versioning and compatibility
 
 - Additive, optional fields → minor bump; removals/renames/semantic changes → major bump with a migration function in `ir/migrate.py` and fixtures in `tests/fixtures/ir/`.
-- Validation rejects unknown fields and dangling references (unknown instrument/bus).
+- Validation rejects unknown fields, dangling references (unknown instrument/bus) and non-finite floats (see Principles).
 - Loading: `musicascript.ir.load_ir(text)` parses JSON, runs `migrate()` and validates with `MusicIR`. Use it for any
   stored or externally supplied IR; `MusicIR.from_json` validates only the current version.
 - Migration: [`ir/migrate.py`](../src/musicascript/ir/migrate.py) holds `MIGRATIONS`, a registry
@@ -122,11 +209,16 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
   rejected), `0.2.0 → 0.3.0` (`MusicIR.speakers` is new and optional; a track control `elevation` / `distance` with
   `device` null, which in 0.2.0 could only mean an instrument parameter, gets `device` = the track's instrument so it
   keeps that meaning; nothing else changes, and having no layout the document renders bit-identically; one declaring
-  0.2.0 that already has `speakers` is rejected) and the terminal `0.3.0` identity. Versions newer than the build,
+  0.2.0 that already has `speakers` is rejected), `0.3.0 → 0.4.0` (new optional `AudioEvent` fields whose
+  defaults mean plain playback, so only the version string changes; one declaring 0.3.0 that already uses a
+  0.4.0 audio field is rejected; `asset` must now be an id, so a path-like `asset` fails validation. No 0.3.0
+  runtime played the asset of an audio event — the standalone renderer sounded the track instrument at
+  220 Hz instead; from 0.4.0 the asset plays) and the terminal `0.4.0` identity. Versions newer than the build,
   unknown versions, missing/non-string `schema_version`, non-object input and broken or cyclic chains raise
   `MigrationError`.
 - Fixtures: [`tests/fixtures/ir/`](../tests/fixtures/ir/) stores frozen 0.1.0 documents (`hello`, `tone_only`,
-  `azimuth_8ch`, `ratio_tuning`), 0.2.0 `param_control` and 0.3.0 `spatial_ring` (sources and regeneration commands in its
+  `azimuth_8ch`, `ratio_tuning`), 0.2.0 `param_control`, 0.3.0 `spatial_ring` and 0.4.0 `audio_material`
+  (placeholder asset ids; the render test supplies synthetic material for them) (sources and regeneration commands in its
   README). Tests load every fixture through `load_ir`, check round-trip equality (for older-version files: equality with the migrated
   document), check that no string looks like a filesystem path, and render each with the
   standalone runtime at 22050 Hz, requiring non-silent output within -1 dBFS. On a schema change keep the old fixtures
@@ -134,6 +226,9 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
 
 ## Version history
 
+- 0.4.0: audio material: `AudioEvent.length`, `slice` (`AudioSlice`), `reverse`, `loop`, `loop_xfade`,
+  `stretch`, `pitch`, `gain_db`, `fade_in`, `fade_out`, `fade_shape`; `asset` restricted to id characters.
+  `schemas/music-ir-0.3.0.json` is kept.
 - 0.3.0: `MusicIR.speakers` (`SpeakerLayout`), spatial track targets `elevation` and `distance`.
   `schemas/music-ir-0.2.0.json` is kept.
 - 0.2.0: `Bus.controls` (effect-parameter curves) and `ControlCurve.device`. `schemas/music-ir-0.1.0.json` is kept.

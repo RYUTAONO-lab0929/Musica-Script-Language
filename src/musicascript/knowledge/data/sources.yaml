@@ -2,5 +2,163 @@
 # Add a source only after it has actually been accessed, and add the same id to
 # docs/DATA_PROVENANCE.md (a test checks this). Never commit copyrighted text.
 # Format: docs/KNOWLEDGE_PROFILES.md, schema: schemas/knowledge-sources-0.1.0.json
+#
+# Access note (issue #17): for the publications below, what was accessed on the `retrieved`
+# date is the bibliographic record (library catalogues, publisher / journal listings, reviews),
+# NOT the full text. The profiles therefore cite them only for broad, well-known content,
+# without quotations or page numbers, and with confidence levels that reflect this. The music21
+# corpus was accessed in full (installed locally); only derived aggregate numbers are stored.
 format_version: "0.1.0"
-sources: []
+sources:
+  # ------------------------------------------------------------------ Machaut / ars nova
+  - id: SRC-LEACH-2011
+    type: book
+    title: "Guillaume de Machaut: Secretary, Poet, Musician"
+    author: [Elizabeth Eva Leach]
+    year: 2011
+    publisher: Cornell University Press, Ithaca and London
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record checked (xv + 367 pp.; reviews in Early Music History and Plainsong
+      and Medieval Music). Full text not consulted for this profile.
+  - id: SRC-ROBERTSON-2002
+    type: book
+    title: "Guillaume de Machaut and Reims: Context and Meaning in His Musical Works"
+    author: [Anne Walters Robertson]
+    year: 2002
+    publisher: Cambridge University Press, Cambridge
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record and published reviews checked (study of the cantus-firmus works:
+      motets, the David hocket and the Mass, read in the context of Reims). Full text not
+      consulted for this profile.
+  - id: SRC-EARP-1995
+    type: book
+    title: "Guillaume de Machaut: A Guide to Research"
+    author: [Lawrence Earp]
+    year: 1995
+    publisher: Garland, New York and London
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record checked (Garland Composer Resource Manuals; xx + 669 pp.). Full
+      text not consulted for this profile.
+  - id: SRC-LEECHWILKINSON-1990
+    type: book
+    title: "Machaut's Mass: An Introduction"
+    author: [Daniel Leech-Wilkinson]
+    year: 1990
+    publisher: Clarendon Press (Oxford University Press), Oxford
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record checked (1990 hardback, 1992 paperback; includes an edition of the
+      Mass; chapters on construction of each movement). Full text not consulted.
+  - id: SRC-BENT-2001
+    type: article
+    title: Isorhythm
+    author: [Margaret Bent]
+    year: 2001
+    publisher: >-
+      The New Grove Dictionary of Music and Musicians, 2nd ed., ed. Stanley Sadie and John
+      Tyrrell (Macmillan, London); also Grove Music Online (Oxford University Press)
+    license: copyrighted reference article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Authorship and edition confirmed from secondary citations; the article text and its DOI
+      were not consulted, so no DOI is recorded.
+  - id: SRC-FULLER-1992
+    type: article
+    title: 'Tendencies and Resolutions: The Directed Progression in "Ars Nova" Music'
+    author: [Sarah Fuller]
+    year: 1992
+    publisher: Journal of Music Theory 36/2, pp. 229-258
+    license: copyrighted journal article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: Bibliographic record checked; full text not consulted for this profile.
+  - id: SRC-HOPPIN-1978
+    type: book
+    title: Medieval Music
+    author: [Richard H. Hoppin]
+    year: 1978
+    publisher: W. W. Norton, New York (The Norton Introduction to Music History)
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record and table of contents checked (xxiii + 566 pp.; chapters on the
+      ars nova and Machaut). Full text not consulted for this profile.
+  # ------------------------------------------------------------------ J. S. Bach
+  - id: SRC-WOLFF-2000
+    type: book
+    title: "Johann Sebastian Bach: The Learned Musician"
+    author: [Christoph Wolff]
+    year: 2000
+    publisher: W. W. Norton, New York
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: Bibliographic record and reviews checked (xvii + 599 pp.). Full text not consulted.
+  - id: SRC-RIEMENSCHNEIDER-1941
+    type: score-edition
+    title: 371 Harmonized Chorales and 69 Chorale Melodies with Figured Bass
+    author: [Johann Sebastian Bach, Albert Riemenschneider (editor)]
+    year: 1941
+    publisher: G. Schirmer, New York (Ed. 1679)
+    license: >-
+      edition cited as the standard numbering of the chorales; no score content stored
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record checked in library catalogues. Used as the reference collection
+      for the four-part chorale repertory; the statistics come from SRC-MUSIC21-CORPUS.
+  - id: SRC-LEDBETTER-2002
+    type: book
+    title: "Bach's Well-tempered Clavier: The 48 Preludes and Fugues"
+    author: [David Ledbetter]
+    year: 2002
+    publisher: Yale University Press, New Haven and London
+    license: copyrighted publication; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: >-
+      Bibliographic record and table of contents checked (chapters on the clavier, tuning,
+      preludes, fugues; a commentary on each piece). Full text not consulted.
+  - id: SRC-HURON-2001
+    type: article
+    title: >-
+      Tone and Voice: A Derivation of the Rules of Voice-Leading from Perceptual Principles
+    author: [David Huron]
+    year: 2001
+    publisher: Music Perception 19/1, pp. 1-64
+    url: https://doi.org/10.1525/mp.2001.19.1.1
+    license: copyrighted journal article; cited only, no text reproduced
+    retrieved: 2026-12-09
+    notes: Bibliographic record and abstract checked; full text not consulted.
+  # ------------------------------------------------------------------ corpus / tools
+  - id: SRC-MUSIC21-CORPUS
+    type: corpus
+    title: music21 core corpus, directory bach (four-part chorale encodings, MusicXML)
+    author: [Michael Scott Cuthbert (music21 project)]
+    publisher: music21 project (cuthbertLab); PyPI package music21==10.5.2
+    url: https://github.com/cuthbertLab/music21
+    license: >-
+      music21 code BSD-3-Clause. Corpus: per music21's corpus/license.txt the encodings are
+      distributed with the encoders' permission, the music is believed public domain, and some
+      encodings may carry restrictions on commercial use; the bach files carry no embedded
+      licence. Used locally to compute aggregate statistics only (ADR-0007).
+    retrieved: 2026-12-09
+    stored_in_repo: derived-data-only
+    notes: >-
+      408 *.mxl files considered, 364 four-part pieces used; files fingerprint and command in
+      src/musicascript/knowledge/data/derived/bach-chorales-music21.json.
+  - id: SRC-CUTHBERT-ARIZA-2010
+    type: article
+    title: "music21: A Toolkit for Computer-Aided Musicology and Symbolic Music Data"
+    author: [Michael Scott Cuthbert, Christopher Ariza]
+    year: 2010
+    publisher: >-
+      Proceedings of the 11th International Society for Music Information Retrieval Conference
+      (ISMIR 2010), Utrecht, pp. 637-642
+    url: https://ismir2010.ismir.net/proceedings/ismir2010-108.pdf
+    license: author manuscript CC BY-NC-SA 3.0 (MIT DSpace record); cited only
+    retrieved: 2026-12-09
+    notes: Describes the toolkit used to read SRC-MUSIC21-CORPUS.

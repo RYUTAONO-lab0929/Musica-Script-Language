@@ -1,9 +1,11 @@
 # Knowledge profiles (MS-034)
 
 `musicascript.knowledge` defines the **format** and the **loader** for composer, period,
-work-group and culture profiles (PRODUCT_SPEC §A). It ships no real profile yet: the
-composer and culture profiles are issues #17–#19. It depends only on `theory`, `ir` and
-`tuning`, never on `lang` or `runtime` (checked by a test).
+work-group and culture profiles (PRODUCT_SPEC §A). Built-in profiles shipped so far (#17):
+`composer.machaut` (+ work groups `.motets`, `.messe`) and `composer.bach` (+ `.chorales`
+with measured corpus statistics, `.fugue`); see [Built-in profiles](#built-in-profiles).
+It depends only on `theory`, `ir` and `tuning`, never on `lang` or `runtime` (checked by a
+test).
 
 ## Packs
 
@@ -100,7 +102,8 @@ dimensions:                   # any subset of the 19 §A dimensions, each a list
       confidence: medium      # high | medium | low
       rules:                  # optional theory bindings (§D classification)
         - {rule: common_practice.basic.parallel_fifths, kind: hard}
-      algorithms:             # optional generator bindings
+      algorithms:             # optional generator / analysis-tool bindings
+        - {id: theory.posttonal.isorhythm_from_track, status: implemented}
         - {id: generators.canon, status: planned}   # implemented | planned
 limitations: [...]            # required, at least one
 ```
@@ -119,9 +122,12 @@ Dimensions: `melody`, `harmony`, `counterpoint`, `voice_leading`, `rhythm`, `met
 - a bound rule's ruleset is tuning-scoped (e.g. 12-EDO-only `common_practice.basic`) and the
   profile declares no tunings or a tuning outside that scope (e.g. `edo19`, `ratios7`);
 - a bound rule's ruleset is style-scoped and the profile's styles are missing or outside it;
-- an algorithm marked `implemented` is not registered (`register_algorithm`); `planned` ones
-  are reported as warnings. No generator registers algorithms yet, so only `planned` validates
-  today;
+- an algorithm marked `implemented` is neither a registered generator (`register_algorithm`)
+  nor an analysis tool of `musicascript.knowledge.bindings.ANALYSIS_TOOLS`; `planned` ones
+  are reported as warnings. No generator registers algorithms yet;
+- a bound analysis tool is tuning- or style-scoped (e.g. `theory.harmony.analyze_harmony`:
+  12-EDO, common-practice styles; `theory.posttonal.isorhythm_from_track`: medieval styles)
+  and the profile's scope is missing or outside it — the same check as for rules;
 - an unknown `parent` or a parent cycle, duplicate claim ids, duplicate profile/source ids, bad YAML, structural
   errors (missing fields, unknown keys, bad patterns).
 
@@ -149,12 +155,57 @@ generated from the models; a test fails on drift. Regenerate with
 uv run python -m musicascript.knowledge.schema schemas/
 ```
 
+## Analysis tools bindable as `algorithms`
+
+`ANALYSIS_TOOLS` (in `musicascript.knowledge.bindings`) names existing public functions of
+`musicascript.theory`, each with a scope:
+
+| id | scope |
+|---|---|
+| `theory.posttonal.isorhythm_from_track` | any tuning; styles `MEDIEVAL_STYLES` |
+| `theory.rhythm.detect_isorhythm`, `theory.rhythm.augment`, `theory.rhythm.diminish` | any |
+| `theory.modes.diatonic_mode`, `theory.modes.diatonic_mode_name`, `theory.modes.scale_from_ratios` | any |
+| `theory.harmony.analyze_harmony`, `theory.harmony.identify_chord`, `theory.harmony.roman_numeral` | `edo12`; `COMMON_PRACTICE_STYLES` |
+
+## Built-in profiles
+
+| id | kind | basis | bindings |
+|---|---|---|---|
+| `composer.machaut` | composer | literature | isorhythm, modes, ratio scales |
+| `composer.machaut.motets` | work-group | literature | isorhythm, diminution |
+| `composer.machaut.messe` | work-group | literature | isorhythm |
+| `composer.bach` | composer | literature | — |
+| `composer.bach.chorales` | work-group | literature + measured statistics | `common_practice.chorale.*`, `common_practice.basic` parallels, harmony analysis |
+| `composer.bach.fugue` | work-group | literature | augmentation / diminution |
+
+Machaut profiles declare only medieval style tags (`ars_nova`, `medieval`, `isorhythmic`), so
+binding any common-practice rule or tonal-harmony tool to them is a validation error, and the
+theory engine refuses those rulesets for pieces declaring these styles (tests in
+`tests/test_composer_profiles.py`).
+
+The chorale statistics are produced by `scripts/knowledge/derive_bach_chorale_stats.py` from
+the music21 corpus (optional extra `corpus`, ADR-0007) and committed only as aggregates in
+`src/musicascript/knowledge/data/derived/bach-chorales-music21.json`:
+
+```bash
+uv sync --extra corpus
+uv run --extra corpus python scripts/knowledge/derive_bach_chorale_stats.py \
+    --out src/musicascript/knowledge/data/derived/bach-chorales-music21.json   # regenerate
+uv run --extra corpus python scripts/knowledge/derive_bach_chorale_stats.py \
+    --out src/musicascript/knowledge/data/derived/bach-chorales-music21.json --check
+```
+
+The computation itself (`musicascript.knowledge.chorale_stats`) uses the project's own theory
+tools and is tested on a synthetic fixture without music21. A test checks that the numbers
+quoted in the chorale claims equal those in the derived file.
+
 ## Limitations
 
-- Format and loader only; no built-in profile exists yet (#17–#19).
+- Built-in profiles exist for Machaut and Bach only (#17); culture profiles are #18–#19.
 - Rule bindings are validated for existence, kind and scope, but the loader does not yet
   *select* rulesets for a piece from a profile; that wiring belongs to the agent/theory work.
-- There is no generator algorithm registry populated yet; `implemented` bindings cannot pass.
+- There is no generator algorithm registry populated yet; `implemented` bindings resolve only
+  to the fixed analysis-tool table.
 - `parent` is a reference only; claims are not inherited.
 - The loader checks that every cited id exists in a registry; it cannot check that a source
   actually supports a claim. That remains a human review step for each profile PR.

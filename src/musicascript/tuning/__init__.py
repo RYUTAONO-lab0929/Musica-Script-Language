@@ -28,7 +28,8 @@ def parse_note(name: str) -> tuple[int, int]:
 def frequency(name: str, cents: float, tuning: Tuning) -> float:
     """Frequency of a spelled note under `tuning`.
 
-    - edo(n): the 12 spelled names are mapped to the nearest step of n-EDO (n=12 is exact).
+    - edo(n): the 12 spelled names are mapped to the nearest step of n-EDO (n=12 is exact;
+      a name exactly between two steps takes the upper one, so octaves stay exact).
       Microtones are written with cents offsets or Hz directly.
     - ratios/cents: `steps` define one octave starting at C (step 0 = 1/1). Spelled names
       require a 12-step scale; the reference frequency is the pitch of A4 (step 9).
@@ -38,7 +39,10 @@ def frequency(name: str, cents: float, tuning: Tuning) -> float:
     semis_from_a4 = (octv - 4) * 12 + (pc - 9)
     if tuning.kind == "edo":
         n = tuning.divisions or 12
-        steps = round(semis_from_a4 * n / 12)
+        # Ties (e.g. D#4 in 19-EDO, B4 in 15-EDO) round half *up*: Python's round() is
+        # half-to-even, which for odd n maps the same spelling to different steps in
+        # different octaves (D#5 would not be an octave above D#4).
+        steps = math.floor(semis_from_a4 * n / 12 + 0.5)
         f = tuning.reference_hz * 2 ** (steps / n)
     else:
         scale = _scale_ratios(tuning)

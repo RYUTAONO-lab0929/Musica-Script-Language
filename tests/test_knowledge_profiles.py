@@ -81,7 +81,7 @@ def run_pack(tmp_path: Path, text: str) -> Catalog:
 
 # ------------------------------------------------------------------ happy path
 def test_fixture_pack_is_valid() -> None:
-    cat = load_catalog(plugins=False, paths=[FIX])
+    cat = load_catalog(builtin=False, plugins=False, paths=[FIX])
     assert cat.ok, [i.format() for i in cat.issues]
     assert set(cat.profiles) == {"test.synthetic-tonal", "test.synthetic-parent"}
     assert set(cat.sources) == {"TEST-0001", "TEST-0002"}
@@ -322,7 +322,9 @@ def test_cli_validate_fixture_and_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["profiles", "validate", str(FIX)]) == 0
-    assert "profiles: ok (2 profiles, 2 sources, 0 errors, 1 warnings)" in capsys.readouterr().out
+    # the built-in pack (#17) is loaded too; only the fixture's planned-algorithm warning
+    out_text = capsys.readouterr().out
+    assert "profiles: ok (" in out_text and "0 errors, 1 warnings)" in out_text
     # single file: sources.yaml and sibling profiles (for `parent`) of its pack are discovered
     assert main(["profiles", "validate", str(TONAL)]) == 0
     out = capsys.readouterr()
@@ -337,12 +339,12 @@ def test_cli_validate_fixture_and_errors(
 def test_cli_list_and_show(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["profiles", "list"]) == 0  # no built-in profiles yet (issues #17-#19)
+    assert main(["profiles", "list"]) == 0  # built-in profiles (#17)
     capsys.readouterr()
     real = loader.load_catalog
 
     def with_fixture(**kw: object) -> Catalog:
-        return real(plugins=False, paths=[FIX])
+        return real(builtin=False, plugins=False, paths=[FIX])
 
     monkeypatch.setattr(loader, "load_catalog", with_fixture)
     assert main(["profiles", "list", "--json"]) == 0

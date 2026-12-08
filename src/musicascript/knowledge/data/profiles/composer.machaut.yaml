@@ -1,0 +1,182 @@
+# Guillaume de Machaut (c. 1300-1377). Literature-based profile (issue #17).
+# Statements are our own short summaries of broadly established scholarship; the cited
+# publications were identified by their bibliographic records (see sources.yaml), not quoted.
+format_version: "0.1.0"
+id: composer.machaut
+kind: composer
+name: Guillaume de Machaut
+summary: >-
+  French poet-composer of the fourteenth-century ars nova. Modal (not major/minor) melody,
+  sonority organised around perfect consonances with directed cadential progressions,
+  mensural rhythm with duple and triple divisions, and isorhythmic construction in the motets
+  and parts of the Mass. Work groups: composer.machaut.motets, composer.machaut.messe.
+scope:
+  # Medieval / ars nova only. No common-practice rule or tool may be bound here: the loader
+  # rejects any binding whose style scope does not cover these tags.
+  styles: [ars_nova, medieval, isorhythmic]
+  tunings: []
+  period: {start: 1300, end: 1377, label: "c. 1300-1377 (French ars nova)"}
+dimensions:
+  melody:
+    - id: modal-lines
+      statement: >-
+        Melodic lines are organised by the medieval modal system (final, range, characteristic
+        steps) rather than by major/minor keys. The modern diatonic rotation names produced by
+        theory.modes describe only the scale content of such a line, not its mode (final,
+        ambitus and recitation tone are not modelled).
+      sources: [{id: SRC-HOPPIN-1978}]
+      status: established
+      confidence: medium
+      algorithms:
+        - {id: theory.modes.diatonic_mode, status: implemented}
+        - {id: theory.modes.diatonic_mode_name, status: implemented}
+  harmony:
+    - id: perfect-consonance-framework
+      statement: >-
+        Sonorities are judged by the medieval consonance hierarchy: unison, fifth and octave
+        are perfect consonances that frame beginnings, cadences and endings; thirds and sixths
+        are imperfect consonances that typically resolve to a perfect one. Triadic
+        functional harmony (roman numerals) does not apply.
+      sources: [{id: SRC-FULLER-1992}, {id: SRC-HOPPIN-1978}]
+      status: established
+      confidence: medium
+  counterpoint:
+    - id: directed-progression
+      statement: >-
+        Cadences are made by directed progressions: an imperfect consonance moves by step in
+        contrary motion to the nearest perfect consonance (for example major sixth to octave,
+        minor third to unison), the semitone motion giving the progression its sense of
+        direction.
+      sources: [{id: SRC-FULLER-1992}]
+      status: established
+      confidence: medium
+    - id: double-leading-tone-cadence
+      statement: >-
+        A characteristic three-voice cadence reaches a fifth-plus-octave sonority with two
+        rising semitones, one into the octave and one into the fifth (the "double
+        leading-tone" cadence of modern terminology).
+      sources: [{id: SRC-FULLER-1992}, {id: SRC-HOPPIN-1978}]
+      status: supported
+      confidence: medium
+  voice_leading:
+    - id: tenor-contratenor-crossing
+      statement: >-
+        In three- and four-voice textures the tenor and contratenor share a range and cross
+        freely, so the lowest sounding note is not always the tenor; voice order is not
+        fixed as in later four-part writing.
+      sources: [{id: SRC-HOPPIN-1978}]
+      status: supported
+      confidence: medium
+  rhythm:
+    - id: ars-nova-mensuration
+      statement: >-
+        Ars nova mensural notation admits both duple (imperfect) and triple (perfect)
+        division at the levels of the breve (tempus) and the semibreve (prolation), and uses
+        the minim as a regular note value; rhythm is notated by these mensurations, not by
+        bar-line meter.
+      sources: [{id: SRC-HOPPIN-1978}]
+      status: established
+      confidence: medium
+    - id: isorhythm
+      statement: >-
+        Many motets and several Mass movements are isorhythmic: a voice (above all the
+        tenor) repeats a rhythmic pattern (talea) and, independently, a pitch series (color),
+        whose lengths need not coincide.
+      sources: [{id: SRC-BENT-2001}, {id: SRC-HOPPIN-1978}]
+      status: established
+      confidence: medium
+      algorithms:
+        - {id: theory.posttonal.isorhythm_from_track, status: implemented}
+        - {id: theory.rhythm.detect_isorhythm, status: implemented}
+  meter:
+    - id: no-bar-line-meter
+      statement: >-
+        The sources have no bar lines; modern barring and time signatures in editions are
+        editorial renderings of the mensuration.
+      sources: [{id: SRC-HOPPIN-1978}]
+      status: established
+      confidence: medium
+  form:
+    - id: genres
+      statement: >-
+        Machaut's music comprises motets, the polyphonic Mass, lais, and songs in the formes
+        fixes (ballade, rondeau, virelai), whose musical repetitions follow the refrain
+        structure of the poem.
+      sources: [{id: SRC-LEACH-2011}, {id: SRC-EARP-1995}]
+      status: established
+      confidence: medium
+  silence:
+    - id: hocket
+      statement: >-
+        Hocket (a line divided between voices by alternating notes and rests) belongs to
+        his vocabulary; the textless David hocket is built on it.
+      sources: [{id: SRC-ROBERTSON-2002}, {id: SRC-HOPPIN-1978}]
+      status: supported
+      confidence: medium
+  tuning:
+    - id: pythagorean-frame
+      statement: >-
+        Medieval theory describes intervals by Pythagorean ratios (octave 2:1, fifth 3:2,
+        whole tone 9:8), in which thirds are not pure; modelling this music in 12-EDO is an
+        approximation. Ratio scales can be represented exactly with theory.modes.
+      sources: [{id: SRC-HOPPIN-1978}]
+      status: supported
+      confidence: low
+      notes: >-
+        General textbook knowledge about medieval interval theory; not verified against
+        specific pages of the cited book (only its bibliographic record was checked).
+      algorithms:
+        - {id: theory.modes.scale_from_ratios, status: implemented}
+  orchestration:
+    - id: performing-forces-debated
+      statement: >-
+        The manuscripts do not specify performing forces; whether untexted parts were sung
+        or played is a matter of continuing debate.
+      sources: [{id: SRC-EARP-1995}, {id: SRC-LEECHWILKINSON-1990}]
+      status: contested
+      confidence: low
+  philosophy:
+    - id: poet-composer-oeuvre
+      statement: >-
+        Machaut was poet as much as composer; scholarship reads his music as part of a
+        literary oeuvre whose collected manuscripts he appears to have had a hand in
+        organising.
+      sources: [{id: SRC-LEACH-2011}, {id: SRC-EARP-1995}]
+      status: supported
+      confidence: medium
+  historical_context:
+    - id: life-and-reims
+      statement: >-
+        A cleric who served John of Luxembourg, king of Bohemia, as secretary and later held
+        a canonry at Reims cathedral, where he spent much of his later life.
+      sources: [{id: SRC-LEACH-2011}, {id: SRC-ROBERTSON-2002}]
+      status: established
+      confidence: medium
+  period_traits:
+    - id: french-ars-nova
+      statement: >-
+        Representative of the French ars nova: new mensural notation, isorhythmic motet,
+        polyphonic song in the formes fixes.
+      sources: [{id: SRC-HOPPIN-1978}, {id: SRC-BENT-2001}]
+      status: established
+      confidence: medium
+limitations:
+  - >-
+    Literature-based only. No openly licensed machine-readable Machaut corpus was available to
+    this work (music21's corpus has none), so no statistic in this profile is measured.
+  - >-
+    The cited publications were identified by their bibliographic records; their full texts
+    were not consulted while writing the claims. Claims are deliberately general, carry no
+    page locators and no quotations, and their confidence reflects this.
+  - >-
+    Supported features: talea/color detection (theory.posttonal.isorhythm_from_track,
+    theory.rhythm.detect_isorhythm), diatonic rotations in EDO and exact-ratio scales
+    (theory.modes). No ruleset for ars nova counterpoint (directed progressions, consonance
+    hierarchy, double leading-tone cadence) exists yet; those claims are descriptive only.
+  - >-
+    Common-practice rulesets and roman-numeral analysis are out of scope by construction: the
+    profile's styles are medieval tags, which those tools refuse, and the loader rejects
+    binding them here.
+  - >-
+    Not covered: dynamics, articulation, resonance, spatial composition, timbre beyond the
+    performing-forces debate, musica ficta practice, text setting.

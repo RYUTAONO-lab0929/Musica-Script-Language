@@ -64,6 +64,7 @@ piece "Hello, MusicaScript" {
 | `musica check FILE [--json]` | parse + type-check; JSON diagnostics for agents |
 | `musica compile FILE [-o ir.json]` | emit Music IR |
 | `musica render FILE -o out.wav [--stems DIR] [--report r.json]` | render with the standalone runtime |
+| `musica export FILE [--format midi,musicxml,mei,pdf,report] -o DIR` | symbolic exports + provenance report (electronic pieces skip score/MIDI with a reason; PDF only via an installed MuseScore/LilyPond) |
 | `musica analyze out.wav` | measure rendered audio |
 | `musica fmt FILE [-w]` | format source |
 | `musica compose "PROMPT" -o DIR [--provider claude-code]` | natural language → MusicaScript → WAV |

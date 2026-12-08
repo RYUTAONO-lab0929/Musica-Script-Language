@@ -559,7 +559,8 @@ def test_retention_prunes_old_jobs(tmp_path: Path, home: Path, hello_src: str) -
         assert pruned["status"] == "expired" and pruned["files"]["mix"] is None
         assert not (jobs_dir / ids[0]).exists()
         assert c.get(f"/jobs/{ids[2]}").json()["status"] == "completed"
-        assert len([d for d in jobs_dir.iterdir()]) <= 2
+        # job dirs only: the (empty) .trash dir stays while the server runs (#61)
+        assert len([d for d in jobs_dir.iterdir() if d.name != ".trash"]) <= 2
         assert oct(jobs_dir.stat().st_mode & 0o777) == "0o700"
     with _make_client(tmp_path, max_jobs_bytes=1) as c:
         c.post("/render", json={"source": hello_src, "sample_rate": 22050})

@@ -1,0 +1,269 @@
+"""Engine-neutral score layout shared by the MusicXML and MEI writers.
+
+From IR note events (seconds) to measures/voices of written note values:
+
+- Times -> beats via the IR tempo map (one beat = one quarter note), then onto a grid of
+  1/8 beat (32nd notes). Positions already on the grid are exact; others (triplets,
+  free-time onsets) are moved to the nearest grid point and counted in the warnings, with the
+  largest shift in beats. Tuplets are not written.
+- Notes with the same quantised onset and end form a chord; overlapping chords go to
+  separate voices (greedy, first voice that is free).
+- Notes are split at barlines and into dotted/undotted values from whole to 32nd, tied.
+  The split is greedy (largest value first) and ignores the metre's beat grouping: in 6/8 a
+  note from the 2nd to the 5th eighth is written as a dotted quarter, not as two tied
+  values that show the middle of the bar. The result is a correct duration, not
+  engraving-quality rhythm spelling.
+- `meter` comes from the IR; without one (or with a denominator that is not 1..32 and a power
+  of two) 4/4 is used as a notational frame and that is reported.
+- Pitches keep their exact deviation from the 12-semitone grid as a fractional alteration
+  (1-cent resolution); see `pitch.spell`.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+from musicascript.ir.models import MusicIR, NoteEvent
+
+from .pitch import Spelling, midi_float, spell
+from .timing import TempoReader
+
+DIV = 8  # grid units (divisions) per quarter note: 32nd-note resolution
+NOTE_VALUES: list[tuple[int, str, int]] = [
+    (48, "whole", 1),
+    (32, "whole", 0),
+    (24, "half", 1),
+    (16, "half", 0),
+    (12, "quarter", 1),
+    (8, "quarter", 0),
+    (6, "eighth", 1),
+    (4, "eighth", 0),
+    (3, "16th", 1),
+    (2, "16th", 0),
+    (1, "32nd", 0),
+]
+_EPS = 1e-6
+
+
+@dataclass
+class Item:
+    dur: int  # grid units
+    type: str  # whole, half, quarter, eighth, 16th, 32nd ("" for a measure rest)
+    dots: int
+    pitches: list[Spelling]  # empty = rest
+    tie_start: bool = False
+    tie_stop: bool = False
+    measure_rest: bool = False
+
+    @property
+    def is_rest(self) -> bool:
+        return not self.pitches
+
+
+@dataclass
+class TempoMark:
+    offset: int  # grid units from the measure start
+    bpm: float
+    ramp_to: float | None = None  # target tempo of a ramp starting here
+
+
+@dataclass
+class Measure:
+    number: int
+    voices: list[list[Item]]  # voices[v] may be empty (voice absent in this measure)
+    tempo: list[TempoMark] = field(default_factory=list)
+
+
+@dataclass
+class Part:
+    id: str
+    clef: tuple[str, int]  # (sign, line)
+    measures: list[Measure]
+    voices: int
+
+
+@dataclass
+class Score:
+    title: str
+    meter: tuple[int, int]
+    measure_units: int
+    parts: list[Part]
+    warnings: list[str]
+    details: dict[str, Any]
+    microtonal_notes: int
+    max_abs_alter: float
+
+
+def has_notes(ir: MusicIR) -> bool:
+    return any(isinstance(e, NoteEvent) for t in ir.tracks for e in t.events)
+
+
+def _meter(ir: MusicIR, warnings: list[str]) -> tuple[int, int]:
+    if ir.meter is None:
+        warnings.append("the IR declares no meter; 4/4 is used as a notational frame only")
+        return 4, 4
+    n, d = ir.meter
+    if n >= 1 and 1 <= d <= 32 and d & (d - 1) == 0:
+        return n, d
+    warnings.append(f"meter {n}/{d} cannot be notated as a time signature; 4/4 used instead")
+    return 4, 4
+
+
+def decompose(units: int) -> list[tuple[int, str, int]]:
+    """Greedy split of a duration into note values (no metric grouping; see module doc)."""
+    out: list[tuple[int, str, int]] = []
+    while units > 0:
+        v = next(nv for nv in NOTE_VALUES if nv[0] <= units)
+        out.append(v)
+        units -= v[0]
+    return out
+
+
+def build_score(ir: MusicIR) -> Score:
+    """Lay out the note events of `ir`. Call only when `has_notes(ir)`."""
+    warnings: list[str] = []
+    tempo = TempoReader(ir.tempo)
+    warnings += tempo.warnings
+    meter = _meter(ir, warnings)
+    mu = meter[0] * DIV * 4 // meter[1]
+
+    moved_on, moved_len, max_shift, n_notes, micro, max_alter = 0, 0, 0.0, 0, 0, 0.0
+    parts_raw: list[tuple[str, dict[tuple[int, int], list[Spelling]], list[float]]] = []
+    for t in ir.tracks:
+        notes = [e for e in t.events if isinstance(e, NoteEvent)]
+        if not notes:
+            continue
+        groups: dict[tuple[int, int], list[Spelling]] = {}
+        midis: list[float] = []
+        for e in notes:
+            b0 = tempo.beats(e.start) * DIV
+            b1 = tempo.beats(e.start + e.dur) * DIV
+            q0, q1 = round(b0), round(b1)
+            if q1 <= q0:
+                q1 = q0 + 1
+            if abs(b0 - q0) > _EPS:
+                moved_on += 1
+            if abs((b1 - b0) - (q1 - q0)) > _EPS:
+                moved_len += 1
+            max_shift = max(max_shift, abs(b0 - q0) / DIV, abs(b1 - q1) / DIV)
+            sp = spell(e.freq, e.label)
+            n_notes += 1
+            micro += sp.microtonal
+            max_alter = max(max_alter, abs(sp.alter))
+            midis.append(midi_float(e.freq))
+            g = groups.setdefault((q0, q1), [])
+            if sp not in g:
+                g.append(sp)
+        parts_raw.append((t.id, groups, midis))
+
+    total = max(q1 for _, g, _ in parts_raw for (_, q1) in g)
+    n_measures = max(1, math.ceil(total / mu))
+    marks = _tempo_marks(tempo, mu, n_measures)
+
+    parts: list[Part] = []
+    for pid, groups, midis in parts_raw:
+        voices: list[list[tuple[int, int, list[Spelling]]]] = []
+        for (q0, q1), ps in sorted(groups.items()):
+            ps.sort(key=lambda s: (s.octave, "CDEFGAB".index(s.step), s.alter))
+            for v in voices:
+                if v[-1][1] <= q0:
+                    v.append((q0, q1, ps))
+                    break
+            else:
+                voices.append([(q0, q1, ps)])
+        measures = [
+            Measure(k + 1, [[] for _ in voices], [m for m in marks if m[0] == k][0][1])
+            for k in range(n_measures)
+        ]
+        for vi, segs in enumerate(voices):
+            _layout_voice(vi, segs, measures, mu, n_measures * mu)
+        midis.sort()
+        clef = ("F", 4) if midis[len(midis) // 2] < 60 else ("G", 2)
+        parts.append(Part(pid, clef, measures, len(voices)))
+
+    if moved_on or moved_len:
+        warnings.append(
+            f"{moved_on} onset(s) and {moved_len} duration(s) are not on the 32nd-note grid "
+            f"(e.g. tuplets or free time) and were moved to it (largest shift "
+            f"{max_shift:.4g} beat); tuplets are not notated"
+        )
+    if any(p.ramp > 0 for p in tempo.pieces):
+        warnings.append(
+            "tempo ramps are notated as the start tempo plus 'accel.'/'rit.'; "
+            "the exact curve is not representable"
+        )
+    details: dict[str, Any] = {
+        "divisions_per_quarter": DIV,
+        "beat_unit": "quarter note",
+        "meter": f"{meter[0]}/{meter[1]}",
+        "measures": n_measures,
+        "parts": {p.id: {"voices": p.voices} for p in parts},
+        "notes": n_notes,
+        "onsets_moved_to_grid": moved_on,
+        "durations_moved_to_grid": moved_len,
+        "microtonal_notes": micro,
+    }
+    return Score(ir.title, meter, mu, parts, warnings, details, micro, max_alter)
+
+
+def _tempo_marks(tempo: TempoReader, mu: int, n_measures: int) -> list[tuple[int, list[TempoMark]]]:
+    by: dict[int, list[TempoMark]] = {k: [] for k in range(n_measures)}
+    for p in tempo.pieces:
+        u = round(p.start_beat * DIV)
+        k = u // mu
+        if k in by:
+            by[k].append(TempoMark(u - k * mu, p.bpm0, p.bpm1 if p.ramp > 0 else None))
+        if 0 < p.ramp < p.span:  # a ramp cut by the next segment has no end mark of its own
+            u = round((p.start_beat + p.ramp) * DIV)
+            k = u // mu
+            if k in by:
+                by[k].append(TempoMark(u - k * mu, p.bpm1))
+    return sorted(by.items())
+
+
+def _layout_voice(
+    vi: int,
+    segs: list[tuple[int, int, list[Spelling]]],
+    measures: list[Measure],
+    mu: int,
+    total: int,
+) -> None:
+    timeline: list[tuple[int, int, list[Spelling]]] = []
+    pos = 0
+    for q0, q1, ps in segs:
+        if q0 > pos:
+            timeline.append((pos, q0, []))
+        timeline.append((q0, q1, ps))
+        pos = q1
+    if pos < total:
+        timeline.append((pos, total, []))
+
+    for s0, s1, ps in timeline:
+        pieces: list[tuple[int, int, int]] = []  # (measure index, start, end)
+        a = s0
+        while a < s1:
+            k = a // mu
+            b = min(s1, (k + 1) * mu)
+            pieces.append((k, a, b))
+            a = b
+        for pi, (k, a, b) in enumerate(pieces):
+            vals = decompose(b - a)
+            for vj, (units, typ, dots) in enumerate(vals):
+                first = pi == 0 and vj == 0
+                last = pi == len(pieces) - 1 and vj == len(vals) - 1
+                measures[k].voices[vi].append(
+                    Item(
+                        units,
+                        typ,
+                        dots,
+                        list(ps),
+                        tie_start=bool(ps) and not last,
+                        tie_stop=bool(ps) and not first,
+                    )
+                )
+    for m in measures:
+        items = m.voices[vi]
+        if all(it.is_rest for it in items):
+            m.voices[vi] = [Item(mu, "", 0, [], measure_rest=True)] if vi == 0 else []

@@ -1,0 +1,53 @@
+{
+ "demo": "05-serial-chamber",
+ "isorhythm": {},
+ "passed": true,
+ "rulesets": {
+  "serial.twelve_tone": {
+   "allow": [],
+   "counts": {
+    "aesthetic": 0,
+    "excepted": 0,
+    "hard": 0,
+    "not_analysed": 0,
+    "soft": 0,
+    "statistical": 0
+   },
+   "not_analysed": [],
+   "passed": true,
+   "piece": "Row in four voices (demo 05)",
+   "report_version": "0.1.0",
+   "rules": [
+    {
+     "applied": true,
+     "description": "each track states complete forms of meta.row (P/I/R/RI)",
+     "id": "serial.twelve_tone.row_adherence",
+     "kind": "soft",
+     "scope": [
+      "dodecaphonic",
+      "integral_serialism",
+      "second_viennese_school",
+      "serial",
+      "twelve_tone"
+     ]
+    }
+   ],
+   "ruleset": "serial.twelve_tone",
+   "scope": {
+    "styles": [
+     "dodecaphonic",
+     "integral_serialism",
+     "second_viennese_school",
+     "serial",
+     "twelve_tone"
+    ],
+    "tunings": [
+     "edo12"
+    ],
+    "uses_12edo": true
+   },
+   "tuning": "edo12",
+   "violations": []
+  }
+ }
+}

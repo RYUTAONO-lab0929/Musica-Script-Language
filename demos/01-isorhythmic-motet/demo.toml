@@ -1,0 +1,7 @@
+number = 1
+slug = "isorhythmic-motet"
+title = "Talea in three voices (isorhythmic motet)"
+source = "motet.msc"
+sketch = "sketch.py"
+rulesets = []
+isorhythm_tracks = ["tenor"]

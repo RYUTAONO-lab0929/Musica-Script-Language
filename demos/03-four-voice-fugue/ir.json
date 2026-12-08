@@ -1,0 +1,6344 @@
+{
+  "schema_version": "0.5.0",
+  "title": "Fugue in D minor with inversion (demo 03)",
+  "seed": 0,
+  "duration": 77.4,
+  "channels": 2,
+  "meter": [
+    4,
+    4
+  ],
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 100.0,
+      "bpm_end": 100.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "harpsichord",
+      "kind": "synth.pluck",
+      "params": {
+        "decay": 1.6,
+        "brightness": 0.45,
+        "release": 0.15
+      }
+    },
+    {
+      "id": "pedal",
+      "kind": "synth.additive",
+      "params": {
+        "partials": [
+          1.0,
+          0.5,
+          0.3,
+          0.15
+        ],
+        "attack": 0.03,
+        "release": 0.2
+      }
+    }
+  ],
+  "buses": [
+    {
+      "id": "room",
+      "effects": [
+        {
+          "id": "room.0",
+          "kind": "fx.reverb",
+          "params": {
+            "size": 0.6,
+            "mix": 0.2
+          }
+        },
+        {
+          "id": "room.1",
+          "kind": "fx.gain",
+          "params": {
+            "level": -3.0
+          }
+        }
+      ],
+      "gain_db": 0.0,
+      "controls": []
+    }
+  ],
+  "tracks": [
+    {
+      "id": "soprano",
+      "instrument": "harpsichord",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 4.8,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 8.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 5.3999999999999995,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 9.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.0,
+          "dur": 0.3,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 10.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.3,
+          "dur": 0.3,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 10.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.6,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 11.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.8999999999999995,
+          "dur": 0.3,
+          "freq": 415.3046975799451,
+          "label": "Ab4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 11.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.199999999999999,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.8,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 13.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.4,
+          "dur": 0.3,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 14.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.7,
+          "dur": 0.3,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 14.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.0,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 15.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.799999999999999,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 18.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.4,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 19.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.0,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 20.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.299999999999999,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 20.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.6,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 21.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.9,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 21.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.2,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 22.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.799999999999999,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 23.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 14.1,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 23.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 14.399999999999999,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 24.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 25.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.6,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 26.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.8,
+          "dur": 0.6,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.4,
+          "dur": 0.6,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 29.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.0,
+          "dur": 0.6,
+          "freq": 415.3046975799451,
+          "label": "Ab4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.599999999999998,
+          "dur": 0.6,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.2,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 32.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.8,
+          "dur": 0.6,
+          "freq": 554.3652619537442,
+          "label": "C#5",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 33.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.4,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 34.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.0,
+          "dur": 0.6,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 35.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.599999999999998,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 36.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.2,
+          "dur": 0.6,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 37.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.8,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 38.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.4,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 39.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.599999999999998,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 41.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.2,
+          "dur": 0.6,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 42.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.8,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.0,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 60.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.599999999999994,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 61.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.199999999999996,
+          "dur": 0.3,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 62.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.5,
+          "dur": 0.3,
+          "freq": 554.3652619537442,
+          "label": "C#5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 62.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.8,
+          "dur": 0.3,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 63.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.099999999999994,
+          "dur": 0.3,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 63.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.4,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 64.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.0,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 65.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.599999999999994,
+          "dur": 0.3,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 66.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.9,
+          "dur": 0.3,
+          "freq": 554.3652619537442,
+          "label": "C#5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 66.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.199999999999996,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 67.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.8,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 68.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.099999999999994,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 68.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.4,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 69.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.699999999999996,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 69.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.0,
+          "dur": 0.6,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 70.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.599999999999994,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 71.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.2,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 72.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.5,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 72.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.8,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 73.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.099999999999994,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 73.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.4,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 74.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.0,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 75.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.3,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 75.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.8,
+          "dur": 0.6,
+          "freq": 554.3652619537442,
+          "label": "C#5",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 78.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.0,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 80.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.599999999999994,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 81.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.2,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 82.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.8,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 83.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 50.4,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 84.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.0,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 85.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.599999999999994,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 86.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.2,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 87.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 67.19999999999999,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 112.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 67.8,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 113.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 68.39999999999999,
+          "dur": 0.3,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 114.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 68.69999999999999,
+          "dur": 0.3,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 114.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.0,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 115.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.3,
+          "dur": 0.3,
+          "freq": 415.3046975799451,
+          "label": "Ab4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 115.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.6,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 116.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.19999999999999,
+          "dur": 0.6,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 117.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.8,
+          "dur": 0.3,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 118.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 71.1,
+          "dur": 0.3,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 118.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 71.39999999999999,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 119.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 72.0,
+          "dur": 2.4,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.75,
+          "params": {
+            "role": "final",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 120.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.3
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "alto",
+      "instrument": "harpsichord",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.6,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.2,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 2.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.5,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 2.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.7999999999999998,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 3.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.1,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 3.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 2.4,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 4.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.0,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 5.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.5999999999999996,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 6.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 3.9,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 6.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 4.2,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 7.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.0,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 10.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 6.6,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 11.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.199999999999999,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 12.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.5,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 12.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 7.8,
+          "dur": 0.3,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 13.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.1,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 13.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 8.4,
+          "dur": 0.6,
+          "freq": 415.3046975799451,
+          "label": "Ab4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 14.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.0,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 15.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.299999999999999,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 15.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 9.6,
+          "dur": 0.6,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 16.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.799999999999999,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 18.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.4,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 19.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.0,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 20.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.6,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 21.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.2,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 22.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.799999999999999,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 23.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 14.399999999999999,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 24.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 25.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.6,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 26.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.2,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 27.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.8,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.4,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 29.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.0,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.599999999999998,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.2,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 32.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.8,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 33.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.4,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 34.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.7,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 34.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.0,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 35.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.3,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 35.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.599999999999998,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 36.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.2,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 37.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.8,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 38.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.099999999999998,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 38.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.4,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 39.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.7,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 39.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.599999999999998,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 41.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.2,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 42.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.5,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 42.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.8,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 26.099999999999998,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 43.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.2,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 52.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.799999999999997,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 53.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.4,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 54.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.699999999999996,
+          "dur": 0.3,
+          "freq": 415.3046975799451,
+          "label": "Ab4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 54.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.0,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 55.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.3,
+          "dur": 0.3,
+          "freq": 493.8833012561241,
+          "label": "B4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 55.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.599999999999994,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 56.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.199999999999996,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 57.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.8,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 58.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.099999999999994,
+          "dur": 0.3,
+          "freq": 415.3046975799451,
+          "label": "Ab4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 58.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.4,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 59.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.0,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 60.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.3,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 60.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.599999999999994,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 61.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.9,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 61.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.199999999999996,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 62.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.8,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 63.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.4,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 64.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.699999999999996,
+          "dur": 0.3,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 64.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.0,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 65.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.3,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 65.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.599999999999994,
+          "dur": 0.6,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 66.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.199999999999996,
+          "dur": 0.3,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 67.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.5,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 67.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.8,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 68.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.599999999999994,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 71.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.2,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 72.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.8,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 73.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.4,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 74.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.0,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 75.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.599999999999994,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 76.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.2,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 77.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.8,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 78.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.0,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 80.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.599999999999994,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 81.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.2,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 82.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.8,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 83.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 50.4,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 84.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.0,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 85.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.599999999999994,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 86.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.2,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 87.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 62.4,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 104.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 63.0,
+          "dur": 0.6,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 105.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 63.599999999999994,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 106.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 63.9,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 106.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.2,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 107.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.5,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 107.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.8,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 108.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 65.39999999999999,
+          "dur": 0.6,
+          "freq": 391.99543598174927,
+          "label": "G4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 109.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.0,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 110.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.3,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 110.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.6,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 111.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 68.39999999999999,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 114.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.0,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 115.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.6,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 116.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.89999999999999,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 116.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.19999999999999,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 117.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.5,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 117.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.8,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 118.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 71.39999999999999,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 119.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 71.69999999999999,
+          "dur": 0.3,
+          "freq": 440.0,
+          "label": "A4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 119.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 72.0,
+          "dur": 2.4,
+          "freq": 369.9944227116344,
+          "label": "F#4",
+          "velocity": 0.75,
+          "params": {
+            "role": "final",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 120.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              -0.1
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "tenor",
+      "instrument": "harpsichord",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 9.6,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 16.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.2,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 17.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 10.799999999999999,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 18.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.1,
+          "dur": 0.3,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 18.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.4,
+          "dur": 0.3,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 19.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 11.7,
+          "dur": 0.3,
+          "freq": 138.59131548843604,
+          "label": "C#3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 19.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.0,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 20.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 12.6,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 21.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.2,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 22.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.5,
+          "dur": 0.3,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 22.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 13.799999999999999,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 23.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.6,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 26.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.2,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 27.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.8,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.099999999999998,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 28.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.4,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 29.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.7,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 29.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.0,
+          "dur": 0.6,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.599999999999998,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.9,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 31.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.2,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 32.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.8,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 33.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 20.4,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 34.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.599999999999998,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 36.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.2,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 37.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 23.4,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 39.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.599999999999998,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 41.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.8,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 26.4,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 44.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 45.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.599999999999998,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 46.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.9,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 46.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 28.2,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 47.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 28.5,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 47.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 28.799999999999997,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 48.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 29.4,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 49.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.0,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 50.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.299999999999997,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 50.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.599999999999998,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 51.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.2,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 52.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.5,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 52.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.799999999999997,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 53.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.1,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 53.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.4,
+          "dur": 0.6,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 54.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.0,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 55.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.599999999999994,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 56.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.9,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 56.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.199999999999996,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 57.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.5,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 57.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.8,
+          "dur": 0.6,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 58.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.4,
+          "dur": 0.3,
+          "freq": 349.2282314330039,
+          "label": "F4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 59.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.699999999999996,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 59.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.0,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 60.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.599999999999994,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 61.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.8,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 63.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.4,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 64.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.0,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 65.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.199999999999996,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 67.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.4,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 69.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.599999999999994,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 71.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.2,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 72.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.8,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 73.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.4,
+          "dur": 0.6,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 74.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.0,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 75.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.599999999999994,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 76.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.2,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 77.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.8,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 78.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.099999999999994,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 78.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.4,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 79.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.7,
+          "dur": 0.3,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 79.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.0,
+          "dur": 0.6,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 80.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.599999999999994,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 81.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.2,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 82.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.5,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 82.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.8,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 83.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 50.099999999999994,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 83.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 50.4,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 84.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.0,
+          "dur": 0.6,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 85.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.599999999999994,
+          "dur": 0.3,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 86.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.9,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 86.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.2,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 87.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.5,
+          "dur": 0.3,
+          "freq": 277.1826309768721,
+          "label": "C#4",
+          "velocity": 0.65,
+          "params": {
+            "role": "episode",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 87.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 57.599999999999994,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 96.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 58.199999999999996,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 97.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 58.8,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 98.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 59.099999999999994,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 98.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 59.4,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 99.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 59.699999999999996,
+          "dur": 0.3,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 99.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 60.0,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 100.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 60.599999999999994,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 101.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 61.199999999999996,
+          "dur": 0.3,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 102.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 61.5,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 102.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 61.8,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 103.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 63.599999999999994,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 106.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.2,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 107.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.8,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 108.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 65.1,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 108.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 65.39999999999999,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 109.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 65.7,
+          "dur": 0.3,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 109.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.0,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 110.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.6,
+          "dur": 0.3,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 111.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.89999999999999,
+          "dur": 0.3,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 111.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 67.19999999999999,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 112.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 67.8,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 113.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.0,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 115.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.6,
+          "dur": 0.6,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 116.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.8,
+          "dur": 0.6,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 118.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 71.39999999999999,
+          "dur": 0.6,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 119.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 72.0,
+          "dur": 2.4,
+          "freq": 293.6647679174076,
+          "label": "D4",
+          "velocity": 0.75,
+          "params": {
+            "role": "final",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 120.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              0.1
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "bass",
+      "instrument": "pedal",
+      "bus": "room",
+      "events": [
+        {
+          "kind": "note",
+          "start": 14.399999999999999,
+          "dur": 0.6,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 24.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 25.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.6,
+          "dur": 0.3,
+          "freq": 130.8127826502993,
+          "label": "C3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 26.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.899999999999999,
+          "dur": 0.3,
+          "freq": 123.47082531403103,
+          "label": "B2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 26.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.2,
+          "dur": 0.3,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 27.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.5,
+          "dur": 0.3,
+          "freq": 103.82617439498628,
+          "label": "Ab2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 27.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 16.8,
+          "dur": 0.6,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 28.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.4,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 29.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.0,
+          "dur": 0.3,
+          "freq": 130.8127826502993,
+          "label": "C3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 30.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.3,
+          "dur": 0.3,
+          "freq": 123.47082531403103,
+          "label": "B2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 30.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 18.599999999999998,
+          "dur": 0.6,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 31.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.2,
+          "dur": 0.6,
+          "freq": 97.99885899543733,
+          "label": "G2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 32.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 19.8,
+          "dur": 0.6,
+          "freq": 87.30705785825097,
+          "label": "F2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 33.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.0,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 35.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 21.599999999999998,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 36.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.8,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 38.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 0.6,
+          "freq": 116.54094037952248,
+          "label": "Bb2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 40.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.599999999999998,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 41.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.2,
+          "dur": 0.6,
+          "freq": 116.54094037952248,
+          "label": "Bb2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 42.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 25.8,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "A exposition"
+          },
+          "source": {
+            "line": 0,
+            "beat": 43.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.8,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 68.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.4,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 69.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.0,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 70.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.3,
+          "dur": 0.3,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 70.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.599999999999994,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 71.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 42.9,
+          "dur": 0.3,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 71.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.2,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 72.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 43.8,
+          "dur": 0.6,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 73.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.4,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 74.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 44.7,
+          "dur": 0.3,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 74.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.0,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "answer",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 75.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 45.599999999999994,
+          "dur": 0.6,
+          "freq": 233.08188075904496,
+          "label": "Bb3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 76.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.2,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 77.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 47.4,
+          "dur": 0.6,
+          "freq": 97.99885899543733,
+          "label": "G2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 79.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.0,
+          "dur": 0.6,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 80.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.599999999999994,
+          "dur": 0.6,
+          "freq": 87.30705785825097,
+          "label": "F2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 81.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.8,
+          "dur": 0.6,
+          "freq": 87.30705785825097,
+          "label": "F2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 83.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 50.4,
+          "dur": 0.6,
+          "freq": 97.99885899543733,
+          "label": "G2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 84.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.0,
+          "dur": 0.6,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 85.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.599999999999994,
+          "dur": 0.6,
+          "freq": 116.54094037952248,
+          "label": "Bb2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "B inversion"
+          },
+          "source": {
+            "line": 0,
+            "beat": 86.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.8,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 88.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 53.4,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 89.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 54.0,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 90.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 54.3,
+          "dur": 0.3,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 90.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 54.599999999999994,
+          "dur": 0.3,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 91.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 54.9,
+          "dur": 0.3,
+          "freq": 138.59131548843604,
+          "label": "C#3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 91.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 55.199999999999996,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 92.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 55.8,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 93.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 56.4,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 94.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 56.699999999999996,
+          "dur": 0.3,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 94.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 57.0,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.8,
+          "params": {
+            "role": "subject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 95.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 58.8,
+          "dur": 0.6,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 98.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 59.4,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 99.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 60.0,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 100.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 60.3,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 100.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 60.599999999999994,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 101.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 60.9,
+          "dur": 0.3,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 101.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 61.199999999999996,
+          "dur": 0.6,
+          "freq": 164.81377845643496,
+          "label": "E3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 102.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 61.8,
+          "dur": 0.3,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 103.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 62.099999999999994,
+          "dur": 0.3,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "countersubject",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 103.5
+          }
+        },
+        {
+          "kind": "note",
+          "start": 62.4,
+          "dur": 0.6,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 104.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 63.0,
+          "dur": 0.6,
+          "freq": 174.61411571650194,
+          "label": "F3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 105.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 63.599999999999994,
+          "dur": 0.6,
+          "freq": 138.59131548843604,
+          "label": "C#3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 106.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.2,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 107.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 64.8,
+          "dur": 0.6,
+          "freq": 116.54094037952248,
+          "label": "Bb2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 108.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.0,
+          "dur": 0.6,
+          "freq": 138.59131548843604,
+          "label": "C#3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 110.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 66.6,
+          "dur": 0.6,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 111.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 67.19999999999999,
+          "dur": 0.6,
+          "freq": 130.8127826502993,
+          "label": "C3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 112.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 67.8,
+          "dur": 0.6,
+          "freq": 123.47082531403103,
+          "label": "B2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 113.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 68.39999999999999,
+          "dur": 0.6,
+          "freq": 103.82617439498628,
+          "label": "Ab2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 114.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.0,
+          "dur": 0.6,
+          "freq": 110.0,
+          "label": "A2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 115.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 69.6,
+          "dur": 0.6,
+          "freq": 87.30705785825097,
+          "label": "F2",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 116.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 70.8,
+          "dur": 0.6,
+          "freq": 207.65234878997256,
+          "label": "Ab3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 118.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 71.39999999999999,
+          "dur": 0.6,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.65,
+          "params": {
+            "role": "free",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 119.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 72.0,
+          "dur": 2.4,
+          "freq": 146.8323839587038,
+          "label": "D3",
+          "velocity": 0.75,
+          "params": {
+            "role": "final",
+            "section": "C return"
+          },
+          "source": {
+            "line": 0,
+            "beat": 120.0
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "pan",
+          "points": [
+            [
+              0.0,
+              -0.3
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    }
+  ],
+  "speakers": null,
+  "form": [
+    {
+      "name": "A exposition",
+      "start": 0.0,
+      "end": 26.4,
+      "occurrence": 1
+    },
+    {
+      "name": "B inversion",
+      "start": 26.4,
+      "end": 52.8,
+      "occurrence": 1
+    },
+    {
+      "name": "C return",
+      "start": 52.8,
+      "end": 74.4,
+      "occurrence": 1
+    }
+  ],
+  "meta": {
+    "key": "D minor",
+    "style": "baroque",
+    "profile": "composer.bach.fugue",
+    "seed": 0.0
+  },
+  "provenance": {
+    "compiler": "demos/03-four-voice-fugue/generate.py (musicascript.theory.fugue)",
+    "source_sha256": "",
+    "profile": "composer.bach.fugue",
+    "notes": [
+      "A exposition: answer tonal, rests none",
+      "B inversion: answer real, rests none",
+      "C return: answer tonal, rests none"
+    ]
+  }
+}

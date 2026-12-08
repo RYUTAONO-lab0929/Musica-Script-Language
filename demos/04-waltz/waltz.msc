@@ -1,0 +1,68 @@
+// Demo 04 - waltz in F major, 3/4 (original melody and harmony; no existing waltz quoted).
+// Form: intro, A (ends on the dominant), A' (ends on the tonic), B (D minor, back to C7), A',
+// coda. The accompaniment is the usual "bass on 1, chord on 2 and 3" pattern, written once as
+// a function. No knowledge profile covers the waltz: every choice here is our own modelling.
+piece "Waltz in F (demo 04)" {
+  meta { seed: 4, style: "classical", key: "F major" }
+  tempo 168
+  meter 3/4
+  tuning edo(12, a4: 440hz)
+  length 44s
+
+  // one bar of accompaniment chords (beats 2 and 3; the bass part plays beat 1)
+  def oompah(c) = seq [rest:1b, c, c]
+
+  let a_head = seq [C5:2b, A4:1b, F5:2b, E5:1b, D5:1b, C5:1b, Bb4:1b, A4:3b,
+                    G4:2b, A4:1b, Bb4:1b, D5:1b, C5:1b]
+  let a_half = seq [Bb4:1b, A4:1b, G4:1b, G4:3b]
+  let a_full = seq [A4:1b, Bb4:1b, G4:1b, F4:3b]
+  let b_tune = seq [A4:2b, D5:1b, F5:2b, E5:1b, D5:1b, Bb4:1b, G4:1b, C#5:2b, A4:1b,
+                    D5:1b, F5:1b, A5:1b, G5:1b, F5:1b, D5:1b, E5:2b, D5:1b, C5:3b]
+
+  let f_ = chord [A3, C4, F4]:1b
+  let f_hi = chord [C4, F4, A4]:1b
+  let bb_ = chord [Bb3, D4, F4]:1b
+  let gm_ = chord [Bb3, D4, G4]:1b
+  let c7_ = chord [G3, Bb3, E4]:1b
+  let c_ = chord [G3, C4, E4]:1b
+  let dm_ = chord [A3, D4, F4]:1b
+  let a7_ = chord [G3, C#4, E4]:1b
+
+  instrument lead = synth.fm(ratio: 1, index: 1.4, index_decay: 600ms, attack: 15ms, release: 250ms)
+  instrument harp = synth.pluck(decay: 900ms, brightness: 0.45, release: 120ms)
+  instrument low = synth.additive(partials: [1, 0.4, 0.15], decay: 700ms, attack: 8ms, release: 150ms)
+  bus hall = fx.reverb(size: 0.55, damp: 0.5, mix: 0.18) | fx.gain(level: -4dB)
+
+  part melody on lead -> hall { pan: 0.1 }
+  part chords on harp -> hall { pan: -0.2 }
+  part bass on low -> hall { pan: 0 }
+
+  section intro length 12b {
+    chords { at 0b: concat(oompah(f_), oompah(f_), oompah(c7_), oompah(c7_)) vel 0.4 }
+    bass { at 0b: seq [F2:3b, F2:3b, C3:3b, C3:3b] vel 0.6 }
+  }
+  section A length 24b {
+    melody { at 0b: concat(a_head, a_half) vel 0.55 }
+    chords { at 0b: concat(oompah(f_), oompah(f_), oompah(bb_), oompah(f_), oompah(c7_),
+                           oompah(gm_), oompah(c7_), oompah(c_)) vel 0.4 }
+    bass { at 0b: seq [F2:3b, A2:3b, Bb2:3b, F2:3b, C3:3b, G2:3b, C3:3b, C3:3b] vel 0.6 }
+  }
+  section A2 length 24b {
+    melody { at 0b: concat(a_head, a_full) vel 0.55 }
+    chords { at 0b: concat(oompah(f_), oompah(f_), oompah(bb_), oompah(f_), oompah(c7_),
+                           oompah(gm_), oompah(c7_), oompah(f_)) vel 0.4 }
+    bass { at 0b: seq [F2:3b, A2:3b, Bb2:3b, F2:3b, C3:3b, G2:3b, C3:3b, F2:3b] vel 0.6 }
+  }
+  section B length 24b {
+    melody { at 0b: b_tune vel 0.6 }
+    chords { at 0b: concat(oompah(dm_), oompah(dm_), oompah(gm_), oompah(a7_), oompah(dm_),
+                           oompah(bb_), oompah(c7_), oompah(c7_)) vel 0.42 }
+    bass { at 0b: seq [D3:3b, A2:3b, Bb2:3b, C#3:3b, D3:3b, Bb2:3b, C3:3b, C3:3b] vel 0.62 }
+  }
+  section coda length 9b {
+    melody { at 0b: seq [G4:1b, Bb4:1b, E5:1b, F5:3b] vel 0.5 }
+    chords { at 0b: concat(oompah(c7_), oompah(f_hi)) vel 0.38 }
+    bass { at 0b: seq [C3:3b, F2:6b] vel 0.6 }
+  }
+  form [intro, A, A2, B, A2, coda]
+}

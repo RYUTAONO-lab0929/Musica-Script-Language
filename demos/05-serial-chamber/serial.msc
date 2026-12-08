@@ -1,0 +1,53 @@
+// Demo 05 - twelve-tone chamber piece for four synthesised players (original row and material).
+// Row P0 = C B D# E G# G A F F# C# D A#  (pitch classes 0 11 3 4 8 7 9 5 6 1 2 10), written
+// for this demo. Every statement in a part is one complete row form (P, I, R or RI, any
+// transposition) built with transpose / invert / retrograde / augment from one line p0, so
+// rhythm travels with the row (reversed in R and RI). Each part states its forms one after
+// another without overlap, which is what `serial.twelve_tone` checks. Form labels in the
+// comments follow theory.serial (I0 = inversion starting on pitch class 0).
+piece "Row in four voices (demo 05)" {
+  meta { seed: 5, style: "serial", row: [0, 11, 3, 4, 8, 7, 9, 5, 6, 1, 2, 10], profile: "composer.stockhausen.serial" }
+  tempo 72
+  tuning edo(12, a4: 440hz)
+  length 58s
+
+  // P0 in mixed registers and durations (11 beats)
+  let p0 = seq [C5:1b, B4:0.5b, D#5:0.5b, E4:1.5b, G#4:0.5b, G5:1b, rest:0.5b, A4:0.5b,
+                F4:1b, F#5:0.75b, C#5:0.25b, D4:1b, A#4:2b]
+  // I0: the same line mirrored around C5 (pitch classes 0 1 9 8 4 5 3 7 6 11 10 2)
+  let i0 = invert(p0, C5)
+
+  instrument violin = synth.fm(ratio: 1, index: 1.1, index_decay: 1.2s, attack: 40ms, release: 200ms)
+  instrument clarinet = synth.additive(partials: [1, 0.02, 0.45, 0.02, 0.25, 0.02, 0.12], attack: 35ms, release: 150ms)
+  instrument cello = synth.subtractive(wave: "saw", cutoff: 1400hz, resonance: 0.15, attack: 60ms, release: 300ms)
+  instrument piano = synth.pluck(decay: 1.8s, brightness: 0.55, release: 200ms)
+  bus room = fx.reverb(size: 0.5, damp: 0.4, mix: 0.2) | fx.gain(level: -3dB)
+
+  part violin_part on violin -> room {
+    pan: 0.35
+    at 0b: p0 vel 0.5                                   // P0
+    at 14b: transpose(retrograde(p0), 5st) vel 0.45     // R5
+    at 30b: transpose(i0, 7st) vel 0.55                 // I7
+    at 46b: transpose(retrograde(i0), -12st) vel 0.4    // RI0, an octave lower
+  }
+  part clarinet_part on clarinet -> room {
+    pan: -0.1
+    at 6b: transpose(i0, -9st) vel 0.5                  // I3
+    at 22b: transpose(p0, -4st) vel 0.45                // P8
+    at 40b: transpose(retrograde(p0), -9st) vel 0.5     // R3
+  }
+  part cello_part on cello -> room {
+    pan: -0.4
+    at 3b: transpose(i0, -19st) vel 0.5                 // I5
+    at 18b: transpose(retrograde(p0), -24st) vel 0.5    // R0
+    at 34b: transpose(p0, -19st) vel 0.55               // P5
+    at 50b: augment(transpose(retrograde(i0), -26st), 1.5) vel 0.45   // RI10, broadened
+  }
+  part piano_part on piano -> room {
+    pan: 0.15
+    at 10b: augment(transpose(retrograde(i0), -7st), 0.5) vel 0.45    // RI5, twice as fast
+    at 27b: augment(transpose(p0, 2st), 0.5) vel 0.5                  // P2
+    at 43b: augment(transpose(retrograde(p0), -1st), 0.5) vel 0.45    // R11
+    at 55b: augment(transpose(i0, -12st), 0.5) vel 0.4                // I0
+  }
+}

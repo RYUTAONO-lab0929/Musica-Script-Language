@@ -1,0 +1,6 @@
+number = 2
+slug = "baroque-chorale"
+title = "Chorale in G (four-part chorale)"
+source = "chorale.msc"
+sketch = "sketch.py"
+rulesets = ["common_practice.chorale"]

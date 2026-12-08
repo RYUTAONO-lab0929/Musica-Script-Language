@@ -1,0 +1,7016 @@
+{
+  "schema_version": "0.5.0",
+  "title": "Moments in a ring (demo 06)",
+  "seed": 6,
+  "duration": 63.0,
+  "channels": 8,
+  "meter": null,
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 1000.0,
+      "bpm_end": 22.0,
+      "end_beat": 60.0
+    },
+    {
+      "start_beat": 60.0,
+      "start_time": 14.049249664872956,
+      "bpm": 22.0,
+      "bpm_end": 22.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "click",
+      "kind": "synth.noise",
+      "params": {
+        "color": "white",
+        "cutoff": 7000.0,
+        "attack": 0.0,
+        "release": 0.003
+      }
+    },
+    {
+      "id": "sine",
+      "kind": "synth.sine",
+      "params": {
+        "attack": 1.2,
+        "release": 2.5
+      }
+    },
+    {
+      "id": "band",
+      "kind": "synth.noise",
+      "params": {
+        "color": "pink",
+        "cutoff": 900.0,
+        "attack": 1.5,
+        "release": 2.0
+      }
+    },
+    {
+      "id": "chime",
+      "kind": "synth.fm",
+      "params": {
+        "ratio": 3.53,
+        "index": 2.2,
+        "index_decay": 0.9,
+        "attack": 0.005,
+        "release": 0.6
+      }
+    },
+    {
+      "id": "string",
+      "kind": "synth.pluck",
+      "params": {
+        "decay": 2.2,
+        "brightness": 0.5,
+        "release": 0.3,
+        "attack": 0.01
+      }
+    },
+    {
+      "id": "glass",
+      "kind": "synth.fm",
+      "params": {
+        "ratio": 1.41,
+        "index": 0.8,
+        "attack": 0.4,
+        "release": 1.2,
+        "index_decay": 0.0
+      }
+    }
+  ],
+  "buses": [
+    {
+      "id": "space",
+      "effects": [
+        {
+          "id": "space.0",
+          "kind": "fx.reverb",
+          "params": {
+            "size": 0.7,
+            "damp": 0.35,
+            "mix": 0.22
+          }
+        },
+        {
+          "id": "space.1",
+          "kind": "fx.gain",
+          "params": {
+            "level": 2.0
+          }
+        }
+      ],
+      "gain_db": 0.0,
+      "controls": []
+    }
+  ],
+  "tracks": [
+    {
+      "id": "train",
+      "instrument": "click",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "synth",
+          "start": 0.0,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.00750765101940119,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.015030645782709766,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.022569047135869102,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.03012291831172806,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.037692322933223436,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.04527732501659525,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.052877988974635165,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.060494379619968563,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.0681265621683706,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.07577460224211674,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.08343856587336822,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.0911185195075927,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.09881453000702077,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.1065266646541387,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.11425499115521771,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.12199957764388057,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.12976049268470555,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.1375378052768687,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.14533158485782444,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.1531419013070256,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.1609688249496823,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.16881242656056172,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.17667277736782777,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.18454994905692235,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.19244401377448764,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2003550441323313,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.20828311321143364,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.21622829456599837,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2241906622275475,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.23217029070905962,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2401672550091545,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2481816306163221,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2562134935131979,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.26426292018088615,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.27232998760332844,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2804147732717221,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.28851735518898614,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.2966378118742772,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3047762223675546,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.31293266623419647,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.32110722356966737,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3292999750042372,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.33751100170775333,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3457403853944658,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3539882083279061,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3622545533258222,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3705395037651675,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.37884314358714666,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.3871655573023188,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.39550682999575826,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.4038670473322739,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.41224629556168746,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.42064466152417324,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.4290622326556574,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.43749909699328043,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.4459553431809216,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.45443106047478693,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.46292633874906247,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.47144126850163154,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.47997594085986045,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.48853044758644876,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.4971048810853496,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5056993344077592,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5143139012581744,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.522948676000524,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5316037536643701,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5402792299511837,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5489752012406939,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5576917645973116,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5664290177766317,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5751870592320096,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5839659881212194,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.5927659043131877,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6015869083948127,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6104291016778615,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.619292586205952,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6281774647616191,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6370838408734658,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6460118188234019,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6549615036539695,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6639330011757593,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6729264179749156,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6819418614207348,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.6909794396733571,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7000392616915515,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7091214372405982,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7182260769002679,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7273532920728997,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7365031949915809,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7456758987284268,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7548715172029649,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7640901651906238,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7733319583313295,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.7825970131382082,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.791885447006401,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.801197378221988,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8105329259710271,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8198922103487071,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8292753523686177,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8386824739721371,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8481136980379418,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8575691483916358,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8670489498155064,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8765532280584043,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.8860821098457523,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.895635722889684,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9052141958993132,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9148176585911387,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9244462416995856,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9341000769876818,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9437792972578792,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9534840363630134,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9632144292174115,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.972970611808145,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9827527212064333,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 0.9925608955791988,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.0023952742007762,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.0122559974647791,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.0221432068961254,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.032057045163225,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.041997656090332,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.0519651846700637,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.0619597770760916,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.0719815806760007,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.08203074404433,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.092107416975787,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1022117504986457,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1123438968883288,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1225040096811765,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1326922436884062,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.142908755010268,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1531537010503927,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1634272405303452,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1737295335043767,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1840607413743878,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.1944210269051003,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2048105542394425,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2152294889141555,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2256779978756154,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2361562494958864,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2466644135890004,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2572026614274683,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2677711657590316,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2783701008236523,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2889996423707497,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.2996599676766862,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3103512555625074,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3210736864119403,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3318274421896539,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3426127064597886,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3534296644047568,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3642785028443207,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3751594102549527,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.3860725767894824,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.397018194297034,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.4079964563432659,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.4190075582309063,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.4300516970206034,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.441129071552083,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.4522398824656317,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.4633843322239017,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.4745626251340451,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.48577496737019,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.497021566996257,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5083026339891237,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5196183802621512,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5309690196890653,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5423547681282146,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5537758434471993,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5652324655478858,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5767248563918135,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5882532400259943,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.5998178426091239,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6114188924382,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6230566199755647,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6347312578763773,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6464430410165185,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.658192206520946,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6699789937925005,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6818036445411746,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.6936664028138564,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.7055675150245486,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.717507229985083,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.7294857989363326,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.7415034755799297,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.7535605161105117,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.7656571792484879,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.777793726273353,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.7899704210575476,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.8021875301008823,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.814445322565536,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.8267440703116355,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.8390840479334354,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.851465532796104,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.8638888050731308,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.8763541477843668,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.888861846834712,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.9014121910534614,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.9140054722343263,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.9266419851761376,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.9393220277242587,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.952045900812702,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.9648139085069887,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.977626358047746,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 1.9904835598950674,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.0033858277736534,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.016333478718743,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.029326833122855,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.0423662147833634,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.0554519509509115,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.068584372378689,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.081763813372602,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.0949906118423294,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.108265109353312,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.1215876511796763,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.134958586358121,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.1483782677427854,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.161847052061122,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.1753652999707973,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.188933376117636,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.2025516491946426,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.2162204920021127,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.229940281508872,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.2437113989146567,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.257534229713663,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.2714091637592992,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.2853365953301594,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.2993169231972503,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.313350550692502,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.327437885778587,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.341579341120082,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.355775334155999,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.370026287173726,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.384332627384401,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.3986947869997524,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.4131132033104565,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.4275883187660194,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.4421205810562485,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.456710443194337,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.4713583636015923,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.4860648061938693,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.5008302404697282,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.515655141600372,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.5305399905214023,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.545485274026433,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.5604914848626215,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.575559121828144,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.5906886898716834,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.6058807001939663,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.6211356703514017,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.63645412436188,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.651836592812782,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.6672836129712523,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.682795728896797,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.6983734915562683,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.7140174589412824,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.7297281961881534,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.745506275700392,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.761352277273843,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.77726678822453,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.793250403519266,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.8093037259091282,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.82542736606584,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.8416219427211638,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.85788808280937,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.8742264216128666,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.8906376029110774,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.907122279132653,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.923681111511105,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.940314770243959,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.957023934655514,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.9738092933633196,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 2.990671544448465,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.007611395629778,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.024629564442069,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.041726778418491,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.0589037752771735,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.0761613031122246,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.093500120589228,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.1109209971453753,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.1284247131943452,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.146012060336086,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.163683841571632,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.181440871523097,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.199283976659007,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.2172139955251136,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.235231778980862,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.25333819044167,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.2715341061272007,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.2898204153158006,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.308198020605282,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.3266678381802586,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.3452307980862184,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.363887844510535,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.382639936070654,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.4014880461096335,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.4204331629993163,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.4394762904513185,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.4586184478361273,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.4778606705105264,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.4972040101536237,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.5166495351117613,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.536198330752582,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.5558514998285435,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.5756101628501997,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.5954754584695383,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.615448543873735,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.6355305951896386,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.655722807899352,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.6760263972672815,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.6964425987790173,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.716972668592462,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.737617884001609,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.758379543913396,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.7792589693380885,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.8002575038936475,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.8213765143245637,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.842617391035668,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.863981548641426,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.8854704265312736,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.907085489451543,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.928828228104581,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.9507001597656677,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.9727028289183672,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 3.9948378079089926,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.017106697620852,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.03951112816903,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.0620527596164315,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.084733282711891,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.107554419651165,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.130517924861654,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.153625585811762,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.176879223845816,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.200280695045533,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.223831891119042,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.247534740318524,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.2713912083875964,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.2954032995396005,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.319573057467995,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.343902566390157,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.368393952125892,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.393049383212079,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.417871072054887,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.442861276121109,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.468022299170216,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.493356492528802,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.518866256409195,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.544554041274079,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.570422349249065,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.596473735585254,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.6227108101739125,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.649136239115532,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.6757527463456094,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.702563115319639,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.729570190759916,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.7567768804669,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.784186157198009,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.81180106061691,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.839624699316451,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.867660252918667,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.895910974255343,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.924380191632918,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.953071311185659,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 4.981987819321264,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.011133285263283,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.040511363695007,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.070125797509697,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.099980420672367,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.13007916119855,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.160426044255878,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.191025195394557,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.221880843913253,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.252997326367248,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.284379090226139,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.3160306976888085,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.347956829663818,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.380162289923951,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.412652009444118,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.445431050932379,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.478504613564572,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.511878037933535,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.545556811224784,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.579546572631142,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.6138531190196925,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.6484824108653156,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.683440578465985,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.718733928456033,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.7543689506347,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.790352325128459,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.8266909299068885,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.863391848673247,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.900462379152361,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.937910041800143,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 5.975742588960678,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.013968014498797,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.052594563938087,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.091630745136461,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.1310853395339056,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.17096741400957,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.211286333388264,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.2520517736395265,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.293273735815751,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.334962560779666,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.37712894477539,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.4197839559016865,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.462939051550965,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.506606096882676,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.550797384405698,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.59552565475053,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.64080411871911,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.686646480707771,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.733066963607169,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.780080335292464,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.827701936827137,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.875947712515244,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.924834241949416,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 6.9743787742157535,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.0245992644322595,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.075514412814428,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.127143706480717,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.179507464231787,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.232626884560986,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.286524097180013,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.3412222183731926,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.396745410526874,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.453118946217695,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.510369277285103,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.5685241093607605,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.627612482380386,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.687664857663749,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.748713212216475,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.810791140984499,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.873933967879822,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 7.9381788664962105,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.003564991547712,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.070133622193753,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.137928318564404,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.206995092972296,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.27738259749639,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.34914232985293,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.422328859735618,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.497000078116745,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.573217472362554,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.651046430438193,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.73055657797323,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.811822152541485,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.894922420197146,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 8.979942140124676,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.066972084229514,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.156109619654424,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.247459363593729,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.341133921447815,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.437254721379565,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.535952960786743,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.637370683197652,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.741662007769529,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.848994538098047,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 9.959550982664375,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.073531026256369,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.191153500503965,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.312658912798556,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.438312407036998,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.568407247811836,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.703268943182625,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.843260151836702,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 10.988786560831116,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 11.140303973801421,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 11.298326921677148,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 11.463439206018386,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 11.636306920054679,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 11.817694680751124,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 12.00848607164001,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 12.20970967926852,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 12.422572666776537,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 12.648504664631341,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 12.889216033652547,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 13.146776546122833,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 13.423723723050193,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        },
+        {
+          "kind": "synth",
+          "start": 13.723215342578802,
+          "dur": 0.004,
+          "freq": null,
+          "velocity": 0.9,
+          "params": {},
+          "source": {
+            "line": 68,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              15.0,
+              -360.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "distance",
+          "points": [
+            [
+              0.0,
+              1.5
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "spec_a",
+      "instrument": "sine",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 5.0,
+          "freq": 110.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 72,
+            "beat": 60.348608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 5.0,
+          "freq": 264.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 72,
+            "beat": 60.348608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 5.0,
+          "freq": 429.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 72,
+            "beat": 60.348608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 5.0,
+          "freq": 616.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 72,
+            "beat": 60.348608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 15.0,
+          "dur": 5.0,
+          "freq": 781.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 72,
+            "beat": 60.348608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.0,
+          "dur": 4.5,
+          "freq": 146.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 73,
+            "beat": 62.915275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.0,
+          "dur": 4.5,
+          "freq": 311.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 73,
+            "beat": 62.915275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.0,
+          "dur": 4.5,
+          "freq": 503.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 73,
+            "beat": 62.915275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 22.0,
+          "dur": 4.5,
+          "freq": 688.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 73,
+            "beat": 62.915275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 3.0,
+          "freq": 97.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 74,
+            "beat": 64.748608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 3.0,
+          "freq": 233.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 74,
+            "beat": 64.748608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 3.0,
+          "freq": 380.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 74,
+            "beat": 64.748608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 3.0,
+          "freq": 520.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 74,
+            "beat": 64.748608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 3.0,
+          "freq": 666.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 74,
+            "beat": 64.748608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.0,
+          "dur": 3.0,
+          "freq": 845.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 74,
+            "beat": 64.748608
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              15.0,
+              0.0
+            ],
+            [
+              22.0,
+              180.0
+            ],
+            [
+              27.0,
+              90.0
+            ]
+          ],
+          "interp": "step",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "distance",
+          "points": [
+            [
+              0.0,
+              2.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -4.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "spec_b",
+      "instrument": "sine",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "note",
+          "start": 17.5,
+          "dur": 4.5,
+          "freq": 130.0,
+          "label": null,
+          "velocity": 0.38,
+          "params": {},
+          "source": {
+            "line": 77,
+            "beat": 61.265275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.5,
+          "dur": 4.5,
+          "freq": 297.0,
+          "label": null,
+          "velocity": 0.38,
+          "params": {},
+          "source": {
+            "line": 77,
+            "beat": 61.265275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.5,
+          "dur": 4.5,
+          "freq": 455.0,
+          "label": null,
+          "velocity": 0.38,
+          "params": {},
+          "source": {
+            "line": 77,
+            "beat": 61.265275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 17.5,
+          "dur": 4.5,
+          "freq": 748.0,
+          "label": null,
+          "velocity": 0.38,
+          "params": {},
+          "source": {
+            "line": 77,
+            "beat": 61.265275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 4.0,
+          "freq": 87.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 78,
+            "beat": 63.648608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 4.0,
+          "freq": 209.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 78,
+            "beat": 63.648608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 4.0,
+          "freq": 341.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 78,
+            "beat": 63.648608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 4.0,
+          "freq": 470.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 78,
+            "beat": 63.648608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 24.0,
+          "dur": 4.0,
+          "freq": 612.0,
+          "label": null,
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 78,
+            "beat": 63.648608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.5,
+          "dur": 2.5,
+          "freq": 164.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 79,
+            "beat": 64.931942
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.5,
+          "dur": 2.5,
+          "freq": 352.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 79,
+            "beat": 64.931942
+          }
+        },
+        {
+          "kind": "note",
+          "start": 27.5,
+          "dur": 2.5,
+          "freq": 571.0,
+          "label": null,
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 79,
+            "beat": 64.931942
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              15.0,
+              180.0
+            ],
+            [
+              22.0,
+              0.0
+            ],
+            [
+              27.0,
+              270.0
+            ]
+          ],
+          "interp": "step",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "distance",
+          "points": [
+            [
+              0.0,
+              2.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -4.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "orbit",
+      "instrument": "band",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "synth",
+          "start": 30.0,
+          "dur": 14.0,
+          "freq": null,
+          "velocity": 0.6,
+          "params": {},
+          "source": {
+            "line": 83,
+            "beat": null
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              30.0,
+              -360.0
+            ],
+            [
+              38.0,
+              -90.0
+            ],
+            [
+              44.0,
+              360.0
+            ]
+          ],
+          "interp": "smooth",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "cutoff",
+          "points": [
+            [
+              30.0,
+              400.0
+            ],
+            [
+              38.0,
+              2500.0
+            ],
+            [
+              44.0,
+              700.0
+            ]
+          ],
+          "interp": "exp",
+          "unit": "Hz",
+          "device": null
+        },
+        {
+          "target": "gain",
+          "points": [
+            [
+              0.0,
+              -3.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": "dB",
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "loop",
+      "instrument": "chime",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "note",
+          "start": 30.0,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 65.848608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 30.7,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 66.105275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 31.5,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 66.398608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 32.2,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 66.655275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.0,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 66.948608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 33.699999999999996,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 67.205275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 34.5,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 67.498608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 35.199999999999996,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 67.755275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.0,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 68.048608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 36.699999999999996,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 68.305275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 37.5,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 68.598608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 38.199999999999996,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 68.855275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.0,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 69.148608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 39.699999999999996,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 69.405275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 40.5,
+          "dur": 0.3,
+          "freq": 1318.5102276514797,
+          "label": "E6",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 69.698608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 41.199999999999996,
+          "dur": 0.25,
+          "freq": 987.7666025122483,
+          "label": "B5",
+          "velocity": 0.35,
+          "params": {},
+          "source": {
+            "line": 85,
+            "beat": 69.955275
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              30.0,
+              0.0
+            ],
+            [
+              31.5,
+              135.0
+            ],
+            [
+              33.0,
+              270.0
+            ],
+            [
+              34.5,
+              45.0
+            ],
+            [
+              36.0,
+              180.0
+            ],
+            [
+              37.5,
+              315.0
+            ],
+            [
+              39.0,
+              90.0
+            ],
+            [
+              40.5,
+              225.0
+            ],
+            [
+              42.0,
+              0.0
+            ]
+          ],
+          "interp": "step",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "distance",
+          "points": [
+            [
+              0.0,
+              2.5
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "plucked",
+      "instrument": "string",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "note",
+          "start": 45.0,
+          "dur": 1.5,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 90,
+            "beat": 71.348608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 46.5,
+          "dur": 1.0,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 90,
+            "beat": 71.898608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 48.0,
+          "dur": 1.5,
+          "freq": 466.1637615180899,
+          "label": "Bb4",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 90,
+            "beat": 72.448608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.5,
+          "dur": 1.0,
+          "freq": 311.1269837220809,
+          "label": "D#4",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 90,
+            "beat": 72.998608
+          }
+        },
+        {
+          "kind": "note",
+          "start": 51.5,
+          "dur": 1.5,
+          "freq": 220.0,
+          "label": "A3",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 90,
+            "beat": 73.731942
+          }
+        },
+        {
+          "kind": "note",
+          "start": 53.0,
+          "dur": 1.0,
+          "freq": 369.9944227116344,
+          "label": "F#4",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 90,
+            "beat": 74.281942
+          }
+        },
+        {
+          "kind": "note",
+          "start": 54.5,
+          "dur": 2.0,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 91,
+            "beat": 74.831942
+          }
+        },
+        {
+          "kind": "note",
+          "start": 56.5,
+          "dur": 3.0,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.55,
+          "params": {},
+          "source": {
+            "line": 91,
+            "beat": 75.565275
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "distance",
+          "points": [
+            [
+              0.0,
+              1.5
+            ]
+          ],
+          "interp": "linear",
+          "unit": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "instrument": "glass",
+      "bus": "space",
+      "events": [
+        {
+          "kind": "note",
+          "start": 46.0,
+          "dur": 3.0,
+          "freq": 329.6275569128699,
+          "label": "E4",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 94,
+            "beat": 71.715275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 49.0,
+          "dur": 3.0,
+          "freq": 311.1269837220809,
+          "label": "D#4",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 94,
+            "beat": 72.815275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 52.0,
+          "dur": 3.0,
+          "freq": 369.9944227116344,
+          "label": "F#4",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 94,
+            "beat": 73.915275
+          }
+        },
+        {
+          "kind": "note",
+          "start": 55.0,
+          "dur": 4.5,
+          "freq": 246.94165062806206,
+          "label": "B3",
+          "velocity": 0.4,
+          "params": {},
+          "source": {
+            "line": 94,
+            "beat": 75.015275
+          }
+        }
+      ],
+      "controls": [
+        {
+          "target": "azimuth",
+          "points": [
+            [
+              45.0,
+              180.0
+            ],
+            [
+              58.0,
+              20.0
+            ]
+          ],
+          "interp": "smooth",
+          "unit": null,
+          "device": null
+        },
+        {
+          "target": "distance",
+          "points": [
+            [
+              45.0,
+              6.0
+            ],
+            [
+              58.0,
+              1.0
+            ]
+          ],
+          "interp": "smooth",
+          "unit": null,
+          "device": null
+        }
+      ]
+    }
+  ],
+  "speakers": {
+    "name": "ring8",
+    "speakers": [
+      {
+        "azimuth": 0.0
+      },
+      {
+        "azimuth": 45.0
+      },
+      {
+        "azimuth": 90.0
+      },
+      {
+        "azimuth": 135.0
+      },
+      {
+        "azimuth": 180.0
+      },
+      {
+        "azimuth": 225.0
+      },
+      {
+        "azimuth": 270.0
+      },
+      {
+        "azimuth": 315.0
+      }
+    ]
+  },
+  "form": [
+    {
+      "name": "continuum",
+      "start": 0.0,
+      "end": 15.0,
+      "occurrence": 1
+    },
+    {
+      "name": "spectra",
+      "start": 15.0,
+      "end": 30.0,
+      "occurrence": 1
+    },
+    {
+      "name": "rotation",
+      "start": 30.0,
+      "end": 45.0,
+      "occurrence": 1
+    },
+    {
+      "name": "contact",
+      "start": 45.0,
+      "end": 60.0,
+      "occurrence": 1
+    }
+  ],
+  "meta": {
+    "style": "electronic",
+    "profile": "composer.stockhausen.space-and-moment"
+  },
+  "provenance": {
+    "compiler": "musicascript-compiler/0.2.0",
+    "source_sha256": "f0712332d8c923c4e79fe42bd571d95acf265c05d1c6f9fe58578ce444c5aa7f",
+    "profile": "composer.stockhausen.space-and-moment",
+    "notes": []
+  }
+}

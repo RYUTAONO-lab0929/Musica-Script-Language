@@ -1,0 +1,121 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -20.324258522586295,
+   -25.647450015712604,
+   -25.96187754618881,
+   -32.60641601939231,
+   -22.920454039666602,
+   -35.09520054769245,
+   -26.256965153182126,
+   -34.1129027020642
+  ],
+  "channels": 8,
+  "crest_factor_db": 30.022640711387325,
+  "dominant_frequencies_hz": [
+   640.78,
+   985.66,
+   1046.45,
+   1197.6,
+   2238.83,
+   4143.49,
+   4191.28,
+   4481.96
+  ],
+  "duration_s": 63.0,
+  "dynamic_range_db": 19.338863433140045,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -15.68,
+  "loudness": {
+   "channel_layout": "8 channels, layout unknown: 1.0 each (assumed)",
+   "channel_weights": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 464,
+   "integrated_lufs": -15.68,
+   "loudness_range_lu": 16.8,
+   "momentary_max_lufs": -11.05,
+   "note": "",
+   "short_term_max_lufs": -11.34,
+   "total_blocks": 627
+  },
+  "loudness_range_lu": 16.8,
+  "momentary_max_lufs": -11.05,
+  "onset_count": 255,
+  "peak_dbfs": -3.3070940177160404,
+  "rms_dbfs": -33.329734729103365,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -11.34,
+  "silence_ratio": 0.09841269841269841,
+  "spectral_centroid_hz": 2410.1690807206764,
+  "spectral_flux": 0.0037629375296961147,
+  "stereo_correlation": 0.4953245708863347,
+  "structure": {
+   "boundaries_s": [
+    14.989,
+    30.017
+   ],
+   "frame_hop_s": 0.1232,
+   "frames": 512,
+   "kernel_half_width_frames": 16,
+   "mean_self_similarity": 0.5781,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": [
+    1.0,
+    0.353
+   ]
+  },
+  "structure_boundaries_s": [
+   14.989,
+   30.017
+  ],
+  "true_peak_dbfs": -3.3015666426849712
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 8,
+  "duration_s": 63.0,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -3.307092775275104,
+  "render_seconds": 3.024,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": {
+   "azimuths_deg": [
+    0.0,
+    45.0,
+    90.0,
+    135.0,
+    180.0,
+    225.0,
+    270.0,
+    315.0
+   ],
+   "distance_law": "inverse-distance, unity within 1 m",
+   "elevation_ignored_tracks": [],
+   "layout": "ring8",
+   "panning": "vbap-2d-pairwise-constant-power"
+  },
+  "tracks": [
+   "train",
+   "spec_a",
+   "spec_b",
+   "orbit",
+   "loop",
+   "plucked",
+   "approach"
+  ]
+ },
+ "render_wall_s": 3.0,
+ "sample_rate": 48000,
+ "wav_bytes": 72576044
+}

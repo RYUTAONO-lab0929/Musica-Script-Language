@@ -1,0 +1,630 @@
+{
+ "demo": "03-four-voice-fugue",
+ "isorhythm": {},
+ "passed": true,
+ "rulesets": {
+  "common_practice.chorale": {
+   "allow": [],
+   "counts": {
+    "aesthetic": 0,
+    "excepted": 0,
+    "hard": 0,
+    "not_analysed": 0,
+    "soft": 19,
+    "statistical": 0
+   },
+   "not_analysed": [],
+   "passed": true,
+   "piece": "Fugue in D minor with inversion (demo 03)",
+   "report_version": "0.1.0",
+   "rules": [
+    {
+     "applied": true,
+     "description": "no parallel perfect fifths between any two voices",
+     "id": "common_practice.chorale.parallel_fifths",
+     "kind": "hard",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "no parallel octaves or unisons between any two voices",
+     "id": "common_practice.chorale.parallel_octaves",
+     "kind": "hard",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "no perfect fifths/octaves/unisons repeated by contrary motion",
+     "id": "common_practice.chorale.contrary_parallels",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "adjacent voices should not cross",
+     "id": "common_practice.chorale.voice_crossing",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "adjacent upper voices no more than an octave apart",
+     "id": "common_practice.chorale.spacing",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "a voice should not move past the previous note of an adjacent voice",
+     "id": "common_practice.chorale.overlap",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "leading tone in an outer voice rises to the tonic in V-I / V-vi (needs meta.key)",
+     "id": "common_practice.chorale.leading_tone",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    },
+    {
+     "applied": true,
+     "description": "notes within the voice's range (meta range_<track> in Hz, else SATB convention)",
+     "id": "common_practice.chorale.voice_range",
+     "kind": "soft",
+     "scope": [
+      "baroque",
+      "classical",
+      "common_practice",
+      "romantic",
+      "tonal"
+     ]
+    }
+   ],
+   "ruleset": "common_practice.chorale",
+   "scope": {
+    "styles": [
+     "baroque",
+     "classical",
+     "common_practice",
+     "romantic",
+     "tonal"
+    ],
+    "tunings": [
+     "edo12"
+    ],
+    "uses_12edo": true
+   },
+   "tuning": "edo12",
+   "violations": [
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'alto' on the near side of the previous note of 'soprano'",
+      "choose a different chord tone for 'alto'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 12.0,
+      "event_index": 13,
+      "line": null,
+      "time": 7.2,
+      "track": "alto"
+     },
+     "reason": "voice overlap at 7.2s: 'alto' moves to A4, above the previous note of 'soprano' (Ab4)",
+     "related": [
+      {
+       "beat": 11.5,
+       "event_index": 5,
+       "line": null,
+       "time": 6.9,
+       "track": "soprano"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'alto' on the near side of the previous note of 'soprano'",
+      "choose a different chord tone for 'alto'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 13.0,
+      "event_index": 15,
+      "line": null,
+      "time": 7.8,
+      "track": "alto"
+     },
+     "reason": "voice overlap at 7.8s: 'alto' moves to B4, above the previous note of 'soprano' (A4)",
+     "related": [
+      {
+       "beat": 12.0,
+       "event_index": 6,
+       "line": null,
+       "time": 7.2,
+       "track": "soprano"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "move 'tenor' up an octave or to a higher chord tone",
+      "move 'alto' down to a chord tone within an octave of 'tenor'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 16.0,
+      "event_index": 20,
+      "line": null,
+      "time": 9.6,
+      "track": "alto"
+     },
+     "reason": "spacing at 9.6s: 'alto' (Bb4) and 'tenor' (D3) are 20 semitones apart; adjacent upper voices are kept within an octave",
+     "related": [
+      {
+       "beat": 16.0,
+       "event_index": 0,
+       "line": null,
+       "time": 9.6,
+       "track": "tenor"
+      }
+     ],
+     "rule": "common_practice.chorale.spacing",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'soprano' on the near side of the previous note of 'alto'",
+      "choose a different chord tone for 'soprano'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 18.0,
+      "event_index": 11,
+      "line": null,
+      "time": 10.8,
+      "track": "soprano"
+     },
+     "reason": "voice overlap at 10.8s: 'soprano' moves to D4, below the previous note of 'alto' (A4)",
+     "related": [
+      {
+       "beat": 15.5,
+       "event_index": 19,
+       "line": null,
+       "time": 9.3,
+       "track": "alto"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "transpose the note by an octave into the range",
+      "give the note to a voice whose range covers it",
+      "set `range_soprano: [low, high]` (Hz) in meta for a specific instrument or singer"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 19.0,
+      "event_index": 12,
+      "line": null,
+      "time": 11.4,
+      "track": "soprano"
+     },
+     "reason": "Bb3 (233.08 Hz, A4 = 440 Hz) in 'soprano' is below the range C4-G5 (conventional soprano range)",
+     "related": [],
+     "rule": "common_practice.chorale.voice_range",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'tenor' on the near side of the previous note of 'alto'",
+      "choose a different chord tone for 'tenor'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 52.0,
+      "event_index": 40,
+      "line": null,
+      "time": 31.2,
+      "track": "tenor"
+     },
+     "reason": "voice overlap at 31.2s: 'tenor' moves to C4, above the previous note of 'alto' (A3)",
+     "related": [
+      {
+       "beat": 43.5,
+       "event_index": 52,
+       "line": null,
+       "time": 26.1,
+       "track": "alto"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'tenor' on the near side of the previous note of 'alto'",
+      "choose a different chord tone for 'tenor'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 58.0,
+      "event_index": 50,
+      "line": null,
+      "time": 34.8,
+      "track": "tenor"
+     },
+     "reason": "voice overlap at 34.8s: 'tenor' moves to F4, above the previous note of 'alto' (E4)",
+     "related": [
+      {
+       "beat": 57.0,
+       "event_index": 60,
+       "line": null,
+       "time": 34.2,
+       "track": "alto"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'alto' on the near side of the previous note of 'soprano'",
+      "choose a different chord tone for 'alto'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 66.0,
+      "event_index": 74,
+      "line": null,
+      "time": 39.6,
+      "track": "alto"
+     },
+     "reason": "voice overlap at 39.6s: 'alto' moves to Bb4, above the previous note of 'soprano' (A4)",
+     "related": [
+      {
+       "beat": 65.0,
+       "event_index": 46,
+       "line": null,
+       "time": 39.0,
+       "track": "soprano"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'soprano' on the near side of the previous note of 'alto'",
+      "choose a different chord tone for 'soprano'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 68.0,
+      "event_index": 50,
+      "line": null,
+      "time": 40.8,
+      "track": "soprano"
+     },
+     "reason": "voice overlap at 40.8s: 'soprano' moves to C4, below the previous note of 'alto' (F4)",
+     "related": [
+      {
+       "beat": 67.5,
+       "event_index": 76,
+       "line": null,
+       "time": 40.5,
+       "track": "alto"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "transpose the note by an octave into the range",
+      "give the note to a voice whose range covers it",
+      "set `range_soprano: [low, high]` (Hz) in meta for a specific instrument or singer"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 69.0,
+      "event_index": 52,
+      "line": null,
+      "time": 41.4,
+      "track": "soprano"
+     },
+     "reason": "B3 (246.94 Hz, A4 = 440 Hz) in 'soprano' is below the range C4-G5 (conventional soprano range)",
+     "related": [],
+     "rule": "common_practice.chorale.voice_range",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "transpose the note by an octave into the range",
+      "give the note to a voice whose range covers it",
+      "set `range_soprano: [low, high]` (Hz) in meta for a specific instrument or singer"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 69.5,
+      "event_index": 53,
+      "line": null,
+      "time": 41.7,
+      "track": "soprano"
+     },
+     "reason": "B3 (246.94 Hz, A4 = 440 Hz) in 'soprano' is below the range C4-G5 (conventional soprano range)",
+     "related": [],
+     "rule": "common_practice.chorale.voice_range",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "transpose the note by an octave into the range",
+      "give the note to a voice whose range covers it",
+      "set `range_soprano: [low, high]` (Hz) in meta for a specific instrument or singer"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 70.0,
+      "event_index": 54,
+      "line": null,
+      "time": 42.0,
+      "track": "soprano"
+     },
+     "reason": "Ab3 (207.65 Hz, A4 = 440 Hz) in 'soprano' is below the range C4-G5 (conventional soprano range)",
+     "related": [],
+     "rule": "common_practice.chorale.voice_range",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'alto' on the near side of the previous note of 'tenor'",
+      "choose a different chord tone for 'alto'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 71.0,
+      "event_index": 78,
+      "line": null,
+      "time": 42.6,
+      "track": "alto"
+     },
+     "reason": "voice overlap at 42.6s: 'alto' moves to C4, below the previous note of 'tenor' (D4)",
+     "related": [
+      {
+       "beat": 67.0,
+       "event_index": 58,
+       "line": null,
+       "time": 40.2,
+       "track": "tenor"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'bass' on the near side of the previous note of 'tenor'",
+      "choose a different chord tone for 'bass'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 71.0,
+      "event_index": 24,
+      "line": null,
+      "time": 42.6,
+      "track": "bass"
+     },
+     "reason": "voice overlap at 42.6s: 'bass' moves to A3, above the previous note of 'tenor' (D3)",
+     "related": [
+      {
+       "beat": 69.0,
+       "event_index": 59,
+       "line": null,
+       "time": 41.4,
+       "track": "tenor"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'tenor' on the near side of the previous note of 'bass'",
+      "choose a different chord tone for 'tenor'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 72.0,
+      "event_index": 61,
+      "line": null,
+      "time": 43.2,
+      "track": "tenor"
+     },
+     "reason": "voice overlap at 43.2s: 'tenor' moves to A3, below the previous note of 'bass' (B3)",
+     "related": [
+      {
+       "beat": 71.5,
+       "event_index": 25,
+       "line": null,
+       "time": 42.9,
+       "track": "bass"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'bass' on the near side of the previous note of 'tenor'",
+      "choose a different chord tone for 'bass'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 75.0,
+      "event_index": 30,
+      "line": null,
+      "time": 45.0,
+      "track": "bass"
+     },
+     "reason": "voice overlap at 45s: 'bass' moves to A3, above the previous note of 'tenor' (Ab3)",
+     "related": [
+      {
+       "beat": 74.0,
+       "event_index": 63,
+       "line": null,
+       "time": 44.4,
+       "track": "tenor"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'tenor' on the near side of the previous note of 'alto'",
+      "choose a different chord tone for 'tenor'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 76.0,
+      "event_index": 65,
+      "line": null,
+      "time": 45.6,
+      "track": "tenor"
+     },
+     "reason": "voice overlap at 45.6s: 'tenor' moves to D4, above the previous note of 'alto' (C4)",
+     "related": [
+      {
+       "beat": 75.0,
+       "event_index": 82,
+       "line": null,
+       "time": 45.0,
+       "track": "alto"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'tenor' on the near side of the previous note of 'bass'",
+      "choose a different chord tone for 'tenor'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 77.0,
+      "event_index": 66,
+      "line": null,
+      "time": 46.2,
+      "track": "tenor"
+     },
+     "reason": "voice overlap at 46.2s: 'tenor' moves to G3, below the previous note of 'bass' (Bb3)",
+     "related": [
+      {
+       "beat": 76.0,
+       "event_index": 31,
+       "line": null,
+       "time": 45.6,
+       "track": "bass"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    },
+    {
+     "excepted": false,
+     "fix_candidates": [
+      "keep 'alto' on the near side of the previous note of 'soprano'",
+      "choose a different chord tone for 'alto'"
+     ],
+     "kind": "soft",
+     "location": {
+      "beat": 78.0,
+      "event_index": 85,
+      "line": null,
+      "time": 46.8,
+      "track": "alto"
+     },
+     "reason": "voice overlap at 46.8s: 'alto' moves to F4, above the previous note of 'soprano' (C4)",
+     "related": [
+      {
+       "beat": 75.5,
+       "event_index": 62,
+       "line": null,
+       "time": 45.3,
+       "track": "soprano"
+      }
+     ],
+     "rule": "common_practice.chorale.overlap",
+     "severity": "warning"
+    }
+   ]
+  }
+ }
+}

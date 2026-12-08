@@ -1,0 +1,5 @@
+number = 5
+slug = "serial-chamber"
+title = "Row in four voices (twelve-tone chamber piece)"
+source = "serial.msc"
+rulesets = ["serial.twelve_tone"]

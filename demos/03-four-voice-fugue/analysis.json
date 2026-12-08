@@ -1,0 +1,94 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -17.558673271288026,
+   -21.122548485579863
+  ],
+  "channels": 2,
+  "crest_factor_db": 17.81981252457681,
+  "dominant_frequencies_hz": [
+   437.53,
+   582.0,
+   697.72,
+   877.81,
+   983.73,
+   1315.16,
+   1745.64,
+   2191.22
+  ],
+  "duration_s": 77.40002083333333,
+  "dynamic_range_db": 17.694730571299868,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -16.31,
+  "loudness": {
+   "channel_layout": "L/R/C (1.0 each)",
+   "channel_weights": [
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 715,
+   "integrated_lufs": -16.31,
+   "loudness_range_lu": 8.85,
+   "momentary_max_lufs": -12.37,
+   "note": "",
+   "short_term_max_lufs": -13.22,
+   "total_blocks": 771
+  },
+  "loudness_range_lu": 8.85,
+  "momentary_max_lufs": -12.37,
+  "onset_count": 182,
+  "peak_dbfs": -1.657514103464278,
+  "rms_dbfs": -19.47732662804109,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -13.22,
+  "silence_ratio": 0.029069767441860465,
+  "spectral_centroid_hz": 3798.9906555146063,
+  "spectral_flux": 0.01656166425843893,
+  "stereo_correlation": 0.8526859332362433,
+  "structure": {
+   "boundaries_s": [
+    52.927,
+    57.62,
+    72.757
+   ],
+   "frame_hop_s": 0.1514,
+   "frames": 512,
+   "kernel_half_width_frames": 13,
+   "mean_self_similarity": 0.7289,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": [
+    0.429,
+    1.0,
+    0.382
+   ]
+  },
+  "structure_boundaries_s": [
+   52.927,
+   57.62,
+   72.757
+  ],
+  "true_peak_dbfs": -1.651591386761059
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 2,
+  "duration_s": 77.40002083333333,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -1.6575139374633998,
+  "render_seconds": 0.608,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": null,
+  "tracks": [
+   "soprano",
+   "alto",
+   "tenor",
+   "bass"
+  ]
+ },
+ "render_wall_s": 0.6,
+ "sample_rate": 48000,
+ "wav_bytes": 22291250
+}

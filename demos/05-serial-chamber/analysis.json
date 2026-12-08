@@ -1,0 +1,91 @@
+{
+ "analysis": {
+  "channel_rms_dbfs": [
+   -18.47913435229235,
+   -16.886634515288293
+  ],
+  "channels": 2,
+  "crest_factor_db": 15.273796937008168,
+  "dominant_frequencies_hz": [
+   277.22,
+   293.7,
+   311.1,
+   329.5,
+   349.0,
+   466.0,
+   739.84,
+   783.97
+  ],
+  "duration_s": 58.0,
+  "dynamic_range_db": 10.133952576303003,
+  "eval_version": "2",
+  "finite": true,
+  "integrated_lufs": -14.62,
+  "loudness": {
+   "channel_layout": "L/R/C (1.0 each)",
+   "channel_weights": [
+    1.0,
+    1.0
+   ],
+   "gated_blocks": 550,
+   "integrated_lufs": -14.62,
+   "loudness_range_lu": 10.27,
+   "momentary_max_lufs": -10.46,
+   "note": "",
+   "short_term_max_lufs": -11.34,
+   "total_blocks": 577
+  },
+  "loudness_range_lu": 10.27,
+  "momentary_max_lufs": -10.46,
+  "onset_count": 206,
+  "peak_dbfs": -2.8210810437908367,
+  "rms_dbfs": -18.094877980799005,
+  "sample_rate": 48000,
+  "short_term_max_lufs": -11.34,
+  "silence_ratio": 0.034482758620689655,
+  "spectral_centroid_hz": 1846.8002560106056,
+  "spectral_flux": 0.014576678855040683,
+  "stereo_correlation": 0.8021352896262162,
+  "structure": {
+   "boundaries_s": [
+    2.46,
+    28.319
+   ],
+   "frame_hop_s": 0.1134,
+   "frames": 512,
+   "kernel_half_width_frames": 18,
+   "mean_self_similarity": 0.8805,
+   "method": "cosine SSM of 13 cepstral coeffs (40 log bands, c0 dropped); Foote novelty",
+   "novelty_peaks": [
+    0.357,
+    0.369
+   ]
+  },
+  "structure_boundaries_s": [
+   2.46,
+   28.319
+  ],
+  "true_peak_dbfs": -2.797534766901232
+ },
+ "render": {
+  "audio_events": 0,
+  "channels": 2,
+  "duration_s": 58.0,
+  "engine": "musicascript-standalone/0.1.0",
+  "midi_used": false,
+  "pre_ceiling_peak_dbfs": -2.821080878558231,
+  "render_seconds": 0.476,
+  "safety_gain_db": 0.0,
+  "sample_rate": 48000,
+  "speakers": null,
+  "tracks": [
+   "violin_part",
+   "clarinet_part",
+   "cello_part",
+   "piano_part"
+  ]
+ },
+ "render_wall_s": 0.5,
+ "sample_rate": 48000,
+ "wav_bytes": 16704044
+}

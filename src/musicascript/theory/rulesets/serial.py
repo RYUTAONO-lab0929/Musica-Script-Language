@@ -22,8 +22,12 @@ raises `TheoryError`.
     deviation and that statement are not checked (a second deviation there is not reported
     separately), so the violation's reason says how many there were ("N later note(s)
     unchecked until the next complete statement at T s", with the statement's first note
-    in `related`), or that the track never resynchronised ("not resynchronised before the
-    end of the track: N later note(s) unchecked").
+    in `related` unless it is the deviating note itself), or that the track never
+    resynchronised ("not resynchronised before the end of the track: N later note(s)
+    unchecked"). N counts row notes only: repeated pitch classes and off-grid notes, which
+    are never checked against the row, are not counted. A final incomplete statement does
+    not resynchronise (after a deviation it cannot be told apart from more non-row notes),
+    so its notes are counted as unchecked.
 
 Simplifications (documented, not hidden): one track = one row stream (rows distributed
 between voices, chords, and hexachordal combinatoriality are not modelled); soft because
@@ -100,6 +104,9 @@ def _track_violations(
     """Follow the track statement by statement (see module docstring)."""
     out: list[Violation] = []
     pos = {n.index: i for i, n in enumerate(notes)}  # position in the melodic line
+    # positions of the notes the row is checked against: grid notes that are not repeats
+    # (off-grid notes and repeated pitch classes are skipped anyway, so never "unchecked")
+    row_notes: list[int] = []
     hyps: dict[tuple[str, int], _Hyp] = {}
     # after a deviation: the deviation, waiting for the next complete statement (resync)
     pending: _Deviation | None = None
@@ -118,6 +125,7 @@ def _track_violations(
         x = n.midi % 12
         if last_grid is not None and last_grid.midi % 12 == x:
             continue  # repeated pitch class (also a restated pivot between statements)
+        row_notes.append(pos[n.index])
         completed = any(k == 12 for _, k, _ in hyps.values())
         nxt: dict[tuple[str, int], _Hyp] = {}
 
@@ -137,7 +145,8 @@ def _track_violations(
             done = {key: h for key, h in nxt.items() if h[1] == 12}
             if done:
                 resync = min((h[2] for h in done.values()), key=lambda s: pos[s.index])
-                out.append(_violation(track, pending, pos, resync))
+                skipped = _count_between(row_notes, pos[pending.note.index], pos[resync.index])
+                out.append(_violation(track, pending, skipped, resync))
                 pending, nxt = None, done
         elif not nxt:
             pending = _Deviation(n, x, hyps)
@@ -146,8 +155,13 @@ def _track_violations(
                     nxt.setdefault((lab, 1), (lab, 1, n))
         hyps, prev, last_grid, begin_ok = nxt, n, n, False
     if pending is not None:  # never resynchronised: everything after the deviation unchecked
-        out.append(_violation(track, pending, pos, None, len(notes)))
+        skipped = _count_between(row_notes, pos[pending.note.index], len(notes))
+        out.append(_violation(track, pending, skipped, None))
     return out
+
+
+def _count_between(positions: list[int], after: int, before: int) -> int:
+    return sum(1 for q in positions if after < q < before)
 
 
 def _may_begin(hyps: dict[tuple[str, int], _Hyp], lost: bool) -> bool:
@@ -185,36 +199,34 @@ class _Deviation:
 def _violation(
     track: str,
     dev: _Deviation,
-    pos: dict[int, int],
+    unchecked: int,
     resync: NoteView | None,
-    n_notes: int = 0,
 ) -> Violation:
     """One violation per deviation. `resync` is the first note of the complete statement
-    the checker resynchronised at (None: not before the end of the track, `n_notes` long);
-    the notes in between were not checked, and the reason says how many there were."""
+    the checker resynchronised at (None: not before the end of the track); `unchecked`
+    counts the row notes in between (grid notes that are not repeated pitch classes), which
+    were not checked, and the reason says how many there were."""
     best = max(k for _, k, _ in dev.hyps.values())
     best_hyps = [h for h in dev.hyps.values() if h[1] == best]
     labels = sorted({h[0] for h in best_hyps})
     start = best_hyps[0][2]
     following = ", ".join(labels[:4]) + (" ..." if len(labels) > 4 else "")
-    bad = pos[dev.note.index]
+    related: tuple[Location, ...] = (start.location(),)
     if resync is None:
-        unchecked = n_notes - bad - 1
         tail = (
             f"; not resynchronised before the end of the track: {unchecked} later note(s) unchecked"
             if unchecked
             else ""
         )
-        related: tuple[Location, ...] = (start.location(),)
     else:
-        unchecked = max(0, pos[resync.index] - bad - 1)
         tail = (
             f"; {unchecked} later note(s) unchecked until the next complete statement at "
             f"{resync.start:.3f} s"
             if unchecked
             else ""
         )
-        related = (start.location(), resync.location())
+        if resync.index != dev.note.index:  # not the deviating note itself (= location)
+            related += (resync.location(),)
     return Violation(
         rule=f"{NAME}.row_adherence",
         kind="soft",

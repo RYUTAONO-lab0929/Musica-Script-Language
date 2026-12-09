@@ -112,7 +112,7 @@ in 4 tracks validate in ~0.29 s (`common_practice.basic`) and ~0.08 s (`generic.
 | `generic.ranges` | any tuning, any style | hard `out_of_range`: note Hz within `meta.range_<track>: [lo, hi]`, else `meta.range`, else 20 Hz–20 kHz. soft `extreme_leap`: > 2 octaves between consecutive notes of a track's melodic line (frequency ratio, tuning-neutral) |
 | `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison): two voices move in the same direction from one perfect interval to the same one at their next common sonority. soft `voice_crossing` between voices adjacent among those currently sounding |
 | `common_practice.chorale` | same as `common_practice.basic`; every rule carries those style tags in `Rule.scope` | four-part chorale conventions (see below) |
-| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line is followed statement by statement as complete P/I/R/RI forms of `meta.row` (repeated pcs ignored; the next statement may share the last note — elision; a final partial statement must begin a form). One violation per deviation, then resync at the next complete statement; the notes in between are not checked, and the violation's reason gives their number ("N later note(s) unchecked until the next complete statement at T s", whose first note is in `related`) or says the track never resynchronised ("not resynchronised before the end of the track: N later note(s) unchecked"), so a second deviation or trailing non-row material stays visible. Needs `meta.row` (list or `"0 e 7 ..."` string) |
+| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line is followed statement by statement as complete P/I/R/RI forms of `meta.row` (repeated pcs ignored; the next statement may share the last note — elision; a final partial statement must begin a form). One violation per deviation, then resync at the next complete statement; the notes in between are not checked, and the violation's reason gives their number ("N later note(s) unchecked until the next complete statement at T s", whose first note is in `related` unless it is the deviating note; N counts row notes, not repeated pitch classes or off-grid notes) or says the track never resynchronised ("not resynchronised before the end of the track: N later note(s) unchecked"), so a second deviation or trailing non-row material stays visible. A final incomplete statement after a deviation does not resynchronise; its notes are counted as unchecked. Needs `meta.row` (list or `"0 e 7 ..."` string) |
 
 In `common_practice.basic`, which of two voices is "upper" is decided from the slices where
 both sound (higher on average there; ties → declared track order), so a voice that only runs
@@ -204,9 +204,13 @@ Conventions and limits:
   are accepted only for factors 1/3, 1/2, 2/3, 3/2, 2, 3 relative to the first statement,
   changing only between sections of >= 2 statements, at most 4 sections (so four
   sections in the proportions 6:4:2:3, factors 1, 2/3, 1/3, 1/2, are accepted; the issue
-  that raised the limit cites the tenor of Du Fay's *Nuper rosarum flores*, 1436, as laid
-  out this way **[verify]**). Raising the limit from 3 to 4 changed nothing on 3000 seeded
-  random rhythms (`test_raising_the_section_limit_adds_no_random_false_positives`). So `[1]*8` or
+  that raised the limit cites the tenor of Du Fay's *Nuper rosarum flores* as laid
+  out this way **[verify]**). Periods are searched with at most 3 sections first and only
+  then with 4, so the higher limit never changes a result that was valid under 3 (a
+  two-section block stated twice stays one period with two statements; tests
+  `test_raising_the_section_limit_keeps_earlier_results` and
+  `test_section_limit_structured_random_comparison`), and it adds no detections on 3000
+  seeded random rhythms (`test_raising_the_section_limit_adds_no_random_false_positives`). So `[1]*8` or
   value pairs like `[2, 2, 1, 1, 1, 1, 2, 2]` are *not* isorhythmic. These thresholds are
   heuristics of this implementation. From IR, durations are float seconds converted to the
   closest fraction with denominator <= 10^6 (recovers 1/3 s exactly; durations within about

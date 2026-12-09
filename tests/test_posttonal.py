@@ -39,6 +39,7 @@ from musicascript.theory.pcset import (
 )
 from musicascript.theory.rhythm import (
     IsoEvent,
+    TaleaPeriod,
     added_value,
     augment,
     detect_isorhythm,
@@ -657,8 +658,8 @@ def test_raising_the_section_limit_adds_no_random_false_positives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Random rhythms (seeded): the 4-section limit accepts exactly what the 3-section limit
-    # did, and almost nothing is called a talea (measured 0.03 % / 0.01 % for two seeds of
-    # 20000 rhythms each when the limit was raised).
+    # did, and almost nothing is called a talea (measured with the same generator,
+    # random.Random(0) and random.Random(1), 20000 rhythms each: 0.03 % and 0.01 %).
     import musicascript.theory.rhythm as rhythm
 
     values = [F(1, 2), F(1), F(3, 2), F(2), F(3), F(4)]
@@ -670,6 +671,71 @@ def test_raising_the_section_limit_adds_no_random_false_positives(
         found[limit] = [i for i, d in enumerate(rhythms) if talea_period(d) is not None]
     assert found[4] == found[3]
     assert len(found[4]) <= 3  # <= 0.1 %
+
+
+def _old_and_new(monkeypatch: pytest.MonkeyPatch, durs: list[F]) -> tuple[object, object]:
+    """talea_period under the earlier 3-section limit and under the current limit."""
+    import musicascript.theory.rhythm as rhythm
+
+    new = talea_period(durs)
+    monkeypatch.setattr(rhythm, "MAX_TALEA_SECTIONS", 3)
+    old = talea_period(durs)
+    monkeypatch.undo()
+    return old, new
+
+
+def test_raising_the_section_limit_keeps_earlier_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = [F(2), F(1), F(1)]
+    half = [x / 2 for x in a]
+    # a two-section block (A, A, A/2, A/2) stated twice: one talea of period 12 with two
+    # statements, not period 3 with four sections (1, 1, 1/2, 1/2, 1, 1, 1/2, 1/2)
+    twice = (a + a + half + half) * 2
+    assert talea_period(twice) == TaleaPeriod(12, (F(1), F(1)))
+    # a three-section block stated twice: period 18, as before
+    third = [x / 3 for x in a]
+    block3 = a + a + half + half + third + third
+    assert talea_period(block3 * 2) == TaleaPeriod(18, (F(1), F(1)))
+    # the same blocks stated once are still sectioned taleae of period 3
+    assert talea_period(a + a + half + half) == TaleaPeriod(3, (F(1), F(1), F(1, 2), F(1, 2)))
+    assert talea_period(block3) == TaleaPeriod(3, (F(1), F(1), F(1, 2), F(1, 2), F(1, 3), F(1, 3)))
+    # genuinely four sections: found only with the new limit
+    four = a + a + [x * F(2, 3) for x in a] * 2 + third + third + half + half
+    assert talea_period(four) == TaleaPeriod(
+        3, (F(1), F(1), F(2, 3), F(2, 3), F(1, 3), F(1, 3), F(1, 2), F(1, 2))
+    )
+    for durs in (twice, block3 * 2, a + a + half + half, block3):
+        old, new = _old_and_new(monkeypatch, durs)
+        assert old == new
+    assert _old_and_new(monkeypatch, four)[0] is None
+
+
+def test_section_limit_structured_random_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Structured rhythms of 1-3 sections (2-3 statements each, the block stated once or
+    # twice, sometimes a partial tail): every result found under the earlier 3-section
+    # limit is returned unchanged (period and factors) under the 4-section limit.
+    import musicascript.theory.rhythm as rhythm
+
+    values = [F(1, 2), F(1), F(3, 2), F(2), F(3), F(4)]
+    factors = sorted(rhythm.TALEA_FACTORS | {F(1)})
+    rng = random.Random(59)
+    inputs = []
+    for _ in range(2000):
+        pat = [rng.choice(values) for _ in range(rng.randint(2, 4))]
+        block: list[F] = []
+        for f in [F(1)] + [rng.choice(factors) for _ in range(rng.randint(0, 2))]:
+            block += [x * f for x in pat] * rng.randint(2, 3)
+        durs = block * rng.choice([1, 1, 2])
+        if rng.random() < 0.3:
+            durs += block[: rng.randint(1, len(pat))]
+        inputs.append(durs)
+    new = [talea_period(d) for d in inputs]
+    monkeypatch.setattr(rhythm, "MAX_TALEA_SECTIONS", 3)
+    old = [talea_period(d) for d in inputs]
+    found = [i for i, r in enumerate(old) if r is not None]
+    assert len(found) > 1500
+    assert all(new[i] == old[i] for i in found)
 
 
 def _serial(parts: str) -> list[dict[str, object]]:
@@ -713,6 +779,36 @@ def test_serial_deviation_at_a_new_statement_has_no_unchecked_span() -> None:
     # a wrong note that itself begins a complete statement: nothing is left unchecked
     (v,) = _serial(f"{', '.join(notes[:3])}, {I4}")
     assert "unchecked" not in str(v["reason"])
+    # the resync note is the deviating note itself: not repeated in `related`
+    related = v["related"]
+    assert isinstance(related, list) and [r["event_index"] for r in related] == [0]
+    assert v["location"]["event_index"] == 3  # type: ignore[index]
+
+
+def test_serial_unchecked_count_skips_repeats_and_off_grid_notes() -> None:
+    notes = P4.split(", ")
+    # Eb4 omitted (deviation at index 5), then an off-grid note and a repeated B4 inside
+    # the unchecked span: still 5 row notes unchecked, not 7
+    broken = notes[:5] + notes[6:8] + ["C5+40c:1b"] + notes[8:9] + ["B4:1b"] + notes[9:]
+    (v,) = _serial(f"{', '.join(broken)}, {P4}")
+    assert v["location"]["event_index"] == 5  # type: ignore[index]
+    assert "5 later note(s) unchecked until the next complete statement at 13.000 s" in str(
+        v["reason"]
+    )
+
+
+def test_serial_valid_partial_start_after_a_drift_does_not_resynchronise() -> None:
+    notes = P4.split(", ")
+    short = ", ".join(notes[:5] + notes[6:])  # deviation at index 5; indices 6-10 follow
+    # the track then ends on E F G, the start of P4: an incomplete statement cannot
+    # resynchronise, so its 3 notes are counted with the 5 before them
+    (v,) = _serial(f"{short}, E4:1b, F4:1b, G4:1b")
+    assert v["location"]["event_index"] == 5  # type: ignore[index]
+    assert "not resynchronised before the end of the track: 8 later note(s) unchecked" in str(
+        v["reason"]
+    )
+    # without the drift the same ending is an accepted final partial statement
+    assert _serial(f"{P4}, E4:1b, F4:1b, G4:1b") == []
 
 
 def test_forte_7_z18_is_computed_not_quoted() -> None:
@@ -722,8 +818,9 @@ def test_forte_7_z18_is_computed_not_quoted() -> None:
     comp = complement(forte_prime_form("5-Z18"))
     assert prime_form(comp) == pcs("0123589") == forte_prime_form("7-Z18")
     assert prime_form(comp, algorithm="rahn") == pcs("0145679")
-    # both candidate forms span 9 and neither is the other's transposition: the tie-break
-    # alone decides between them, and they are the same set class
+    # 0145679 = T4(0123589) ({0,1,2,3,5,8,9} + 4 = {0,1,4,5,6,7,9}): two rotations of the
+    # same set, both spanning 9; only the Forte vs Rahn tie-break chooses between them
+    assert tuple(sorted(transpose(pcs("0123589"), 4))) == pcs("0145679")
     assert prime_form(pcs("0145679")) == pcs("0123589")
     # Z-relation: same ICV as 7-Z38, whose complement 5-Z38 is typed in
     assert interval_class_vector(forte_prime_form("7-Z18")) == interval_class_vector(

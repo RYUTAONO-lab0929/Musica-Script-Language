@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Root
-from .scanner import _read_plist, open_regular, safe_lstat, scan_root
+from .scanner import _read_plist, clean_text, open_regular, safe_lstat, scan_root
 
 # (label, path) of the standard plugin folders; labels are stable registry ids' namespace.
 STANDARD_PLUGIN_DIRS: tuple[tuple[str, str], ...] = (
@@ -129,5 +129,19 @@ def discover_plugins(roots: list[Root]) -> list[dict[str, Any]]:
                             "type": c.get("type"),
                         }
                     )
+    out = [_clean_entry(e) for e in out]
     out.sort(key=lambda e: (str(e["name"]).lower(), e["format"], e["id"]))
+    return out
+
+
+def _clean_entry(e: dict[str, Any]) -> dict[str, Any]:
+    """Every string is plugin-supplied (a file name, plist or moduleinfo text): no control
+    characters, bounded length, so printing an entry cannot drive the terminal."""
+    out: dict[str, Any] = {}
+    for k, v in e.items():
+        if isinstance(v, str):
+            v = clean_text(v).strip()
+            if not v and k != "name":
+                v = None
+        out[k] = v
     return out

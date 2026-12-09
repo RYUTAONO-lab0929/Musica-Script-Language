@@ -21,7 +21,7 @@ from musicascript.cli import main
 def _plist(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as f:
-        plistlib.dump(data, f)
+        plistlib.dump(data, f, fmt=plistlib.FMT_BINARY)  # binary: may hold control chars
 
 
 @pytest.fixture
@@ -146,19 +146,75 @@ def test_configured_root_plugins_are_discovered_too(folders: dict[str, Path]) ->
 @pytest.mark.skipif(sys.platform != "darwin", reason="cfprefsd is macOS only")
 def test_sandbox_blocks_preference_writes(tmp_path: Path) -> None:
     """#48: a plugin created its preferences file in the real Library through cfprefsd,
-    which the file-write rules do not cover; the profile denies the daemons' services."""
+    which the file-write rules do not cover; the profile denies the daemons' services.
+
+    Uses a throwaway domain that nothing else can own (random suffix). If the rule ever
+    regressed, the write would land in that domain only, and exactly that domain is removed
+    again; no other preference is read or touched."""
     from musicascript.runtime.plugin.executor import SANDBOX_EXEC, sandbox_profile
 
-    domain = f"org.musicascript.test.{uuid.uuid4().hex}"
+    domain = f"org.musicascript.test.sandbox-probe.{uuid.uuid4().hex}"
     plist = Path.home() / "Library" / "Preferences" / f"{domain}.plist"
+    assert not plist.exists()
     proc = subprocess.run(
         [SANDBOX_EXEC, "-p", sandbox_profile(str(tmp_path)), "/usr/bin/defaults", "write",
          domain, "probe", "-int", "1"],
         capture_output=True,
         check=False,
+        timeout=30,
     )  # fmt: skip
     try:
-        assert proc.returncode != 0 and not plist.exists()
+        assert proc.returncode != 0, "a sandboxed process wrote a preference"
     finally:
-        if plist.exists():
-            subprocess.run(["/usr/bin/defaults", "delete", domain], check=False)
+        if proc.returncode == 0 or plist.exists():  # regression: undo only this domain
+            subprocess.run(["/usr/bin/defaults", "delete", domain], check=False, timeout=30)
+            plist.unlink(missing_ok=True)
+    assert not plist.exists()
+
+
+def test_bundle_text_cannot_inject_terminal_escapes(
+    folders: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    evil = "Nice\x1b]0;owned\x07\x1b[2J\x9b31m" + "y" * 500
+    _plist(
+        folders["vst3"] / "Evil.vst3" / "Contents" / "Info.plist",
+        {"CFBundleName": evil, "CFBundleGetInfoString": "Copyright 2020 Bad\x1b[5m Co"},
+    )
+    _plist(
+        folders["au"] / "EvilAU.component" / "Contents" / "Info.plist",
+        {"AudioComponents": [{"manufacturer": "Ev\x1bl", "type": "aumu", "subtype": "e1",
+                              "name": "Ve\x1b[1mndor: " + evil}]},
+    )  # fmt: skip
+    found = discover_plugins(standard_plugin_roots())
+    evil_ones = [p for p in found if p["name"].startswith("Nice")]
+    assert len(evil_ones) == 2
+    for p in found:
+        for v in p.values():
+            if isinstance(v, str):
+                assert not any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F for c in v), v
+                assert len(v) <= 200
+    # only the control characters go; the rest is harmless text
+    assert {p["vendor"] for p in evil_ones} == {"Bad[5m Co", "Ve[1mndor"}
+    assert main(["plugins", "discover"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x07" not in out and "\x9b" not in out
+
+
+def test_smoke_targets_are_opt_in_only() -> None:
+    from test_plugin_smoke_local import parse_targets
+
+    assert parse_targets(None) == [] and parse_targets("") == [] and parse_targets(" , ") == []
+    assert parse_targets("FM8:vst3:instrument:FM8, Cardinal:vst3:effect") == [
+        ("FM8", "vst3", "instrument", "FM8"),
+        ("Cardinal", "vst3", "effect", None),
+    ]
+    for bad in ("FM8", "FM8:dll:instrument", "FM8:au:drums", "a:au:effect:b:c"):
+        with pytest.raises(ValueError):
+            parse_targets(bad)
+
+
+def test_local_only_is_deselected_by_default() -> None:
+    import tomllib
+
+    cfg = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert cfg["tool"]["pytest"]["ini_options"]["addopts"] == ["-m", "not local_only"]

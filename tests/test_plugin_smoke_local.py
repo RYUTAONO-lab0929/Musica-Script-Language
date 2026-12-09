@@ -8,12 +8,16 @@ environment and `sandbox-exec` write confinement. Nothing is copied into the san
 (no licence files); a plugin that needs state outside it fails or renders silence, and the
 test reports exactly that.
 
-Targets (name, format, role) can be replaced with MUSICASCRIPT_SMOKE_TARGETS, e.g.
-`FM8:au:instrument,CardinalSynth:vst3:instrument`. Each render's stats (no paths) are
-appended as one JSON line to MUSICASCRIPT_SMOKE_EVIDENCE if set.
+Opt-in only: nothing is loaded unless MUSICASCRIPT_SMOKE_TARGETS names the plugins,
+as comma-separated `name:format:role[:component]` items (a VST3 bundle holding several
+plugins needs the component). Unset or empty: the test is skipped. There are no default
+targets, so a plain `pytest -m local_only` never loads a third-party plugin. Each render's
+stats (no paths) are appended as one JSON line to MUSICASCRIPT_SMOKE_EVIDENCE if set.
 
-Run: uv sync --extra au --extra plugins && uv run pytest -m local_only -s \
-     tests/test_plugin_smoke_local.py
+Run (the plugins named are loaded; only name plugins you mean to run):
+    uv sync --extra au --extra plugins
+    MUSICASCRIPT_SMOKE_TARGETS="CardinalSynth:vst3:instrument" \
+        uv run pytest -m local_only -s tests/test_plugin_smoke_local.py
 """
 
 from __future__ import annotations
@@ -38,23 +42,34 @@ pytestmark = [
 ]
 
 SR = 48000
-# name:format:role[:component]; a VST3 bundle with several plugins needs the component
-DEFAULT_TARGETS = (
-    "FM8:au:instrument,FM8:vst3:instrument:FM8,"
-    "bx_saturator V2:vst3:effect,CardinalSynth:vst3:instrument"
-)
+TARGETS_ENV = "MUSICASCRIPT_SMOKE_TARGETS"
+ROLES = ("instrument", "effect")
 HOST_MODULES = {"au": "AVFoundation", "vst3": "pedalboard"}
 SILENCE_DBFS = -70.0
 
 
-def _targets() -> list[tuple[str, str, str, str | None]]:
-    raw = os.environ.get("MUSICASCRIPT_SMOKE_TARGETS", DEFAULT_TARGETS)
-    out: list[tuple[str, str, str, str | None]] = []
-    for item in raw.split(","):
+Target = tuple[str, str, str, str | None]
+
+
+def parse_targets(raw: str | None) -> list[Target]:
+    """`name:format:role[:component]` items; None/empty: no targets (nothing is loaded)."""
+    out: list[Target] = []
+    for item in (raw or "").split(","):
+        if not item.strip():
+            continue
         parts = [x.strip() for x in item.split(":")]
-        name, fmt, role = parts[:3]
-        out.append((name, fmt, role, parts[3] if len(parts) > 3 else None))
+        if len(parts) not in (3, 4) or parts[1] not in HOST_MODULES or parts[2] not in ROLES:
+            raise ValueError(f"{TARGETS_ENV}: expected name:au|vst3:instrument|effect[:component]")
+        out.append((parts[0], parts[1], parts[2], parts[3] if len(parts) == 4 else None))
     return out
+
+
+def _params() -> list[Any]:
+    targets = parse_targets(os.environ.get(TARGETS_ENV))
+    if not targets:
+        skip = pytest.mark.skip(reason=f"opt-in: set {TARGETS_ENV} to the plugins to load")
+        return [pytest.param(None, marks=skip, id="opt-in")]
+    return [pytest.param(t, id=f"{t[0]}-{t[1]}") for t in targets]
 
 
 @pytest.fixture(scope="module")
@@ -124,9 +139,9 @@ def _evidence(record: dict[str, Any]) -> None:
             f.write(line + "\n")
 
 
-@pytest.mark.parametrize("target", _targets(), ids=lambda t: f"{t[0]}-{t[1]}")
+@pytest.mark.parametrize("target", _params())
 def test_render_piece_through_installed_plugin(
-    installed: list[dict[str, Any]], target: tuple[str, str, str, str | None]
+    installed: list[dict[str, Any]], target: Target
 ) -> None:
     name, fmt, role, component = target
     pytest.importorskip(HOST_MODULES[fmt], reason=f"install the {fmt} host extra")

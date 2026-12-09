@@ -2,8 +2,17 @@
 
 Date: 2026-12-09 · Machine: Apple Silicon (arm64), macOS 26.6 · Python 3.12 · pedalboard 0.9.16, PyObjC 13.1
 (the host extras were installed from the local package cache; nothing was downloaded).
-Command: `uv run pytest -m local_only -s tests/test_plugin_smoke_local.py` with
-`MUSICASCRIPT_SMOKE_EVIDENCE` set → **2 passed, 2 failed** (the failures are reported below and were not worked around).
+Result: **2 passed, 2 failed** (the failures are reported below and were not worked around).
+
+The test is opt-in. It loads only the plugins named in `MUSICASCRIPT_SMOKE_TARGETS` (`name:format:role[:component]`). With that variable unset or empty it is skipped, and there are no default targets. `local_only` tests are also deselected by default (`addopts = ["-m", "not local_only"]`). The run recorded here is equivalent to:
+
+```bash
+MUSICASCRIPT_SMOKE_TARGETS="FM8:au:instrument,FM8:vst3:instrument:FM8,bx_saturator V2:vst3:effect,CardinalSynth:vst3:instrument" \
+MUSICASCRIPT_SMOKE_EVIDENCE=plugin-smoke.jsonl \
+  uv run pytest -m local_only -s tests/test_plugin_smoke_local.py
+```
+
+When it ran, the test still had these four as built-in defaults, and pytest had no `addopts`, so even a plain `pytest` on a Mac with the host extras installed loaded them. Review of #186 found this (blocker B1); the defaults have since been removed. Only name plugins you intend to load.
 
 The user allowed the plugins already installed in the standard plugin folders (the ones Ableton Live scans) to be loaded for local tests.
 Each plugin was found by `musica plugins discover` logic in those folders, registered in a temporary

@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import os
 import plistlib
+import re
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -123,9 +124,19 @@ def _read_plist(base: Path, path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+MAX_TEXT_CHARS = 200
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def clean_text(v: str, limit: int = MAX_TEXT_CHARS) -> str:
+    """Bundle metadata is vendor data: drop C0/C1 control characters (e.g. terminal escape
+    sequences in a crafted name) and cap the length."""
+    return _CONTROL_RE.sub("", v)[:limit]
+
+
 def _str(d: dict[str, Any], key: str) -> str | None:
     v = d.get(key)
-    return v if isinstance(v, str) else None
+    return clean_text(v) if isinstance(v, str) else None
 
 
 def _fourcc(v: Any) -> str | None:

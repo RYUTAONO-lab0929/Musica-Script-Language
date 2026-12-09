@@ -28,6 +28,7 @@ import os
 import pickle
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,7 @@ import numpy as np
 
 from musicascript.ir.models import ControlCurve, ParamValue
 
+from . import untrusted
 from .base import (
     ConfinementUnavailableError,
     ParamInfo,
@@ -69,6 +71,11 @@ CFPREFSD_SERVICES = (
 # kills it at the timeout; this only matters when the parent is gone).
 WORKER_ALARM_GRACE_S = 30
 PLUGIN_WORKER_MAX_S = 600.0  # alarm basis when a job dir names no timeout
+JOB_DIR_PREFIX = "musicascript-plugin-"
+# A job dir untouched this long belongs to no live worker: a worker never outlives its
+# timeout (<= PLUGIN_WORKER_MAX_S) + WORKER_ALARM_GRACE_S. Left behind only if both the
+# parent and the worker were killed before cleaning up.
+STALE_JOB_DIR_S = 2 * PLUGIN_WORKER_MAX_S
 
 
 @dataclass
@@ -109,29 +116,42 @@ class JobResult:
 
     @classmethod
     def from_meta(cls, d: dict[str, Any], audio: np.ndarray | None) -> JobResult:
+        """Read a worker's result. It is untrusted (vendor code ran there): only known
+        fields, checked types, cleaned and bounded strings (see `untrusted`)."""
+        raw = d["parameters"]
+        if not isinstance(raw, list) or len(raw) > untrusted.MAX_PARAMETERS:
+            raise ValueError("bad parameter list")
         params = [
             ParamInfo(
-                key=str(p["key"]),
-                name=str(p["name"]),
-                identifier=str(p["identifier"]),
-                min=float(p["min"]),
-                max=float(p["max"]),
-                default=float(p["default"]),
-                unit=None if p.get("unit") is None else str(p["unit"]),
+                key=untrusted.text(p["key"]),
+                name=untrusted.text(p["name"]),
+                identifier=untrusted.text(p["identifier"]),
+                min=_finite(p["min"]),
+                max=_finite(p["max"]),
+                default=_finite(p["default"]),
+                unit=None if p.get("unit") is None else untrusted.text(p["unit"]),
                 writable=bool(p.get("writable", True)),
             )
-            for p in d["parameters"]
+            for p in raw
         ]
+        step = d.get("automation_step", 0)
         return cls(
             params,
             audio,
-            str(d["backend"]),
-            [str(k) for k in d.get("automated", [])],
-            {str(k): v for k, v in dict(d.get("midi", {})).items()},
-            int(d.get("automation_step", 0)),
-            float(d.get("seconds", 0.0)),
-            {str(k): v for k, v in dict(d.get("host_info", {})).items()},
+            untrusted.text(d["backend"], 40),
+            untrusted.names(d.get("automated", [])),
+            untrusted.midi(d.get("midi", {})),
+            int(step) if isinstance(step, int) and 0 <= step <= 1 << 20 else 0,
+            max(0.0, _finite(d.get("seconds", 0.0))),
+            untrusted.host_info(d.get("host_info", {})),
         )
+
+
+def _finite(v: Any) -> float:
+    x = float(v)
+    if not np.isfinite(x):
+        raise ValueError("non-finite number")
+    return x
 
 
 def load_backend(ref: str) -> PluginBackend:
@@ -222,7 +242,7 @@ def child_main(job_dir: str) -> None:
     d = Path(job_dir)
     cfg = json.loads((d / "backend.json").read_text(encoding="utf-8"))
     ref: str = cfg["ref"]
-    _guard_worker(float(cfg.get("timeout", PLUGIN_WORKER_MAX_S)))
+    _guard_worker(float(cfg.get("timeout", PLUGIN_WORKER_MAX_S)), d)
     with (d / "job.pkl").open("rb") as f:
         job: Job = pickle.load(f)  # written by the parent for this worker
     if (d / "audio_in.npy").exists():
@@ -241,7 +261,7 @@ def child_main(job_dir: str) -> None:
         )
 
 
-def _guard_worker(timeout: float) -> None:
+def _guard_worker(timeout: float, job_dir: Path) -> None:
     """Never outlive the parent: if it dies (an API job cancelled or timed out kills its
     render process, not this worker's own process group), kill this group, so the plugin
     and its helpers stop too. SIGALRM (default action: terminate, delivered by the kernel even
@@ -253,6 +273,9 @@ def _guard_worker(timeout: float) -> None:
     def watch() -> None:
         while os.getppid() == parent:
             time.sleep(0.25)
+        # the parent would have removed the job dir (job.pkl names the plugin's path, and the
+        # audio is the user's); it is gone, so do it here before ending the group
+        shutil.rmtree(job_dir, ignore_errors=True)
         _kill_group(0)
         os._exit(1)
 
@@ -284,6 +307,31 @@ def _kill_group(pid: int) -> None:
         os.killpg(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def remove_stale_job_dirs(now: float | None = None) -> int:
+    """Delete this user's plugin job dirs in the temp dir older than STALE_JOB_DIR_S
+    (real directories only, never symlinks). Returns how many were removed."""
+    now = time.time() if now is None else now
+    base = Path(tempfile.gettempdir())
+    removed = 0
+    try:
+        entries = list(base.glob(JOB_DIR_PREFIX + "*"))
+    except OSError:
+        return 0
+    for p in entries:
+        try:
+            st = p.lstat()
+        except OSError:
+            continue
+        if (
+            stat.S_ISDIR(st.st_mode)
+            and st.st_uid == os.getuid()
+            and now - st.st_mtime > STALE_JOB_DIR_S
+        ):
+            shutil.rmtree(p, ignore_errors=True)
+            removed += not p.exists()
+    return removed
 
 
 _probe_lock = threading.Lock()
@@ -401,7 +449,8 @@ class SubprocessExecutor:
 
     def run(self, job: Job, timeout: float) -> JobResult:
         ref = self.backend_ref or BACKENDS[job.spec.format]
-        d = Path(tempfile.mkdtemp(prefix="musicascript-plugin-"))
+        remove_stale_job_dirs()
+        d = Path(tempfile.mkdtemp(prefix=JOB_DIR_PREFIX))
         try:
             audio, job_meta = job.audio, job
             if audio is not None:
@@ -441,8 +490,10 @@ class SubprocessExecutor:
             raise PluginUnavailableError(f"{job.device}: plugin host process crashed (exit {code})")
         try:
             meta = json.loads(rp.read_text(encoding="utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError("result is not an object")
             if meta.get("status") != "ok":
-                raise _error(str(meta.get("type")), str(meta.get("msg"))[:2000])
+                raise _error(str(meta.get("type")), untrusted.message(meta.get("msg")))
             audio = None
             if not job.enumerate_only:
                 ap = d / "audio_out.npy"

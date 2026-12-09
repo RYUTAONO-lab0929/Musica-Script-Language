@@ -511,6 +511,67 @@
         "summary": "System Diagnostics"
       }
     },
+    "/dossiers": {
+      "get": {
+        "description": "Reference dossiers in the local store (ids, requests, item counts, licence flags)\nfor the compose form. Read-only; never paths.",
+        "operationId": "dossiers_list_dossiers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Dossiers List Dossiers Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dossiers List"
+      }
+    },
+    "/dossiers/{dossier_id}": {
+      "get": {
+        "description": "One dossier by id: each item's title, citation and licence flags (no excerpts,\nno derived data, no note data).",
+        "operationId": "dossier_get_dossiers__dossier_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Dossier Get Dossiers  Dossier Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dossier Get"
+      }
+    },
     "/evidence": {
       "get": {
         "description": "Evidence reports (docs/evidence) of a source checkout; empty otherwise.",

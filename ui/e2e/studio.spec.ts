@@ -1,8 +1,12 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Dialog, type Page } from '@playwright/test'
 
 // Screenshots go to E2E_SCREENSHOT_DIR when set (kept out of the repository), else test-results/.
 const SHOTS = process.env.E2E_SCREENSHOT_DIR ?? 'test-results'
+const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..')
 
 async function audioMetadata(page: Page) {
   const audio = page.getByTestId('audio')
@@ -286,5 +290,60 @@ test('#181: Retry by keyboard after a failed /analyze keeps focus on the heading
   await expect(retry).toHaveCount(0)
   await expect(page.getByTestId('spectrogram-status')).toHaveText('')
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  expect(violations).toEqual([])
+})
+
+test('#196: compose with a dossier shows its provenance and an honest anti-copy status', async ({ page, request }) => {
+  const violations = cspViolations(page)
+  // a dossier in this run's own temporary store, made with the real `musica ref new`; its
+  // request text is markup on purpose: the Studio must show it as text
+  const home = process.env.E2E_HOME
+  expect(home).toBeTruthy()
+  const xss = '<img src=x onerror="window.__pwned=1">'
+  const out = execFileSync('uv', ['run', 'musica', 'ref', 'new', '--composer', xss, '--form', 'chorale'], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, MUSICASCRIPT_HOME: home },
+    encoding: 'utf-8',
+  })
+  const id: string = JSON.parse(out).id
+  expect(id).toMatch(/^dos-[0-9a-f]{16}$/)
+
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+  const field = page.getByLabel('Reference dossier (optional)')
+  await expect(page.locator(`#compose-dossier-options option[value="${id}"]`)).toHaveCount(1)
+  await field.fill('dos-not-an-id')
+  await expect(field).toHaveAttribute('aria-invalid', 'true')
+  await page.getByLabel('Instruction').fill('a slow waltz for bell')
+  await expect(page.getByTestId('compose-button')).toBeDisabled()
+  await field.fill(id)
+  await expect(field).toHaveAttribute('aria-invalid', 'false')
+  await expect(page.getByTestId('compose-dossier-hint')).toContainText(xss)
+
+  await page.getByLabel('Max iterations').fill('1')
+  await page.getByLabel('Sample rate (Hz)').selectOption('22050')
+  await page.getByTestId('compose-button').click()
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+
+  // the panel says what the API recorded for this job: the rule-based composer cites nothing
+  // and the dossier has no note data, so the check is "not checked", never a pass
+  const panel = page.getByTestId('dossier-result')
+  await expect(panel).toContainText(id)
+  const { src } = await audioMetadata(page)
+  const job = await (await request.get(src.replace(/\/files\/piece\.wav$/, ''))).json()
+  expect(job.result.dossier.dossier_id).toBe(id)
+  expect(job.result.anti_copy.status).toBe('not_checked')
+  const status = page.getByTestId('anti-copy-status')
+  await expect(status).toHaveAttribute('data-status', 'not_checked')
+  await expect(status).toHaveAttribute('data-tone', 'incomplete')
+  await expect(status).toContainText('not a pass')
+  await expect(panel).toContainText('The composer cited no dossier items.')
+  const warnings = page.getByTestId('dossier-warnings').locator('li')
+  await expect(warnings).toHaveCount(job.result.warnings.length)
+  await expect(warnings.first()).toHaveText(job.result.warnings[0])
+
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
+  await expect(page.locator('img')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/196-dossier.png`, fullPage: true })
   expect(violations).toEqual([])
 })

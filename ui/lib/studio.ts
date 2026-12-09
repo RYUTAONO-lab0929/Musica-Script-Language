@@ -4,6 +4,7 @@
  */
 import { markRaw, reactive } from 'vue'
 import { analyzeShown, ApiError, isFinal, pollJob, type Api } from './api'
+import { isDossierId } from './dossier'
 import { hasErrors } from './editor'
 import type {
   ComposeRequest,
@@ -74,6 +75,8 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       provider: 'rule-based',
       max_iters: 3,
       sample_rate: 48000 as SampleRate,
+      /** optional reference dossier id (#196); '' = none */
+      dossier: '',
     } satisfies ComposeRequest,
     renderSampleRate: 48000 as SampleRate,
     source: DEFAULT_SOURCE,
@@ -237,7 +240,16 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       state.notice = 'wait for the opened job to finish loading before composing'
       return Promise.resolve()
     }
-    const req: ComposeRequest = { ...state.compose, prompt: state.compose.prompt.trim() }
+    const { dossier, ...rest } = state.compose
+    const req: ComposeRequest = { ...rest, prompt: state.compose.prompt.trim() }
+    const id = dossier.trim()
+    if (id) {
+      if (!isDossierId(id)) {
+        state.jobError = 'the dossier id must be dos- followed by 16 lowercase hex digits'
+        return Promise.resolve()
+      }
+      req.dossier = id
+    }
     return run(() => api.compose(req), true)
   }
 

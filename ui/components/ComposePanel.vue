@@ -1,14 +1,40 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useApi } from '~/composables/useApi'
 import { useStudio } from '~/composables/useStudio'
+import { isDossierId } from '~/lib/dossier'
+import type { DossierSummary } from '~/lib/types'
 
 const { state, compose } = useStudio()
+const api = useApi()
+
+// Dossiers in the server's local reference store (#196). Suggestions only: an id can always be
+// typed, and a server without the list (or with an empty store) just offers none.
+const dossiers = ref<DossierSummary[]>([])
+onMounted(async () => {
+  try {
+    dossiers.value = (await api.dossiers()).dossiers.filter(d => !d.error)
+  }
+  catch {
+    dossiers.value = []
+  }
+})
+const dossierId = computed(() => state.compose.dossier.trim())
+const dossierInvalid = computed(() => dossierId.value !== '' && !isDossierId(dossierId.value))
+const dossierKnown = computed(() => dossiers.value.find(d => d.id === dossierId.value) ?? null)
+
+function dossierLabel(d: DossierSummary): string {
+  const req = Object.entries(d.request).map(([k, v]) => `${k}: ${v}`).join(', ')
+  const flags = [d.non_commercial ? 'non-commercial' : '', d.share_alike ? 'share-alike' : ''].filter(Boolean)
+  return [req || 'no request fields', `${d.items} items`, ...flags].join(' · ')
+}
 
 const limits = computed(() => state.backend?.limits)
 const providers = computed(() => state.backend?.providers ?? [])
 const selected = computed(() => providers.value.find(p => p.name === state.compose.provider))
 const canSubmit = computed(
-  () => !!state.backend && !state.busy && !state.opening && state.compose.prompt.trim().length > 0 && !!selected.value?.enabled,
+  () => !!state.backend && !state.busy && !state.opening && state.compose.prompt.trim().length > 0 && !!selected.value?.enabled
+    && !dossierInvalid.value,
 )
 
 function providerLabel(p: { name: string, enabled: boolean, is_ai: boolean, paid_api: boolean }) {
@@ -104,6 +130,50 @@ function providerLabel(p: { name: string, enabled: boolean, is_ai: boolean, paid
           </select>
         </div>
       </div>
+
+      <label for="compose-dossier">Reference dossier (optional)</label>
+      <input
+        id="compose-dossier"
+        v-model="state.compose.dossier"
+        type="text"
+        list="compose-dossier-options"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="dos-0123456789abcdef"
+        maxlength="40"
+        :aria-invalid="dossierInvalid ? 'true' : 'false'"
+        aria-describedby="compose-dossier-hint"
+        data-testid="compose-dossier"
+      >
+      <datalist id="compose-dossier-options">
+        <option
+          v-for="d in dossiers"
+          :key="d.id"
+          :value="d.id"
+        >
+          {{ dossierLabel(d) }}
+        </option>
+      </datalist>
+      <p
+        id="compose-dossier-hint"
+        class="hint"
+        :class="{ 'error-text': dossierInvalid }"
+        data-testid="compose-dossier-hint"
+      >
+        <template v-if="dossierInvalid">
+          Not a dossier id: expected dos- followed by 16 lowercase hex digits.
+        </template>
+        <template v-else-if="dossierKnown">
+          {{ dossierLabel(dossierKnown) }}
+        </template>
+        <template v-else>
+          A dossier id from the local reference store (<code>musica ref list</code>) grounds the composition in its items
+          and runs the anti-copy check.
+          <template v-if="dossiers.length">
+            {{ dossiers.length }} in the store.
+          </template>
+        </template>
+      </p>
 
       <div class="submit">
         <button

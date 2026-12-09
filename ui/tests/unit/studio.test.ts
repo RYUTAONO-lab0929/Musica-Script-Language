@@ -6,6 +6,7 @@ import ComposePanel from '~/components/ComposePanel.vue'
 import HistoryPanel from '~/components/HistoryPanel.vue'
 import JobPanel from '~/components/JobPanel.vue'
 import PreviewPanel from '~/components/PreviewPanel.vue'
+import { API_KEY } from '~/composables/useApi'
 import { STUDIO_KEY } from '~/composables/useStudio'
 import { ApiError, createApi, type Api } from '~/lib/api'
 import { createStudio, renderWarnings } from '~/lib/studio'
@@ -673,7 +674,7 @@ describe('studio follow-ups (#149)', () => {
     const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
     s.state.backend = DIAG
     s.state.compose.prompt = 'a waltz'
-    const w = mount(ComposePanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    const w = mount(ComposePanel, { global: { provide: { [STUDIO_KEY as symbol]: s, [API_KEY as symbol]: api } } })
     const button = () => w.get('[data-testid="compose-button"]')
     expect(button().attributes('disabled')).toBeUndefined()
 

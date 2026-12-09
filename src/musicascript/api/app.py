@@ -16,7 +16,9 @@ import math
 import platform
 import re
 import shutil
+import sys
 import threading
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -52,14 +54,23 @@ from .jobs import (
     JobLimitError,
     JobManager,
     JobStorageError,
+    _tree_bytes,
     is_job_dir,
     mix_analysis,
 )
+from .library import EVIDENCE_ID_RE, PROFILE_ID_MAX, PROFILE_ID_RE, PROFILE_KINDS, Library
 from .models import AnalyzeBody, ComposeBody, RenderBody, SourceBody
 from .security import BodyLimitMiddleware, LocalRequestGuard, Redactor
 from .settings import AI_PROVIDERS, Settings
 
-API_VERSION = "0.2.0"
+API_VERSION = "0.3.0"
+# Distributions reported by GET /diagnostics/system (names only; never paths).
+_CORE_DISTS = ("lark", "pydantic", "numpy", "scipy", "soundfile", "fastapi", "uvicorn", "pyyaml")
+_OPTIONAL_DISTS = (
+    ("pedalboard", "plugins", "VST3/AU plugin host (GPL-3.0, opt-in)"),
+    ("pyobjc-framework-AVFoundation", "au", "AU plugin host via AVAudioEngine (macOS)"),
+    ("music21", "corpus", "derives corpus statistics in scripts/knowledge (never imported by src)"),
+)
 _MEDIA = {".wav": "audio/wav", ".msc": "text/plain; charset=utf-8", ".json": "application/json"}
 
 
@@ -79,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or Settings()
     redact = Redactor(cfg)
     jobs = JobManager(cfg, redact)
+    library = Library(cfg.evidence_dir, redact)
     analyze_slot = threading.Semaphore(1)
 
     @asynccontextmanager
@@ -273,8 +285,96 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "max_sync_analyze_samples": cfg.max_sync_analyze_samples,
                 "compose_timeout_s": cfg.compose_timeout_s,
                 "renderer_wall_clock_s": renderer.MAX_RENDER_SECONDS_WALL,
+                "output_ceiling_dbfs": renderer.CEILING_DBFS,
                 "sample_rates": [22050, 44100, 48000, 96000],
             },
+        }
+
+    @app.get("/diagnostics/system")
+    def system_diagnostics() -> dict[str, Any]:
+        """What this machine actually provides: installed dependencies, plugin hosts, external
+        tools, the local asset registry, knowledge profiles and job storage. Detected now,
+        never assumed; names, counts and byte sizes only (no paths, no env values)."""
+        from musicascript.export.pdf import find_engraver
+
+        engraver = find_engraver()
+        plugin_hosts = [
+            {
+                "name": "pedalboard",
+                "formats": ["vst3", "au"],
+                "available": importlib.util.find_spec("pedalboard") is not None,
+            },
+            {
+                "name": "avfoundation",
+                "formats": ["au"],
+                "available": sys.platform == "darwin"
+                and importlib.util.find_spec("AVFoundation") is not None,
+            },
+        ]
+        registry: dict[str, Any] = {"present": assets.registry_path().is_file(), "total": 0}
+        by_kind: Counter[str] = Counter()
+        if registry["present"]:
+            with assets.connect() as con:
+                by_kind.update(a["kind"] for a in assets.list_assets(con))
+        registry["total"] = sum(by_kind.values())
+        registry["by_kind"] = {k: by_kind.get(k, 0) for k in assets.KINDS}
+        cat = library.catalog()
+        errors = sum(1 for i in cat.issues if i.level == "error")
+        storage: dict[str, Any] = {
+            "jobs_bytes": None,
+            "max_jobs_bytes": cfg.max_jobs_bytes,
+            "max_retained_jobs": cfg.max_retained_jobs,
+            "disk_free_bytes": None,
+            "disk_total_bytes": None,
+            "min_free_bytes": cfg.min_free_bytes,
+            "low_disk": None,
+        }
+        try:
+            usage = shutil.disk_usage(cfg.jobs_dir)
+            storage["jobs_bytes"] = _tree_bytes(cfg.jobs_dir)
+            storage["disk_free_bytes"] = usage.free
+            storage["disk_total_bytes"] = usage.total
+            storage["low_disk"] = usage.free < cfg.min_free_bytes
+        except OSError:
+            pass
+        return {
+            "platform": {
+                "system": platform.system(),
+                "machine": platform.machine(),
+                "python": platform.python_version(),
+                "python_implementation": platform.python_implementation(),
+            },
+            "dependencies": {
+                "core": [{"name": d, "version": _version(d)} for d in _CORE_DISTS],
+                "optional": [
+                    {"name": d, "extra": extra, "purpose": purpose, "version": _version(d)}
+                    for d, extra, purpose in _OPTIONAL_DISTS
+                ],
+            },
+            "plugin_hosts": plugin_hosts,
+            "tools": [
+                {
+                    "name": "claude",
+                    "purpose": "claude-code provider",
+                    "available": shutil.which("claude") is not None,
+                    "found": "claude" if shutil.which("claude") else None,
+                },
+                {
+                    "name": "engraver",
+                    "purpose": "PDF score export (MuseScore, or LilyPond with musicxml2ly)",
+                    "available": engraver is not None,
+                    "found": engraver[0] if engraver else None,
+                },
+            ],
+            "assets": registry,
+            "knowledge": {
+                "profiles": len(cat.profiles),
+                "sources": len(cat.sources),
+                "errors": errors,
+                "warnings": len(cat.issues) - errors,
+                "evidence_reports": len(library.reports()),
+            },
+            "storage": storage,
         }
 
     @app.get("/schema")
@@ -463,6 +563,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if item is None:
             raise HTTPException(404, "unknown asset id")
         return redact(assets.to_public(item))  # type: ignore[no-any-return]
+
+    # ------------------------------------------------------------ knowledge
+    @app.get("/profiles")
+    def profiles_list(
+        q: str = Query(default="", max_length=200),
+        kind: str | None = Query(default=None, max_length=16),
+    ) -> dict[str, Any]:
+        """Knowledge profiles (built-in and plugin packs) with scope, period and claim counts."""
+        if kind is not None and kind not in PROFILE_KINDS:
+            raise HTTPException(422, f"kind must be one of {', '.join(PROFILE_KINDS)}")
+        return library.list_profiles(q, kind)
+
+    @app.get("/profiles/{profile_id}")
+    def profile_get(profile_id: str) -> dict[str, Any]:
+        """One profile: claims, every cited source (title, licence, access date) and the
+        measured data its claims cite. Sources are only those in the source registries."""
+        if len(profile_id) > PROFILE_ID_MAX or not PROFILE_ID_RE.match(profile_id):
+            raise HTTPException(404, "unknown profile id")
+        out = library.get_profile(profile_id)
+        if out is None:
+            raise HTTPException(404, "unknown profile id")
+        return out
+
+    @app.get("/evidence")
+    def evidence_list() -> dict[str, Any]:
+        """Evidence reports (docs/evidence) of a source checkout; empty otherwise."""
+        return library.report_list()
+
+    @app.get("/evidence/{report_id}")
+    def evidence_get(report_id: str) -> dict[str, Any]:
+        if not EVIDENCE_ID_RE.match(report_id):
+            raise HTTPException(404, "unknown evidence report")
+        out = library.report(report_id)
+        if out is None:
+            raise HTTPException(404, "unknown evidence report")
+        return out
 
     return app
 

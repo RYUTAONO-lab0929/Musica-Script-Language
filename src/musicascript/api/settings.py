@@ -8,6 +8,8 @@ from pathlib import Path
 from musicascript.assets.config import home_dir
 from musicascript.lang.parser import MAX_SOURCE_BYTES
 
+from .library import default_evidence_dir
+
 # IPv6 loopback is not offered: Starlette's Host check cannot parse "[::1]:port".
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 
@@ -56,6 +58,9 @@ class Settings:
     max_history_page: int = 100
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
     cors_origin_regex: str = LOCAL_ORIGIN_REGEX
+    # Evidence reports (docs/evidence/*.md) shown by the Composer Library: only available when
+    # the server runs from a source checkout. None: no reports.
+    evidence_dir: Path | None = field(default_factory=default_evidence_dir)
 
     @property
     def history_path(self) -> Path:

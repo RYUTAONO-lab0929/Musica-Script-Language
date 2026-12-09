@@ -38,12 +38,14 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #108 non-ASCII literals, IR validator echoes, MS213 param-name cap: PR #118 in review.
-- #107 stays open only for MEI RelaxNG validation (design note in ARCHITECTURE.md recommends lxml dev-dep + pinned schema; licence/version to verify from primary source).
-- Open follow-ups: #111 (meta string lists dropped by compiler), #112 (IMSLP leftovers), #68, #59, #48, #81 (UI, needs node_modules/disk), #30, #5.
+- #81 UI follow-ups: PR #126, changes requested (render gate race on in-flight check, CSP API base validation, hash only Nuxt bootstrap script, README).
+- #59 post-tonal follow-ups: PR #127, changes requested (wrong T4 comment, talea period regression at 4 sections).
+- #129 MIDI export lone-surrogate crash + per-format failure isolation: agent working.
+- Open follow-ups: #130 (meta scalars / row string lists / echo sweep; wait for #127 since it touches serial.py and rhythm.py), #107 (MEI RelaxNG validation, needs dependency decision), #112 (IMSLP leftovers), #68, #48, #30 (UI screens, after #126), #5, #33 (release).
+- IMSLP: only a 2-composer/10-work metadata test run exists on the external SSD; no scores downloaded and the profiles do not use IMSLP. Asked the user how to proceed (metadata enrichment vs. manual score import).
 
 ## Host disk
-- Only ~0.6-1.0 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
+- ~22 GiB free after the user freed space on 2026-12-09; low-disk rules lifted (lockfile installs OK, clean up node_modules after).
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.

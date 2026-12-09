@@ -1,0 +1,36 @@
+# Display data for `musica ref export-obsidian` (#158): dataset category labels and the
+# file extensions listed under "主なファイル" on a dataset note.
+version: 1
+
+# First path segment of a MANIFEST source name -> folder and note name under データ集/.
+# A category that is not listed keeps its own name.
+categories:
+  "dcml": "DCML（和声分析つき楽譜）"
+  "humdrum": "Humdrum（kern 楽譜）"
+  "openscore": "OpenScore（楽譜）"
+  "annotations": "分析データ"
+  "hindustani": "ヒンドゥスターニー音楽"
+  "medieval": "中世聖歌"
+  "non-western": "非西洋（トルコ古典）"
+  "music21-corpus": "music21 楽譜集"
+  "when-in-rome": "When in Rome（和声分析）"
+
+# Only these extensions are listed (most files first).
+main_extensions:
+  - mscx
+  - mscz
+  - musicxml
+  - mxl
+  - xml
+  - krn
+  - mei
+  - abc
+  - tsv
+  - csv
+  - rntxt
+  - mid
+  - midi
+  - txt
+  - json
+  - pdf
+  - jams

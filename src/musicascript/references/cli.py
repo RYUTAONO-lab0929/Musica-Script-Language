@@ -1,4 +1,4 @@
-"""`musica ref list | show <id> | new | add-item <file>` (ADR-0008, docs/REFERENCES.md).
+"""`musica ref list | show | new | add-item | export-obsidian` (ADR-0008, docs/REFERENCES.md).
 
 `musicascript.cli` calls `add_parser` to register the subcommand and `run` to execute it.
 Output never contains the library's absolute location; ids identify everything.
@@ -9,6 +9,8 @@ Exit codes:
 - 1: something on disk or in an input file is missing or invalid: unknown dossier or item,
   an invalid item in `add-item`'s JSON, an invalid library file, or an OS error (printed as
   its message only, never with a path).
+  `export-obsidian` also returns 1 if any note could not be read or written (the JSON
+  summary on stdout lists them).
 - 2: the command line itself is wrong: bad arguments, an id of the wrong shape for `show`,
   or `new` with missing or invalid request fields (the request comes from the arguments).
 
@@ -58,6 +60,20 @@ def add_parser(sub: Any) -> None:
     )
     s.add_argument("file", help="JSON object or array of item objects ('-' = stdin)")
     s.add_argument("--dossier", help="dossier id; default: shared pool only")
+    s = rsub.add_parser(
+        "export-obsidian", help="write a read-only Obsidian vault view of the library (#158)"
+    )
+    s.add_argument("--vault", required=True, help="vault folder (created if missing)")
+    # same dest as `ref --root`; SUPPRESS keeps the parent's value when this one is not given
+    s.add_argument("--root", default=argparse.SUPPRESS, help="library root (as `ref --root`)")
+    s.add_argument(
+        "--corpora",
+        help="corpora root with MANIFEST.json: also rebuild dataset, "
+        "composer, era, licence and home notes",
+    )
+    s.add_argument(
+        "--prune", action="store_true", help="delete generated notes that are no longer produced"
+    )
 
 
 def run(a: argparse.Namespace) -> int:
@@ -71,6 +87,8 @@ def run(a: argparse.Namespace) -> int:
             return _new(store, a)
         if a.ref_cmd == "add-item":
             return _add_item(store, a.file, a.dossier)
+        if a.ref_cmd == "export-obsidian":
+            return _export_obsidian(store, a)
     except DossierError as e:
         _err(str(e))
         return 1
@@ -164,3 +182,18 @@ def _add_item(store: ReferenceStore, file: str, dossier: str | None) -> int:
         out = {"target": d.id, "content_hash": d.content_hash, **report.to_dict()}
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
+
+
+def _export_obsidian(store: ReferenceStore, a: argparse.Namespace) -> int:
+    from musicascript.references.obsidian import ExportError, export_obsidian
+
+    corpora = Path(a.corpora) if a.corpora else None
+    try:
+        res = export_obsidian(Path(a.vault), store, corpora, prune=a.prune)
+    except ExportError as e:
+        _err(str(e))
+        return 1
+    print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+    for msg in res.report.errors:
+        _err(msg)
+    return 1 if res.report.errors else 0

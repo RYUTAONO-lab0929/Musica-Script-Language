@@ -9,19 +9,48 @@ from typing import Literal
 Severity = Literal["error", "warning", "info"]
 
 # #103: user-written names (and other user text) echoed in a message are shortened so that a
-# diagnostic stays small however long the name is. Names up to SHOWN_NAME_LEN characters
-# (the section/part name limit of MS209) are echoed unchanged.
+# diagnostic stays small however long the name is, and control characters are escaped so that
+# user text (a string literal may hold a newline) can never start a line of its own in
+# `Diagnostic.format()` output. Text whose escaped form has up to SHOWN_NAME_LEN characters
+# (the section/part name limit of MS209) is echoed in full.
 SHOWN_NAME_LEN = 64
-_SHORT_HEAD = 40  # characters kept from a longer name
+_SHORT_HEAD = 40  # characters kept (escaped form) from a longer text
 SHOWN_LIST_LEN = 16  # names listed in a hint such as "sections: a, b, ..."
+_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _escape(c: str) -> str:
+    """One character as echoed: C0/C1 controls and DEL as `\\n`, `\\r`, `\\t` or `\\xNN`,
+    the Unicode line/paragraph separators as `\\u2028` / `\\u2029`, anything else unchanged."""
+    o = ord(c)
+    if o < 0x20 or 0x7F <= o < 0xA0:
+        return _ESCAPES.get(c, f"\\x{o:02x}")
+    if o in (0x2028, 0x2029):
+        return f"\\u{o:04x}"
+    return c
 
 
 def shorten(text: str) -> str:
-    """`text` itself if it has at most SHOWN_NAME_LEN characters, else its first 40
-    characters followed by `... (<length> chars)`, e.g. `SSSS... (100000 chars)`."""
-    if len(text) <= SHOWN_NAME_LEN:
-        return text
-    return f"{text[:_SHORT_HEAD]}... ({len(text)} chars)"
+    """`text` with control characters escaped; if that is longer than SHOWN_NAME_LEN
+    characters, only its first 40 (never splitting an escape) followed by
+    `... (<length> chars)`, the length counting characters of `text`, e.g.
+    `SSSS... (100000 chars)`."""
+    shown: list[str] = []
+    size = 0
+    for c in text:
+        e = _escape(c)
+        if size + len(e) > SHOWN_NAME_LEN:  # too long: cut back to the head
+            head: list[str] = []
+            kept = 0
+            for piece in shown:
+                if kept + len(piece) > _SHORT_HEAD:
+                    break
+                head.append(piece)
+                kept += len(piece)
+            return f"{''.join(head)}... ({len(text)} chars)"
+        shown.append(e)
+        size += len(e)
+    return "".join(shown)
 
 
 def shorten_list(names: Iterable[str]) -> str:

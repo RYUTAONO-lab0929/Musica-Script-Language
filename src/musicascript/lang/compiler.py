@@ -419,8 +419,8 @@ def compile_piece(
                 if call.func.startswith("plugin."):
                     ctx.err(
                         "MS208",
-                        f"plugin effect '{call.func}' supports 1- or 2-channel pieces only "
-                        f"(this piece has {channels})",
+                        f"plugin effect '{shorten(call.func)}' supports 1- or 2-channel "
+                        f"pieces only (this piece has {channels})",
                         call.span,
                         "use built-in fx.* effects on multichannel pieces",
                     )
@@ -507,7 +507,7 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
                 raise ValueError("steps must ascend")
             t = IR.Tuning(kind=fn, steps=steps, reference_hz=ref_hz)  # type: ignore[arg-type]
         else:
-            raise ValueError(f"unknown tuning '{fn}' (use edo, ratios or cents)")
+            raise ValueError(f"unknown tuning '{shorten(fn)}' (use edo, ratios or cents)")
     except (ValueError, IndexError) as e:
         diags.append(Diagnostic("MS210", "error", str(e), *call.span))
         return IR.Tuning(kind="edo", divisions=12, reference_hz=440.0)

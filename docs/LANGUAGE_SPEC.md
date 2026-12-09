@@ -351,7 +351,7 @@ section played many times by `form`, or a `repeat`, would otherwise repeat every
 An `audio()` call that has failed is not checked again for the same part, so its errors appear once and the
 compiler does not redo the work for every repetition (#78).
 
-A diagnostic that repeats a user-written name (or other user text, such as an asset id or an unexpected token) shows names of up to 64 characters unchanged and longer ones as their first 40 characters followed by `... (<n> chars)`, e.g. `form names unknown section 'nnnn... (100000 chars)'`. Hints that list names (`sections: ...`, `declared instruments: ...`) show at most 16, then `... (<k> more)`. Messages therefore stay short however long a name is (#103).
+A diagnostic that repeats a user-written name (or other user text, such as an asset id or an unexpected token) escapes its control characters (C0/C1 controls and DEL as `\n`, `\r`, `\t` or `\xNN`, U+2028/U+2029 as `\u2028`/`\u2029`), so text such as a string literal holding a newline can never start a line of its own in the output. A name whose escaped form has up to 64 characters is shown in full, a longer one as its first 40 characters followed by `... (<n> chars)`, e.g. `form names unknown section 'nnnn... (100000 chars)'`. Hints that list names (`sections: ...`, `declared instruments: ...`) show at most 16, then `... (<k> more)`. Messages therefore stay short however long a name is (#103).
 
 ## 6. Diagnostics
 

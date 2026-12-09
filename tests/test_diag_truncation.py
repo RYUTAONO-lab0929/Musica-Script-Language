@@ -18,6 +18,9 @@ from musicascript.lang.diagnostics import (
 )
 
 N = "n" * 100_000  # lower case, so it is also a valid DOTTED_NAME segment
+M = "m" * 60_000  # for sources that need the name three times (256 KB source limit)
+ZEROS = "0" * 100_000  # a long number literal
+PLUGIN = 'piece "x" { instrument k = plugin.someid() '
 HEAD = 'piece "x" { instrument i = synth.sine() '
 
 
@@ -69,6 +72,36 @@ CASES: list[tuple[str, str]] = [
     ("MS313", _piece(f"part p on i {{ }} section {N} {{ }}")),
     # MS100: syntax error on a long token
     ("MS100", _piece(f"part p on i {{ at 0s: seq [C4:1b] {N} {N} }}")),
+    # MS100 hint: a long number separated from its unit
+    ("MS100", _piece(f"part p on i {{ at 0s: seq [C4:0.{ZEROS}1 b] }}")),
+    # MS263 (parser): a form repeat count that is not whole, written with a long literal
+    ("MS263", _piece(f"part p on i {{ }} section A length 1b {{ }} form [A * 1.5{ZEROS}]")),
+    # MS208: plugin effect on a multichannel piece
+    ("MS208", _piece(f"channels 4 bus b = plugin.{N}() part p on i -> b {{ at 0s: seq [C4:1b] }}")),
+    # MS210: unknown tuning (plain and dotted name)
+    ("MS210", _piece(f"tuning {N}() part p on i {{ at 0s: seq [C4:1b] }}")),
+    ("MS210", _piece(f"tuning a.{N}() part p on i {{ at 0s: seq [C4:1b] }}")),
+    # MS206: the hint names a plugin instrument
+    (
+        "MS206",
+        f'piece "x" {{ instrument {N} = plugin.someid() part p on {N} {{ at 0s: seq [C4:1b] distance: 2 }} }}',
+    ),
+    # MS282 / MS285 / MS288: controls on a plugin parameter with a long name
+    ("MS282", PLUGIN + f"part p on k {{ at 0s: seq [C4:1b] {N}: curve(0s: 1hz) }} }}"),
+    ("MS285", PLUGIN + f"part p on k {{ at 0s: seq [C4:1b] {N}: 0.5 }} }}"),
+    ("MS288", PLUGIN + f"part p on k {{ at 0s: seq [C4:1b] {N}: 0.5 {N}: 0.6 }} }}"),
+    # MS284: <instrument>.<param> out of range (the target holds the instrument name)
+    (
+        "MS284",
+        f'piece "x" {{ instrument {M} = synth.additive() '
+        f"part p on {M} {{ at 0s: seq [C4:1b] {M}.inharmonicity: 5 }} }}",
+    ),
+    # MS312: section material past its length
+    ("MS312", _piece(f"part p on i {{ }} section {N} length 1b {{ p {{ at 0s: seq [C4:4b] }} }}")),
+    # MS905: too many effects on a bus
+    ("MS905", _piece(f"bus {N} = " + " | ".join(["fx.reverb(size: 0.5)"] * 17))),
+    # MS906: def recursion too deep
+    ("MS906", _piece(f"def {M}(a) = {M}(a) part p on i {{ at 0s: {M}(seq [C4:1b]) }}")),
 ]
 
 
@@ -107,6 +140,26 @@ def test_short_names_are_echoed_unchanged(n: int) -> None:
 def test_shown_name_len_matches_the_ms209_limit() -> None:
     # every section/part name that compiles is echoed in full
     assert SHOWN_NAME_LEN == MAX_NAME_LEN
+
+
+def test_shorten_escapes_control_characters() -> None:
+    assert shorten("a\nb\rc\td") == "a\\nb\\rc\\td"
+    assert shorten("\x00\x1b\x7f\x85  ") == "\\x00\\x1b\\x7f\\x85\\u2028\\u2029"
+    assert shorten("é ü 音") == "é ü 音"  # printable non-ASCII is kept
+    # the length limit applies to the escaped form, and an escape is never split
+    assert shorten("\n" * 100) == "\\n" * 20 + "... (100 chars)"
+
+
+def test_string_literal_cannot_inject_a_diagnostic_line() -> None:
+    # the string literal holds a real newline after unicode_escape decoding
+    src = _piece('part p on i { at 0s: audio("a\\nERROR fake.msc:1:1 MS999 injected") }')
+    diags = check_source(src)
+    (ms291,) = [d for d in diags if d.code == "MS291"]
+    assert "\n" not in ms291.message and "\\n" in ms291.message
+    for d in diags:
+        lines = d.format("x.msc").splitlines()
+        assert lines[0].startswith("x.msc:")
+        assert all(line.startswith("  hint: ") for line in lines[1:])
 
 
 def test_shorten_format() -> None:

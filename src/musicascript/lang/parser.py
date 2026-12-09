@@ -410,7 +410,7 @@ def _syntax_diag(e: UnexpectedInput, source: str) -> Diagnostic:
     hint = f"expected one of: {', '.join(nice)}" if nice else None
     spaced = _spaced_unit_near(source, _error_offset(e, source))
     if spaced is not None:
-        number, unit = spaced
+        number, unit = shorten(spaced[0]), spaced[1]
         hint = (
             f"a unit must directly follow its number: write {number}{unit}, not {number} {unit}"
             + (f"; {hint}" if hint else "")

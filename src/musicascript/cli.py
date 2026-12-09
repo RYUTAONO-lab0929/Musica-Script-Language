@@ -13,6 +13,7 @@ from typing import Any
 import soundfile as sf
 from pydantic import ValidationError
 
+from musicascript import __version__
 from musicascript.analysis import analyze
 from musicascript.ir.models import MusicIR, validation_text
 from musicascript.ir.schema import schema_json
@@ -140,6 +141,7 @@ def _load_dossier(a: argparse.Namespace) -> tuple[Any, int]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="musica", description="MusicaScript toolchain")
+    ap.add_argument("--version", action="version", version=f"musica {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("check", help="parse and type-check a .msc file")

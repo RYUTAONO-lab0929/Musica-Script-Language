@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to MusicaScript are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Numbers in parentheses are
+pull requests (or, where noted, issues) on GitHub.
+
+## [Unreleased]
+
+### Added
+
+- Language and compiler: the v0.1 vertical slice, MusicaScript to Music IR to WAV (#34);
+  language v0.2 with sections and form, seeded `choose`, pure `def`s and per-note
+  parameters (#70); continuous control of instrument and bus-effect parameters (#43).
+- Music IR: JSON Schema 0.1, fixtures and a migration scaffold (#38); spatial audio with
+  speaker layouts, 2-D VBAP, distance attenuation and 8-channel WAV, IR 0.3.0 (#51); audio
+  material processing, IR 0.4.0 (#64).
+- Theory engine: rule model and violation reports (#37); common-practice chorale rules and
+  roman-numeral analysis (#50); post-tonal and non-12 tools (#55, #127); canon and fugue
+  construction (#84).
+- Knowledge profiles: profile format, loader and provenance (#45); Machaut and Bach profiles
+  with derived chorale statistics (#65); Hindustani rag/tal profile with JI tuning and
+  grammar/tal checkers (#79); Stockhausen, Takemitsu and Sakamoto (late period) (#83).
+- Local asset registry with a read-only scanner (#35), sample analysis and descriptor-based
+  natural-language search (#53).
+- Plugin runtime: render IR through a real AU instrument and effect (#46); plugin IR through
+  the HTTP API (#183); installed-plugin discovery and local smoke evidence (#186).
+- Local-only backend API (FastAPI) and `musica serve` (#42), with persistent job history (#56).
+- AI composition agent: real LLM compose via the `claude-code` provider (#39); a multi-role
+  agent (#77); `musica repair` for compile errors (#184); dossier-grounded composition with
+  provenance and an anti-copy check (#197).
+- Reference research: ADR-0008 and the reference dossier store (#162); a local corpus
+  index (#164); `musica ref build` (#175); `musica ref export-obsidian` (#169).
+- Export to MIDI, MusicXML, MEI, PDF score and a provenance report (#71); MEI 5.0 RelaxNG
+  validation of the MEI export (#234).
+- Audio evaluation engine v2 and revise-loop stop criteria (#87).
+- UI: Composition Studio with editor, preview, timeline and spectrogram (#76); composer
+  library, history explorer, assets, analysis, settings and diagnostics (#140); a compose
+  job's dossier items and anti-copy result (#226).
+- TextMate grammar for `.msc` and formatter line wrapping (#139).
+- Resumable, robots-compliant IMSLP metadata collector (#47).
+- Demonstration works 01-13 (#96, #98).
+- Hypothesis property tests (#66).
+- Documentation: a task-oriented user guide (#241) and release-readiness evidence (#237, #242).
+- `musica --version` and `musicascript.__version__`, read from the package metadata (issue #250).
+
+### Changed
+
+- The sdist now carries only the package source, tests, schemas, examples, demos, docs and
+  licences; agent state, CI config and the `ui/` app are left out (issue #250).
+- Provider `auto` never picks a paid API (#244).
+- CLI output flags create missing parent folders; `-o -` writes to stdout (#213, #220, #247).
+
+### Fixed
+
+- Language and diagnostics: event positions, size limits, identifier and value echoes, meta
+  lists and scalars, pitch bounds (#89, #94, #101, #106, #117, #118, #121, #122, #128, #135,
+  #138, #145).
+- Export: file modes, tempo maps, metre-aware rhythm spelling, XML-invalid characters and
+  per-format crash isolation (#105, #116, #125, #132, #136, #150, #180, #215, #225).
+- Runtime: denormal frequencies, tuning bounds and Nyquist guard (#143, #151, #163); no hanging
+  notes or channel-1 bends in plugin MIDI (#203, #209, #216).
+- UI, API and CLI: Studio races, render warnings and spectrogram retries (#126, #148, #152, #168,
+  #172, #177, #179, #182); invalid IR reported as location and reason only (#224, #231).
+
+### Security
+
+- IR ids restricted to names, hardened stem export (#195, #204); IR limits on loaded IR and a
+  render memory budget (#199).
+- PDF engravers confined like the plugin worker (#200, #221, #238); sandbox scope and shared
+  deny list (#206).
+- FastAPI 0.120.1 / Starlette 0.49.3 for CVE-2025-62727 (#201); malformed Host values refused
+  (#233); exact CORS origins and an isolated `claude-code` CLI (#219, #227); low-severity
+  hardening (#214).
+- 422 bodies never echo input (#213).

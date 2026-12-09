@@ -469,7 +469,10 @@ class JobManager:
         proc = self._mp.Process(
             target=worker.run,
             args=(job.kind, str(job.dir), job.payload, os.getpid(), job.timeout_s),
-            kwargs={"plugin_host": self._plugin_host()},
+            kwargs={
+                "plugin_host": self._plugin_host(),
+                "max_render_bytes": self.settings.max_render_bytes,
+            },
             daemon=True,
         )
         try:

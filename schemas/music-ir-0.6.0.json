@@ -825,7 +825,7 @@
     },
     "duration": {
       "exclusiveMinimum": 0.0,
-      "maximum": 3600.0,
+      "maximum": 1200.0,
       "title": "Duration",
       "type": "number"
     },

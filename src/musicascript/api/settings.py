@@ -59,6 +59,10 @@ class Settings:
     # plugin format. Never settable by a request; confinement and timeouts apply either way.
     plugin_host_ref: str | None = None
     plugin_host_paths: tuple[str, ...] = ()
+    # Audio-buffer budget of one render job (#188), checked before the renderer allocates
+    # anything; equals runtime.standalone.renderer.DEFAULT_MAX_RENDER_BYTES (a test checks;
+    # not imported here to keep numpy out of the settings). Server-side only, like the rest.
+    max_render_bytes: int = 8 * 1024**3
     # History listing: largest page a client may ask for.
     max_history_page: int = 100
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS

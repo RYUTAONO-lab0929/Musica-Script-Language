@@ -140,6 +140,7 @@ DICT_FIELDS = frozenset({"params", "meta"})
 # and whose message quotes a discriminator tag the caller sent; both are raw input.
 _KEY_LOC_TYPES = frozenset({"extra_forbidden"})
 _TAG_TYPES = frozenset({"union_tag_invalid"})
+_VALUE_ERROR_PREFIX = "Value error, "
 
 
 def safe_loc(loc: tuple[int | str, ...] | list[int | str], err_type: str = "") -> list[int | str]:
@@ -166,6 +167,9 @@ def safe_msg(err_type: str, msg: str, ctx: dict[str, object] | None = None) -> s
         if isinstance(expected, str):
             text += f" (expected: {expected})"
         return text
+    if err_type == "value_error":
+        # #228: a validator's `ValueError` text without pydantic's "Value error, " prefix
+        return msg.removeprefix(_VALUE_ERROR_PREFIX)
     return msg
 
 
@@ -191,10 +195,13 @@ def validation_text(e: ValueError) -> str:
     `input_value` and a documentation URL) is reduced to `field: reason` items, so the
     caller's input is never echoed back (a caller-chosen key in a `loc` becomes `<key>`, #198,
     #207, and a bad discriminator tag is not repeated); any other `ValueError` keeps its own
-    message."""
+    message. A whole-model validator's error (empty `loc`) is its reason alone, e.g.
+    `tracks[1].bus: unknown bus` (#228)."""
     if isinstance(e, ValidationError):
+        errors = e.errors(include_url=False)
         return "; ".join(
-            f"{_loc_text(loc)}: {msg}" for loc, msg in safe_errors(e.errors(include_url=False))
+            msg if not loc and err["type"] == "value_error" else f"{_loc_text(loc)}: {msg}"
+            for err, (loc, msg) in zip(errors, safe_errors(errors), strict=True)
         )
     return str(e)
 

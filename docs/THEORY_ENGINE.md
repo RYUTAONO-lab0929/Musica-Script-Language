@@ -300,7 +300,9 @@ uv run musica validate piece.msc --ruleset common_practice.basic          # huma
 uv run musica validate piece.ir.json --ruleset generic.ranges --json      # JSON report
 ```
 
-Exit codes: `0` passed, `1` unexcepted hard violations, `2` unknown ruleset / out of scope.
+Exit codes: `0` passed, `1` unexcepted hard violations, `2` unknown ruleset / out of scope,
+or an invalid Music IR file (reported on stderr as `validate error: invalid Music IR:
+<field>: <reason>`; the input values are not repeated).
 
 ## Report (JSON)
 

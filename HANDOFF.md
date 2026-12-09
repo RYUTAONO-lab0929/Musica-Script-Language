@@ -38,12 +38,12 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #78 language/IR size limits (fix/78-size-limits): agent working.
-- #99 demo follow-ups from PR #98 review (fix/99-demo-followups): agent working.
-- #32 done: all 13 demo works merged (PR #96, #98); DoD item 22 marked done in PR #98. No vocal synthesis exists, so demo 13 models voices additively (stated in its README).
+- #75 export follow-ups (fix/75-export-followups): agent working.
+- #103 truncate long identifiers in diagnostics (fix/103-truncate-identifiers): agent working; filed from PR #101 review.
+- Recently merged: #32 demos 1-13 (PR #96, #98), #99 (PR #102), #78 (PR #101).
 
 ## Host disk
-- Only ~1.3-1.6 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
+- Only ~0.6-1.0 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.

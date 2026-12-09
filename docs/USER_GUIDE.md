@@ -492,6 +492,13 @@ Unexpected data errors print one line. Set `MUSICASCRIPT_DEBUG=1` to get the ful
 | Server jobs | `<home>/api/jobs/<job id>/` (`mix.wav`, `stems/`, `piece.msc`, `piece.ir.json`, ...) |
 | Job history | `<home>/api/history.sqlite`; one server per home (`<home>/api/server.lock`) |
 
+Since #245 (PR #247), the file output flags (`-o`, `--ir-out`, `--report`, `--png`) create
+missing parent folders but refuse a target that is a symlink or exists and is not a regular file,
+so `-o /dev/null` exits 2 (`refusing to write null: it exists and is not a regular file`). To send
+a text output to stdout instead, use `-` (`compile -o -`, `schema -o -`, `render --ir-out -` or
+`--report -`, `export --format <one text format> -o -`). The WAV of `render -o` and `--stems`
+cannot go to stdout.
+
 The server deletes old finished job outputs, never running ones: by default beyond 50 jobs,
 4 GiB in total or 7 days. Change the size and age limits with `--max-jobs-gib` and
 `--job-ttl-days` (0 = no limit). New jobs are refused when less than 1 GiB of disk is free.

@@ -30,12 +30,12 @@
 | 15 | Ableton link verified on real machine | blocked (#24/#25 need a dedicated empty Live 12 test Set from the user) |
 | 16 | Audio analysis + iterative revision | done (BS.1770 loudness, structure, stop criteria; PR #87) |
 | 17–19 | UI: compose, listen, edit & re-render | done (Nuxt Composition Studio with e2e; PR #76; follow-ups #81 (PR #126); further screens #30 (PR #140)) |
-| 20 | WAV and stems export | done |
+| 20 | WAV and stems export | done (`musica render -o … --stems <dir>` writes the mix and one WAV per track: `tests/test_audio.py::test_stems_match_tracks`, `tests/test_cli_output_dirs.py`, API job stems in `tests/test_api.py`; fresh-clone run, step 4 of [evidence](evidence/26-reproducible-install.md); [user guide](USER_GUIDE.md#render-audio-and-stems)) |
 | 21 | Score export where applicable | done (MIDI, MusicXML 4.0, MEI 5.0, PDF via engraver; PR #71) |
 | 22 | All 13 demo works generated | done (demos/01–13: source, IR, validation, 48 kHz analysis; PR #96, #98) |
 | 23 | Automated tests pass | yes (CI python/ui/ui-e2e green on main) |
 | 24 | Security review | done (review of main 3654c2b; all high/medium findings fixed and merged; open: #202 task 3 deferred, no current exposure, and #211 — [evidence](evidence/24-security-review.md)) |
-| 25 | No critical bugs | done (0 open `bug` issues at P0/P1; the only open `bug` is #211, P2 — [evidence](evidence/25-no-critical-bugs.md)) |
+| 25 | No critical bugs | done (0 open `bug` issues at P0/P1; open `bug` issues are #211 and #248, both P2 (checked 2026-12-10) — [evidence](evidence/25-no-critical-bugs.md)) |
 | 26 | Reproducible install | done (fresh clone 2026-12-09: `uv sync`, `musica check`/`render`, `pytest` 3323 passed, `musica serve`, UI `pnpm install`/`pnpm build` all pass — [evidence](evidence/26-reproducible-install.md)) |
 | 27 | README and user docs | done (README, ARCHITECTURE, LANGUAGE_SPEC, MUSIC_IR_SPEC match the code after fixes; user guide PR #241, #235 — [evidence](evidence/27-docs-review.md)) |
 | 28 | Issue consistency | done (status labels, follow-up references, ROADMAP checked and fixed — [evidence](evidence/28-issue-consistency.md)) |

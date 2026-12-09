@@ -28,3 +28,6 @@ docs/MUSIC_IR_SPEC.md, `musica --help` and `musica COMMAND --help`, and `schemas
 
 The README and specs match the current code after these fixes. DoD 27 stays **partial** until the user guide
 (#235) exists.
+
+Update 2026-12-10: resolved. The user guide ([USER_GUIDE.md](../USER_GUIDE.md)) was added by PR #241
+(closes #235), merged 2026-12-09, and DoD 27 is done.

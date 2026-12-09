@@ -48,16 +48,19 @@ def test_non_ascii_text_is_kept_as_written(text: str) -> None:
         (r'"\n"', "\n"),
         (r'"\r"', "\r"),
         (r'"\t"', "\t"),
-        (r'"é"', "é"),
-        (r'"é"', "é"),
-        (r'"武満"', "武満"),
-        (r'"𝄞"', "\U0001d11e"),  # surrogate pair: one character (musical G clef)
+        ('"\\u00e9"', "\u00e9"),
+        ('"\\u00E9"', "\u00e9"),  # upper-case hex
+        ('"\\u6b66\\u6e80"', "\u6b66\u6e80"),
+        ('"\\ud834\\udd1e"', "\U0001d11e"),  # surrogate pair: one character (G clef)
+        ('"\\uD834\\uDD1E"', "\U0001d11e"),  # the same pair, upper-case hex
         (r'"\\n"', "\\n"),  # an escaped backslash followed by n
         (r'"é\n武"', "é\n武"),  # escapes next to non-ASCII text
         ('""', ""),
     ],
 )
 def test_every_json_escape_is_decoded(literal: str, value: str) -> None:
+    if literal != '""':
+        assert "\\" in literal  # the source text holds the escape, not the decoded character
     assert _value(literal) == value
 
 
@@ -72,7 +75,7 @@ def test_every_json_escape_is_decoded(literal: str, value: str) -> None:
         (r'"\u12"', r"\u"),  # fewer than four hex digits
         (r'"\ud834"', r"\ud834"),  # unpaired high surrogate
         (r'"\udd1e"', r"\udd1e"),  # unpaired low surrogate
-        (r'"\ud834A"', r"\ud834"),  # high surrogate not followed by a low one
+        ('"\\ud834\\u0041"', r"\ud834"),  # high surrogate not followed by a low one
     ],
 )
 def test_other_escapes_are_ms003(literal: str, shown: str) -> None:

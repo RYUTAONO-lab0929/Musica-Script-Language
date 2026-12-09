@@ -151,7 +151,7 @@ def test_shorten_escapes_control_characters() -> None:
 
 
 def test_string_literal_cannot_inject_a_diagnostic_line() -> None:
-    # the string literal holds a real newline after unicode_escape decoding
+    # the string literal holds a real newline once its \n escape is decoded
     src = _piece('part p on i { at 0s: audio("a\\nERROR fake.msc:1:1 MS999 injected") }')
     diags = check_source(src)
     (ms291,) = [d for d in diags if d.code == "MS291"]

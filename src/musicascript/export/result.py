@@ -57,6 +57,23 @@ def _create_temp(path: Path) -> tuple[int, Path]:
     raise FileExistsError(errno.EEXIST, "no free temporary file name")
 
 
+def make_parent_dirs(path: Path) -> None:
+    """Create the missing folders above the output file `path` (#245), the way `render -o`
+    always has. Only the folders named in `path` itself are created; the file is then written
+    with `safe_write` / `safe_write_with`, which refuse a symlink at `path`."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ExportError(f"cannot create the folder for {path.name}: {e.strerror}") from e
+
+
+def safe_write_file(path: Path, data: bytes) -> None:
+    """`safe_write` into a file whose missing parent folders are created first (#245): the
+    one way every CLI output flag writes a single file."""
+    make_parent_dirs(path)
+    safe_write(path, data)
+
+
 def safe_write(path: Path, data: bytes) -> None:
     """Write `data` to `path` atomically without following a symlink at `path`
     (see `safe_write_with`)."""

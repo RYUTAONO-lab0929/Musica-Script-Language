@@ -207,10 +207,14 @@ Profiles describe a composer, period, work group or musical culture as claims wi
 sources.
 
 ```bash
-uv run musica profiles list                          # id, kind, number of claims, name
+uv run musica profiles list                          # id, kind, number of claims, source, name
 uv run musica profiles show composer.bach.chorales   # claims and their resolved sources (JSON)
 uv run musica profiles validate                      # check all built-in and plugin profiles
 ```
+
+The source column of `profiles list` says where each profile was loaded from:
+`builtin:musicascript` for the profiles shipped with MusicaScript, `plugin:<name>` for a
+profile pack installed as a Python plugin. `--json` gives the same value as `origin`.
 
 Built-in profiles cover Machaut, Bach, Stockhausen, Takemitsu, Sakamoto (late period) and
 Hindustani classical music (with three rāg work groups). A profile id can be passed to
@@ -234,6 +238,8 @@ The default for `compose` and `repair` is `--provider auto`. It uses `claude-cod
 `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. To use a paid API, pass `--provider anthropic`
 or `--provider openai`; naming it is the opt-in. When a key is set but `auto` leaves it unused,
 a one-line note on stderr says so and shows the flag to pass.
+If your `claude` CLI is logged in with an Anthropic Console (API) account instead of a Claude
+subscription, `claude-code` (and so `auto`) is billed to that API account.
 
 MusicaScript does not know your prices: reports estimate tokens (characters / 4) and leave
 `est_cost_usd` as `null`. Calls are capped: `compose` and `repair` at most 6 provider calls

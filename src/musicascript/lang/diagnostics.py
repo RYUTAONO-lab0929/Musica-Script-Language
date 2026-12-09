@@ -24,7 +24,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class Diagnostic:
-    code: str  # stable machine id, e.g. "MS101"
+    code: str  # stable machine id, e.g. "MS100"
     severity: Severity
     message: str
     line: int = 0

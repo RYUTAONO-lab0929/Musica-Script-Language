@@ -37,7 +37,7 @@
 | 24 | Security review | done (review of main 3654c2b; all high/medium findings fixed and merged; open: #202 task 3 deferred, no current exposure, and #211 — [evidence](evidence/24-security-review.md)) |
 | 25 | No critical bugs | done (0 open `bug` issues at P0/P1; the only open `bug` is #211, P2 — [evidence](evidence/25-no-critical-bugs.md)) |
 | 26 | Reproducible install | done (fresh clone 2026-12-09: `uv sync`, `musica check`/`render`, `pytest` 3323 passed, `musica serve`, UI `pnpm install`/`pnpm build` all pass — [evidence](evidence/26-reproducible-install.md)) |
-| 27 | README and user docs | partial (README, ARCHITECTURE, LANGUAGE_SPEC, MUSIC_IR_SPEC match the code after fixes; user guide missing, #235 — [evidence](evidence/27-docs-review.md)) |
+| 27 | README and user docs | done (README, ARCHITECTURE, LANGUAGE_SPEC, MUSIC_IR_SPEC match the code after fixes; user guide PR #241, #235 — [evidence](evidence/27-docs-review.md)) |
 | 28 | Issue consistency | done (status labels, follow-up references, ROADMAP checked and fixed — [evidence](evidence/28-issue-consistency.md)) |
 | 29 | Independent final review | not started |
 | 30 | GitHub Release v1.0.0 | not started (#33) |

@@ -362,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
             _print_diags(diags, a.file, False)
             js = ir.to_json()
             if a.out and a.out != STDOUT:  # #207: `-o -` is stdout, never a file named `-`
-                Path(a.out).write_text(js, encoding="utf-8")
+                _write_output(a.out, js)
             else:
                 print(js)
             return 0
@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.ir_out == STDOUT:
                 print(ir.to_json(), flush=True)
             elif a.ir_out:
-                Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
+                _write_output(a.ir_out, ir.to_json())
             # #188: the budget also covers `analyze` of the mix below
             check_render_budget(ir, a.sr, bool(a.stems), a.max_render_gib, analysis=True)
             if _uses_plugins(ir):
@@ -430,9 +430,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.report == STDOUT:
                 print(json.dumps(rep, indent=2, default=float))
             elif a.report:
-                Path(a.report).write_text(
-                    json.dumps(rep, indent=2, default=float), encoding="utf-8"
-                )
+                _write_output(a.report, json.dumps(rep, indent=2, default=float))
             if not stdout_taken:
                 summary = {"written": [str(f) for f in files], **rep}
                 print(json.dumps(summary, indent=2, default=float))
@@ -462,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
                 from musicascript.analysis import spectrogram_file
                 from musicascript.analysis.image import spectrogram_png
 
-                spectrogram_png(spectrogram_file(a.wav), a.png)
+                _write_output(a.png, spectrogram_png(spectrogram_file(a.wav)))
             print(json.dumps(rep, indent=2, default=float))
             return 0
         if a.cmd == "fmt":
@@ -475,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "schema":
             js = schema_json()
             if a.out and a.out != STDOUT:  # #217: `-o -` is stdout, never a file named `-`
-                Path(a.out).write_text(js, encoding="utf-8")
+                _write_output(a.out, js)
             else:
                 print(js, end="")
             return 0
@@ -601,6 +599,9 @@ def main(argv: list[str] | None = None) -> int:
     except RenderError as e:
         print(f"render error: {e}", file=sys.stderr)
         return 2
+    except OutputError as e:  # #245: one line, never a traceback
+        print(f"{a.cmd} error: {e}", file=sys.stderr)
+        return 2
     except ValidationError as e:
         # #222: a validation failure no path above reports gets the same location-and-reason
         # text, never pydantic's report (`input_value`, documentation URL, model repr).
@@ -612,6 +613,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{a.cmd} error: invalid data: {validation_text(e)}", file=sys.stderr)
         return 2
     return 0
+
+
+class OutputError(Exception):
+    """An output file of a CLI flag could not be written (#245)."""
+
+
+def _write_output(path: str, data: str | bytes) -> None:
+    """Write one CLI output file (`compile -o`, `schema -o`, `render --ir-out/--report`,
+    `analyze --png`) the way `render -o` writes its WAV (#245): the missing parent folders
+    named in `path` are created, and the file is replaced atomically without following a
+    symlink at `path`. Text is UTF-8."""
+    from musicascript.export.result import ExportError, safe_write_file
+
+    raw = data.encode("utf-8") if isinstance(data, str) else data
+    try:
+        safe_write_file(Path(path), raw)
+    except ExportError as e:
+        raise OutputError(str(e)) from e
 
 
 # #217: export formats that are one text document and can go to stdout with `-o -`. The

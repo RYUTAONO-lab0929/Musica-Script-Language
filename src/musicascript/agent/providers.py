@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from musicascript.confine import which_absolute
+from musicascript.confine import absolute_path, which_absolute
 
 DEFAULT_TIMEOUT_S = 300
 
@@ -33,7 +33,8 @@ class Provider(Protocol):
 # Environment passed to the `claude` CLI (#192 L2); everything else in the server's
 # environment (other providers' keys, MUSICASCRIPT_*, NODE_OPTIONS, editor/IDE and other
 # CLAUDE_CODE_* variables) is dropped.
-# - PATH: the CLI is a Node script that starts `node` from PATH.
+# - PATH: the CLI is a Node script that starts `node` from PATH; only its absolute entries
+#   are passed, so `node` never resolves against the CLI's cwd (#223, #192 L8).
 # - HOME: where the CLI finds its login and config (~/.claude.json, ~/.claude/).
 # - USER: the account name; the CLI's macOS Keychain lookup of its login may use it.
 # - LANG: text encoding of stdin/stdout.
@@ -60,7 +61,10 @@ CLAUDE_CLI_ENV = (
 
 
 def claude_cli_env() -> dict[str, str]:
-    return {k: v for k in CLAUDE_CLI_ENV if (v := os.environ.get(k)) is not None}
+    env = {k: v for k in CLAUDE_CLI_ENV if (v := os.environ.get(k)) is not None}
+    if "PATH" in env:
+        env["PATH"] = absolute_path(env["PATH"])
+    return env
 
 
 @dataclass

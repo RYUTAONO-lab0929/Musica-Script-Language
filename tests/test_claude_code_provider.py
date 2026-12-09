@@ -114,3 +114,16 @@ def test_argv_disables_tools_mcp_and_setting_sources(fake_claude: Path) -> None:
     assert argv[argv.index("--system-prompt") + 1] == "SYSTEM"
     assert argv[argv.index("--model") + 1] == "test-model"
     assert rec["stdin"] == "PROMPT"  # the prompt goes through stdin, not argv
+
+
+def test_path_keeps_only_absolute_entries(
+    fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#223: relative and empty PATH entries are dropped, so the CLI's `#!/usr/bin/env node`
+    never resolves `node` against its cwd."""
+    bin_dir = str(tmp_path / "bin")
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join(["rel", "", bin_dir, "./node_modules/.bin", "/usr/bin", "/bin"])
+    )
+    env = _run(fake_claude)["env"]
+    assert env["PATH"].split(os.pathsep) == [bin_dir, "/usr/bin", "/bin"]

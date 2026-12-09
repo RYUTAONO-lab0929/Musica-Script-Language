@@ -32,7 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from musicascript import assets
+from musicascript import assets, confine
 from musicascript.agent import providers as prov
 from musicascript.agent.loop import MAX_ITERS_HARD
 from musicascript.analysis import AnalysisCancelled, analyze, spectrogram_file
@@ -274,7 +274,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"name": "rule-based", "available": True, "is_ai": False, "paid_api": False},
             {
                 "name": "claude-code",
-                "available": shutil.which("claude") is not None,
+                "available": confine.which_absolute("claude") is not None,
                 "is_ai": True,
                 "paid_api": False,
             },
@@ -397,8 +397,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 {
                     "name": "claude",
                     "purpose": "claude-code provider",
-                    "available": shutil.which("claude") is not None,
-                    "found": "claude" if shutil.which("claude") else None,
+                    "available": confine.which_absolute("claude") is not None,
+                    "found": "claude" if confine.which_absolute("claude") else None,
                 },
                 {
                     "name": "engraver",

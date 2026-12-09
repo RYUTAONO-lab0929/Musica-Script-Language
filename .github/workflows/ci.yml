@@ -29,7 +29,11 @@ jobs:
           uv run musica schema -o "$f"
           git status --porcelain -- schemas/
           test -z "$(git status --porcelain -- schemas/)" || { echo "::error::$f is stale or missing; run: uv run musica schema -o $f"; exit 1; }
+      - name: xmllint for the MEI RelaxNG schema tests (#107)
+        run: xmllint --version
       - run: uv run pytest -q -m "not local_only"
+        env:
+          MUSICASCRIPT_REQUIRE_MEI_VALIDATION: "1"
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15

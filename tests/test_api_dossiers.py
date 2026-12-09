@@ -160,6 +160,24 @@ def test_list_stops_at_the_byte_budget(refs: Path) -> None:
     assert total == 4 and truncated is True
 
 
+def test_oversized_files_are_charged_to_the_byte_budget(
+    refs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bytes read from a file that is then refused as too large still count (#232 review)."""
+    from musicascript.references import store as store_mod
+
+    monkeypatch.setattr(store_mod, "MAX_FILE_BYTES", 1000)
+    (refs / "dossiers").mkdir(parents=True)
+    ids = [f"dos-{i:016x}" for i in range(5)]
+    for did in ids:
+        (refs / "dossiers" / f"{did}.json").write_bytes(b" " * 5000)
+    summaries, total, truncated = ReferenceStore(refs).summarize_dossiers(10, max_bytes=2000)
+    # each read is capped at MAX_FILE_BYTES + 1 = 1001 bytes: two reads spend the budget
+    assert [s.id for s in summaries] == ids[:2]
+    assert all("larger than 1000 bytes" in (s.error or "") for s in summaries)
+    assert total == 5 and truncated is True
+
+
 def test_list_reads_summaries_without_validating_items(refs: Path) -> None:
     """Items are counted, not validated, and their licence flags are never under-reported."""
     from musicascript.references.store import DossierError
@@ -235,6 +253,25 @@ def test_symlinked_dossier_file_is_refused_everywhere(
     summary, n = store.summarize_dossier(did)
     assert n == 0 and "symlink" in (summary.error or "")
     assert "api_secret_key" not in (summary.error or "")
+
+
+def test_compose_refuses_a_symlinked_dossier_like_a_missing_one(
+    client: TestClient, refs: Path, tmp_path: Path
+) -> None:
+    d = _dossier(refs)
+    target = _secret_target(tmp_path)
+    did = "dos-" + "6" * 16
+    (refs / "dossiers" / f"{did}.json").symlink_to(target)
+    r = client.post("/compose", json={"prompt": "x", "dossier": did})
+    assert r.status_code == 404
+    for leak in ("api_secret_key", "private-target", str(tmp_path)):
+        assert leak not in r.text
+    # a symlink to a real dossier gets the same 404
+    real = refs / "dossiers" / f"{d.id}.json"
+    moved = tmp_path / "outside" / "moved.json"
+    real.rename(moved)
+    real.symlink_to(moved)
+    assert client.post("/compose", json={"prompt": "x", "dossier": d.id}).status_code == 404
 
 
 def test_dangling_symlink_is_refused_not_reported_missing(refs: Path, tmp_path: Path) -> None:

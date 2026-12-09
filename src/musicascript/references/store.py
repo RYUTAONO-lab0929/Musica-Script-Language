@@ -525,10 +525,13 @@ class ReferenceStore:
         try:
             p = self._dossier_file(dossier_id)
             raw = _read_regular_nofollow(p)
-            if len(raw) > MAX_FILE_BYTES:
-                raise DossierError(f"{p.name}: larger than {MAX_FILE_BYTES} bytes")
         except DossierError as e:
+            # refused or failed before any content was returned: nothing to charge
             return _summary_error(dossier_id, str(e)), 0
+        # every byte read from here on is charged to the caller's budget, errors included
+        if len(raw) > MAX_FILE_BYTES:
+            msg = f"{p.name}: larger than {MAX_FILE_BYTES} bytes"
+            return _summary_error(dossier_id, msg), len(raw)
         try:
             data = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
             head = _validate(_DossierHead, data, p.name)

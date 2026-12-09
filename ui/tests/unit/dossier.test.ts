@@ -131,6 +131,7 @@ describe('dossier helpers', () => {
       ['a non-empty not_checked', { not_checked: [{ item_id: ITEM2, reason: 'no note data' }] }, /1 reference not checked/],
       ['a non-empty truncated', { truncated: [{ track: 'a', notes_dropped: 3 }, { track: 'b', notes_dropped: 1 }] }, /2 parts cut at the size caps/],
       ['a non-empty lines_not_measured', { generated: { lines_not_measured: ['b'] } }, /1 track too short to measure/],
+      ['a non-empty lines_not_checked (more lines than the track cap)', { generated: { lines_not_checked: ['y', 'z'] } }, /2 tracks not checked \(track cap\)/],
       ['a reference that was not measured', { references: [ref('checked'), ref('not_measured')] }, /1 reference with status not_measured/],
       ['a reference without a status', { references: [{ item_id: ITEM }] }, /1 reference with status no status/],
     ]

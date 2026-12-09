@@ -129,16 +129,18 @@ function plural(n: number, one: string, many: string): string {
 }
 
 /** What in a `checked` payload says the check was not complete (plain words, may be empty). */
-function checkedContradictions(
-  notChecked: number,
-  truncated: number,
-  linesNotMeasured: number,
-  references: AntiCopyReference[],
-): string[] {
+function checkedContradictions(counts: {
+  notChecked: number
+  truncated: number
+  linesNotMeasured: number
+  linesNotChecked: number
+}, references: AntiCopyReference[]): string[] {
+  const { notChecked, truncated, linesNotMeasured, linesNotChecked } = counts
   const out: string[] = []
   if (notChecked) out.push(`${plural(notChecked, 'reference', 'references')} not checked`)
   if (truncated) out.push(`${plural(truncated, 'part', 'parts')} cut at the size caps`)
   if (linesNotMeasured) out.push(`${plural(linesNotMeasured, 'track', 'tracks')} too short to measure`)
+  if (linesNotChecked) out.push(`${plural(linesNotChecked, 'track', 'tracks')} not checked (track cap)`)
   const unchecked = references.filter(x => x.status !== 'checked')
   if (unchecked.length) {
     const statuses = [...new Set(unchecked.map(x => x.status || 'no status'))].join(', ')
@@ -175,11 +177,17 @@ export function antiCopyView(raw: unknown): AntiCopyView {
     .filter((x): x is Rec => x !== null)
     .map(x => ({ itemId: asText(x.item_id), reason: asText(x.reason) }))
   const linesNotMeasured = strings(gen.lines_not_measured)
+  const linesNotChecked = strings(gen.lines_not_checked)
   const truncated = (Array.isArray(r.truncated) ? r.truncated : []).map(truncationText)
   // The server never reports `checked` with any of these, but if it did the UI must not show
   // a pass: the payload itself says the check was incomplete (#230).
   const contradictions = rawStatus === 'checked'
-    ? checkedContradictions(notChecked.length, truncated.length, linesNotMeasured.length, references)
+    ? checkedContradictions({
+        notChecked: notChecked.length,
+        truncated: truncated.length,
+        linesNotMeasured: linesNotMeasured.length,
+        linesNotChecked: linesNotChecked.length,
+      }, references)
     : []
   const status: AntiCopyStatus = contradictions.length ? 'partial' : reported
   const flagged = r.flagged === true || flaggedItems.length > 0 || references.some(x => x.flagged)
@@ -207,7 +215,7 @@ export function antiCopyView(raw: unknown): AntiCopyView {
     references,
     notChecked,
     linesNotMeasured,
-    linesNotChecked: strings(gen.lines_not_checked),
+    linesNotChecked,
     truncated,
     thresholds: Object.entries(th).map(([name, value]) => ({ name, value: asText(value) })),
     revisionRequested: revision.requested === true,

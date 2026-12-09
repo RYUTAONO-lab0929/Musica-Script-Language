@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Protocol
+
+from musicascript.confine import which_absolute
 
 DEFAULT_TIMEOUT_S = 300
 
@@ -43,10 +44,11 @@ class ClaudeCodeProvider:
 
     @staticmethod
     def available() -> bool:
-        return shutil.which("claude") is not None
+        return which_absolute("claude") is not None
 
     def complete(self, system: str, prompt: str) -> str:
-        exe = shutil.which("claude")
+        # an absolute path from the absolute PATH entries only (#192 L8)
+        exe = which_absolute("claude")
         if not exe:
             raise ProviderError("claude CLI not found")
         cmd = [

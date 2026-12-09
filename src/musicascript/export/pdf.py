@@ -1,6 +1,7 @@
 """PDF score through an engraver that is already installed. Nothing is ever installed.
 
-Engravers are looked up on PATH, in this order:
+Engravers are looked up on the absolute PATH entries (relative ones, including the empty entry,
+are ignored, #192 L8/L10) and run by that absolute path, in this order:
 - MuseScore command line (`mscore`, `mscore4portable`, `musescore`, `musescore4`):
   `<exe> -o out.pdf in.musicxml` (on Linux: `QT_QPA_PLATFORM=offscreen`).
 - LilyPond (`musicxml2ly` + `lilypond`): MusicXML -> .ly -> PDF.
@@ -10,7 +11,15 @@ displays fractional alterations) are outside our control. Processes run without 
 with a timeout, in a temporary directory; only the final PDF is returned to the caller, which
 writes it. Each engraver runs in its own process group, and that whole group is killed when the
 command ends, however it ends (normal exit, error, timeout, early stop), so helper processes
-an engraver started never outlive it.
+an engraver started never outlive it. The group is killed while its leader is still unreaped
+(#218): the leader's exit is detected without reaping it (kqueue `NOTE_EXIT` on macOS/BSD,
+`waitid(WNOWAIT)` on Linux), so its pid, which is the group id, cannot have been reused by an
+unrelated process group when `killpg` runs. Only the last `LOG_TAIL_BYTES` of an engraver's
+output are ever read into memory.
+
+The final PDF is read safely (#192 L9): it must be a regular file with a single link (no
+symlink, no hard link to some other file the user can read), it is opened with `O_NOFOLLOW`
+and checked again on the open descriptor, and it may be at most `MAX_PDF_BYTES`.
 
 Hung engravers (#210). MuseScore 4 was observed to write a complete PDF and then never exit.
 While the command that produces the final PDF runs, the PDF is watched: once it is complete
@@ -42,17 +51,19 @@ so the engravers are confined like the plugin worker (shared helpers in `musicas
 
 from __future__ import annotations
 
+import errno
 import os
 import re
-import shutil
+import select
 import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import IO, Literal, NamedTuple
 
 from musicascript import confine
 
@@ -61,9 +72,29 @@ from .result import FormatResult
 MUSESCORE_NAMES = ("mscore", "mscore4portable", "musescore", "musescore4")
 TIMEOUT_S = 180.0
 SAFE_PROBE_TIMEOUT_S = 60.0
-# early completion (#210): a complete PDF unchanged this long means the engraver is done
+# Early completion (#210): a complete PDF unchanged this long means the engraver is done.
+# Assumption (#218): MuseScore and LilyPond write the PDF once, front to back, with the trailer
+# (`startxref` ... `%%EOF`) last. An engraver that paused for longer than SETTLE_S with a
+# complete-looking file and then rewrote it, or appended an incremental update after such a
+# pause, would be stopped early and its first version kept; neither engraver was seen doing
+# that. A file that keeps changing is never accepted. The trailer is checked only when the
+# file's size or mtime changed since the last check, never on every poll.
 SETTLE_S = 2.0
 POLL_S = 0.25
+# Linux fallback without kqueue: how often `waitid(WNOWAIT)` is asked whether the leader exited
+EXIT_POLL_S = 0.02
+# Engraver output (#218): only the last LOG_TAIL_BYTES are read (enough for the error lines we
+# report), so an output flood costs temporary disk space until the timeout, never memory. The
+# `lilypond -dhelp` probe needs its output from the start: it reads at most PROBE_OUTPUT_MAX.
+# RLIMIT_FSIZE is deliberately not set: it would also cap the PDF and the engraver's own
+# temporary files (a large score could hit it and die of SIGXFSZ), and it needs a `preexec_fn`,
+# which is unsafe in the threaded API server.
+LOG_TAIL_BYTES = 64 * 1024
+PROBE_OUTPUT_MAX = 1024 * 1024
+# The largest PDF returned (#192 L9). Engraved scores are typically well below 10 MiB, even
+# long orchestral ones stay far below this; the whole file is held in memory and written by
+# the caller, so the cap also bounds that.
+MAX_PDF_BYTES = 128 * 1024 * 1024
 # sandbox-exec confinement (macOS only); module attributes so that tests can switch them
 CONFINE = sys.platform == "darwin"
 SANDBOX_EXEC = confine.SANDBOX_EXEC
@@ -88,13 +119,65 @@ def _stderr_tail(err: bytes, tmp: str) -> str:
     return " | ".join(_ABS_PATH.sub("<path>", ln) for ln in lines)
 
 
+class _PdfRejected(Exception):
+    """The engraver's output is not a file we return (the message has no paths in it)."""
+
+
+def _open_pdf(p: Path) -> tuple[int, int]:
+    """(descriptor, size) of `p` opened read-only without following a symlink. Raises
+    FileNotFoundError if it is missing and _PdfRejected unless it is a regular file with one
+    link and at most MAX_PDF_BYTES. Every check that matters is made on the descriptor."""
+    if not stat.S_ISREG(os.lstat(p).st_mode):
+        raise _PdfRejected("is not a regular file (a symlink or a special file)")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(p, flags)
+    except OSError as e:
+        if e.errno == errno.ELOOP:  # replaced by a symlink after the lstat
+            raise _PdfRejected("is not a regular file (a symlink or a special file)") from None
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise _PdfRejected("is not a regular file (a symlink or a special file)")
+        if st.st_nlink != 1:
+            raise _PdfRejected("has other hard links")
+        if st.st_size > MAX_PDF_BYTES:
+            raise _PdfRejected(f"is larger than the {MAX_PDF_BYTES} byte cap")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, st.st_size
+
+
+def _read_pdf(p: Path) -> bytes:
+    """The whole PDF at `p`, read through `_open_pdf` (same errors)."""
+    fd, _ = _open_pdf(p)
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(MAX_PDF_BYTES + 1)
+    if len(data) > MAX_PDF_BYTES:  # grew after the check
+        raise _PdfRejected(f"is larger than the {MAX_PDF_BYTES} byte cap")
+    return data
+
+
+def _complete(head: bytes, tail: bytes) -> bool:
+    """Starts like a PDF; the last 2 KiB hold a cross-reference pointer and end-of-file marker."""
+    return head[:5] == b"%PDF-" and b"startxref" in tail and b"%%EOF" in tail
+
+
 def _is_pdf(p: Path) -> bool:
-    """A file that starts like a PDF and has a cross-reference pointer and end-of-file marker."""
-    if not p.is_file() or p.is_symlink():
+    """Whether `p` is a PDF we would return and looks complete. Reads only its first bytes
+    and its last 2 KiB."""
+    try:
+        fd, size = _open_pdf(p)
+    except (OSError, _PdfRejected):
         return False
-    data = p.read_bytes()
-    tail = data[-2048:]
-    return data[:5] == b"%PDF-" and b"startxref" in tail and b"%%EOF" in tail
+    try:
+        return _complete(os.pread(fd, 5, 0), os.pread(fd, 2048, max(0, size - 2048)))
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
 def _killed_by_signal(code: int) -> bool:
@@ -121,28 +204,108 @@ def _file_state(p: Path) -> tuple[int, int] | None:
     return st.st_size, st.st_mtime_ns
 
 
-def _kill_group(proc: subprocess.Popen[bytes]) -> None:
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass  # the group is already gone
+# `os.waitid` (Linux); absent on macOS, where kqueue is used. Looked up once; tests may patch it.
+_WAITID: Callable[[int, int, int], object] | None = getattr(os, "waitid", None)
 
 
-def _wait(
-    proc: subprocess.Popen[bytes], limit: float, pdf: Path | None
-) -> Literal["settled", "timeout"] | None:
-    """Wait for `proc` to exit (None), up to `limit` s ("timeout"). If `pdf` is given, poll
-    it and return "settled" as soon as it is complete and has not changed for SETTLE_S."""
+class _Leader:
+    """The engraver process, the leader of its own process group. Its exit is detected
+    without reaping it (#218), so that its pid, which is the group id, stays reserved until
+    the group has been killed; only then is it reaped.
+
+    - kqueue (macOS, BSD): `KQ_FILTER_PROC` / `NOTE_EXIT`.
+    - waitid (Linux): `waitid(P_PID, pid, WEXITED | WNOWAIT | WNOHANG)`, polled every EXIT_POLL_S.
+    - neither (no such platform is supported): plain `Popen.wait`, which reaps; the group is
+      then not killed at all, because its id may already belong to someone else."""
+
+    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+        self.proc = proc
+        self.exited = False
+        self.reaped = False  # reaped by `Popen.wait` (fallback) or by someone else
+        self._kq: select.kqueue | None = None
+        self._started = False
+
+    def _start(self) -> None:
+        self._started = True
+        if not hasattr(select, "kqueue"):
+            return
+        self._kq = select.kqueue()
+        ev = select.kevent(
+            self.proc.pid,
+            filter=select.KQ_FILTER_PROC,
+            flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+            fflags=select.KQ_NOTE_EXIT,
+        )
+        try:
+            got = self._kq.control([ev], 1, 0)
+        except ProcessLookupError:
+            got = []
+            self.exited = True  # already a zombie: it is our unreaped child
+        for e in got:
+            # NOTE_EXIT at once, or EV_ERROR with ESRCH: it has already exited (a zombie)
+            if e.flags & select.KQ_EV_ERROR and e.data not in (0, errno.ESRCH):
+                raise OSError(e.data, os.strerror(e.data))
+            self.exited = True
+
+    def wait(self, timeout: float) -> bool:
+        """True once the leader has exited (not reaped), False after `timeout` s."""
+        if not self._started:
+            self._start()
+        if self.exited:
+            return True
+        timeout = max(0.0, timeout)
+        if self._kq is not None:
+            self.exited = bool(self._kq.control(None, 1, timeout))
+        elif _WAITID is not None:
+            self.exited = self._waitid(timeout)
+        else:
+            try:
+                self.proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                return False
+            self.exited = self.reaped = True
+        return self.exited
+
+    def _waitid(self, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                flags = os.WEXITED | os.WNOWAIT | os.WNOHANG
+                if _WAITID is not None and _WAITID(os.P_PID, self.proc.pid, flags) is not None:
+                    return True
+            except ChildProcessError:  # reaped behind our back: never kill its group
+                self.reaped = True
+                return True
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            time.sleep(min(EXIT_POLL_S, left))
+
+    def kill_group_and_reap(self) -> None:
+        """SIGKILL the whole group while the leader is unreaped (so the group id is still
+        ours, whether or not the leader has exited), then reap the leader."""
+        if self._kq is not None:
+            self._kq.close()
+        if not self.reaped and self.proc.returncode is None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # macOS: EPERM for a group whose only member is the exited leader
+        self.proc.wait()
+
+
+def _wait(leader: _Leader, limit: float, pdf: Path | None) -> Literal["settled", "timeout"] | None:
+    """Wait for the leader to exit (None), up to `limit` s ("timeout"). If `pdf` is given,
+    poll it and return "settled" as soon as it is complete and has not changed for SETTLE_S.
+    The leader is never reaped here."""
     deadline = time.monotonic() + limit
     seen: tuple[int, int] | None = None
+    checked: tuple[int, int] | None = None
     since = 0.0
     while True:
         left = deadline - time.monotonic()
-        try:
-            proc.wait(timeout=max(0.0, left if pdf is None else min(POLL_S, left)))
+        if leader.wait(left if pdf is None else min(POLL_S, left)):
             return None
-        except subprocess.TimeoutExpired:
-            pass
         now = time.monotonic()
         if now >= deadline:
             return "timeout"
@@ -151,8 +314,21 @@ def _wait(
         state = _file_state(pdf)
         if state != seen:
             seen, since = state, now
-        elif state is not None and now - since >= SETTLE_S and _is_pdf(pdf):
-            return "settled"
+        elif state is not None and state != checked and now - since >= SETTLE_S:
+            # read the trailer once per stable state, not on every poll (#218)
+            checked = state
+            if _is_pdf(pdf):
+                return "settled"
+
+
+def _read_log(log: IO[bytes], from_start: bool) -> bytes:
+    """The last LOG_TAIL_BYTES of `log`, or with `from_start` its first PROBE_OUTPUT_MAX."""
+    if from_start:
+        log.seek(0)
+        return log.read(PROBE_OUTPUT_MAX)
+    size = os.fstat(log.fileno()).st_size
+    log.seek(max(0, size - LOG_TAIL_BYTES))
+    return log.read(LOG_TAIL_BYTES)
 
 
 def _run(
@@ -162,6 +338,7 @@ def _run(
     timeout: float | None = None,
     with_stdout: bool = False,
     pdf: Path | None = None,
+    output_from_start: bool = False,
 ) -> _Run:
     """Run without a shell in its own process group and kill that whole group when the
     command ends, so helper processes an engraver started do not outlive it. With `pdf`
@@ -170,7 +347,8 @@ def _run(
     otherwise.
 
     Output goes to a temporary file, not a pipe: nothing has to be drained while polling,
-    and a helper process that inherited the descriptor cannot keep us waiting."""
+    and a helper process that inherited the descriptor cannot keep us waiting. Only its tail
+    is read back (`_read_log`; the start with `output_from_start`)."""
     limit = TIMEOUT_S if timeout is None else timeout
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
@@ -182,16 +360,12 @@ def _run(
             stderr=log,
             start_new_session=True,
         )
+        leader = _Leader(proc)
         try:
-            stopped = _wait(proc, limit, pdf)
+            stopped = _wait(leader, limit, pdf)
         finally:
-            # A stopped engraver is not reaped yet, so its pid (= the group id) is still
-            # ours. After a normal exit it is reaped; the group id stays reserved while any
-            # member lives, and if none does the kill finds nothing.
-            _kill_group(proc)
-            proc.wait()
-        log.seek(0)
-        output = log.read()
+            leader.kill_group_and_reap()
+        output = _read_log(log, output_from_start)
     if stopped == "timeout" and (pdf is None or not _is_pdf(pdf)):
         raise subprocess.TimeoutExpired(cmd, limit, output=output)
     return _Run(proc.returncode, output, stopped)
@@ -215,6 +389,8 @@ def _confined(cmd: list[str], work: str) -> list[str]:
 def engraver_env(work: Path) -> dict[str, str]:
     """The allow-listed environment of an engraver; its private dirs are created in `work`."""
     env = confine.private_env(work, ENV_NAMES, ENV_PREFIXES)
+    if "PATH" in env:  # a relative entry would resolve inside the work dir (#192 L10)
+        env["PATH"] = confine.absolute_path(env["PATH"])
     if sys.platform.startswith("linux"):
         env["QT_QPA_PLATFORM"] = "offscreen"  # DISPLAY is not passed; macOS ships only "cocoa"
     return env
@@ -237,6 +413,7 @@ def lilypond_has_safe_mode(lilypond: str, work: str, env: dict[str, str]) -> boo
                 env,
                 timeout=SAFE_PROBE_TIMEOUT_S,
                 with_stdout=True,
+                output_from_start=True,
             ).output
         except (OSError, subprocess.TimeoutExpired):
             return False  # not cached: it may answer next time
@@ -245,12 +422,13 @@ def lilypond_has_safe_mode(lilypond: str, work: str, env: dict[str, str]) -> boo
 
 
 def find_engraver() -> tuple[str, list[str]] | None:
-    """(engraver name, executables) of the first engraver found on PATH, or None."""
+    """(engraver name, absolute executable paths) of the first engraver found on the absolute
+    PATH entries, or None. Resolved once per export; the commands run these paths."""
     for name in MUSESCORE_NAMES:
-        exe = shutil.which(name)
+        exe = confine.which_absolute(name)
         if exe:
             return "musescore", [exe]
-    ly, m2l = shutil.which("lilypond"), shutil.which("musicxml2ly")
+    ly, m2l = confine.which_absolute("lilypond"), confine.which_absolute("musicxml2ly")
     if ly and m2l:
         return "lilypond", [m2l, ly]
     return None
@@ -328,11 +506,22 @@ def export_pdf(musicxml: bytes) -> tuple[bytes | None, FormatResult]:
             res.status = "failed"
             res.reason = msg
             return None, res
-        if not _is_pdf(pdf):
+        try:
+            data: bytes | None = _read_pdf(pdf)
+        except FileNotFoundError:
+            data = None
+        except _PdfRejected as e:  # e.g. a symlink to another PDF (#192 L9)
+            res.status = "failed"
+            res.reason = f"{name} output rejected: the PDF {e}"
+            return None, res
+        except OSError as e:
+            res.status = "failed"
+            res.reason = f"{name} output could not be read: {type(e).__name__}"
+            return None, res
+        if data is None or not _complete(data[:5], data[-2048:]):
             res.status = "failed"
             res.reason = f"{name} finished but produced no complete PDF"
             return None, res
-        data = pdf.read_bytes()
     res.details = {
         "engraver": name,
         "input": "MusicXML written by this exporter",

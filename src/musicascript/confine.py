@@ -9,6 +9,8 @@ the package, so `export` (which may import only `ir` and leaf modules) can use i
 - `confined_profile` / `write_confined_profile`: a macOS `sandbox-exec` profile that allows
   reads, denies every file write outside one directory, denies outbound network and denies
   the Mach services in `DENIED_MACH_SERVICES` (the one list both callers use).
+- `absolute_path` / `which_absolute`: PATH without relative entries, and executable lookup
+  that therefore always yields an absolute path (#192 L8/L10).
 - `probe_write_confinement` / `check`: run `sandbox-exec` with a profile and check that it
   starts, runs the command, really blocks a write outside the directory and really blocks a
   `mach-lookup` (a preferences write through cfprefsd). Callers refuse to run anything (fail
@@ -26,6 +28,7 @@ Linux has no equivalent here yet: callers there get the private environment only
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -96,6 +99,21 @@ def confined_profile(write_dir: str, network: str) -> str:
 def write_confined_profile(write_dir: str) -> str:
     """The engraver profile: `confined_profile` with all outbound network denied."""
     return confined_profile(write_dir, DENY_ALL_NETWORK)
+
+
+def absolute_path(path: str | None = None) -> str:
+    """`path` (default: this process's PATH) with every relative entry removed, including
+    the empty entry, which POSIX reads as the current directory (#192 L8/L10). A relative
+    entry would resolve against whatever directory a lookup or a child process runs in."""
+    raw = os.environ.get("PATH", os.defpath) if path is None else path
+    return os.pathsep.join(d for d in raw.split(os.pathsep) if d and os.path.isabs(d))
+
+
+def which_absolute(name: str) -> str | None:
+    """`shutil.which(name)` over the absolute PATH entries only, so the result is always an
+    absolute path (or None). Resolve once and run that path; never look the name up again."""
+    found = shutil.which(name, path=absolute_path())
+    return os.path.abspath(found) if found else None
 
 
 def private_env(

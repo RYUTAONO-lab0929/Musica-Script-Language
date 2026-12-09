@@ -305,7 +305,7 @@ def test_electronic_piece_skips_score_and_midi(tmp_path: Path) -> None:
 
 # ---------------------------------------------------------------- PDF
 def test_pdf_skipped_without_engraver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pdf_mod.shutil, "which", lambda name: None)
+    monkeypatch.setattr(pdf_mod.confine, "which_absolute", lambda name: None)
     out = export_ir(_fixture("hello"), tmp_path, ["pdf"])
     (r,) = out.results
     assert r.status == "skipped" and r.reason and "no engraver found" in r.reason

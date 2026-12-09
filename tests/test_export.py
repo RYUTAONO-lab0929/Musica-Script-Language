@@ -20,7 +20,7 @@ from musicascript.export.mei import MEI_NS, export_mei
 from musicascript.export.midi import decode_notes, export_midi, read_smf
 from musicascript.export.musicxml import export_musicxml
 from musicascript.export.pitch import midi_float, spell
-from musicascript.export.score import build_score
+from musicascript.export.score import beat_units, build_score, spell_span
 from musicascript.export.timing import TempoReader
 from musicascript.ir import load_ir
 from musicascript.ir.models import SCHEMA_VERSION, AudioEvent, MusicIR, NoteEvent, TempoSegment
@@ -590,3 +590,126 @@ def test_report_names_dropped_audio_treatments(tmp_path: Path) -> None:
     midi = out.results[0]
     assert any("audio treatments: loop x1, stretch x1, pitch x1" in w for w in midi.warnings)
     assert "audio treatments" in (tmp_path / "mixed.export-report.md").read_text()
+
+
+# ---------------------------------------------------------------- #75 follow-ups
+_POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("umask", [0o022, 0o027, 0o077])
+def test_new_export_files_get_0666_minus_umask(tmp_path: Path, umask: int) -> None:
+    old = os.umask(umask)
+    try:
+        out = export_ir(_fixture("hello"), tmp_path / "out", ["midi", "musicxml", "report"])
+    finally:
+        os.umask(old)
+    files = [f for r in out.results for f in r.files]
+    assert len(files) == 4
+    for name in files:
+        assert stat.S_IMODE((tmp_path / "out" / name).stat().st_mode) == 0o666 & ~umask, name
+
+
+@_POSIX_ONLY
+def test_overwritten_export_file_keeps_its_mode(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    target = out / "hello.mid"
+    target.write_bytes(b"old")
+    target.chmod(0o640)
+    old = os.umask(0o077)  # would give 0600 to a new file; the existing mode must win
+    try:
+        (r,) = export_ir(_fixture("hello"), out, ["midi"], source_name="hello.json").results
+    finally:
+        os.umask(old)
+    assert r.status == "written"
+    assert target.read_bytes().startswith(b"MThd")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    assert not [p for p in out.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_output_directory_that_is_a_symlink_is_refused(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    with pytest.raises(ExportError, match="symbolic link"):
+        export_ir(_fixture("hello"), link, ["midi"])
+    assert main(["export", str(FIX / "hello.json"), "--format", "midi", "-o", str(link)]) == 2
+    assert list(real.iterdir()) == []
+
+
+def _values(a: int, b: int, meter: tuple[int, int]) -> list[tuple[str, int]]:
+    vals = spell_span(a, b, meter)
+    assert sum(u for u, _, _ in vals) == b - a
+    return [(t, d) for _, t, d in vals]
+
+
+def test_beat_units_follow_simple_and_compound_metres() -> None:
+    assert beat_units((4, 4)) == 8 and beat_units((3, 4)) == 8 and beat_units((2, 2)) == 16
+    assert beat_units((6, 8)) == 12 and beat_units((9, 8)) == 12 and beat_units((12, 8)) == 12
+    assert beat_units((6, 4)) == 24 and beat_units((3, 8)) == 4 and beat_units((5, 8)) == 4
+
+
+def test_rhythm_spelling_shows_the_beats_of_the_metre() -> None:
+    # 6/8: 2nd to 5th eighth (offsets 4..16) -> quarter tied to eighth at the 2nd dotted beat
+    assert _values(4, 16, (6, 8)) == [("quarter", 0), ("eighth", 0)]
+    assert _values(0, 24, (6, 8)) == [("half", 1)]  # whole bar: one dotted half
+    assert _values(0, 12, (6, 8)) == [("quarter", 1)]
+    # 9/8 whole bar: dotted half + dotted quarter (not whole + eighth)
+    assert _values(0, 36, (9, 8)) == [("half", 1), ("quarter", 1)]
+    # 4/4: beats 2-4 -> quarter + half (the middle of the bar stays visible)
+    assert _values(8, 32, (4, 4)) == [("quarter", 0), ("half", 0)]
+    assert _values(0, 24, (4, 4)) == [("half", 1)]  # from the downbeat it may cross
+    # 2/4 syncopation: an off-beat quarter is tied at the beat
+    assert _values(4, 12, (2, 4)) == [("eighth", 0), ("eighth", 0)]
+    # within one beat nothing changes
+    assert _values(1, 4, (4, 4)) == [("16th", 1)]
+
+
+def test_musicxml_six_eight_spells_against_dotted_beats() -> None:
+    ir = _compile(
+        'piece "S" {\n tempo 60\n meter 6/8\n tuning edo(12, a4: 440hz)\n length 4s\n'
+        " instrument p = synth.pluck(decay: 1s)\n"
+        " part a on p { at 0.5b: seq [C4:1.5b] }\n}\n"
+    )
+    data, res = export_musicxml(ir)
+    assert data is not None and res.status == "written"
+    root = ET.fromstring(data)
+    first = root.find("part/measure")
+    assert first is not None
+    notes = [
+        (n.findtext("type"), len(n.findall("dot")), n.find("rest") is not None)
+        for n in first.iter("note")
+    ]
+    assert notes == [
+        ("eighth", 0, True),
+        ("quarter", 0, False),
+        ("eighth", 0, False),
+        ("quarter", 0, True),  # rest for the last two eighths of the 2nd dotted beat
+    ]
+    assert set(_voice_totals(root)) == {24}
+
+
+def test_overlapping_ramp_rule_is_shared_by_midi_and_score() -> None:
+    """MUSIC_IR_SPEC "Tempo map": an overlapping ramp keeps its slope and is cut, everywhere."""
+    ir = _ramp_overlap_ir()
+    tr = TempoReader(ir.tempo)
+    # the slope comes from end_beat (60 -> 120 over 16 beats), not from the cut at beat 8
+    k = (120 - 60) / 16
+    assert tr.seconds(4) == pytest.approx(60 / k * math.log((60 + k * 4) / 60))
+    assert tr.seconds(9) == pytest.approx(tr.seconds(8) + 60 / 90)  # segment 2 governs
+    _, mid = export_midi(ir)
+    xml, mx = export_musicxml(ir)
+    assert xml is not None
+    for res in (mid, mx):
+        assert any("the ramp is cut there" in w for w in res.warnings)
+    # the cut ramp gets no end mark at 120 bpm: the next segment's 90 bpm takes over at beat 8
+    marks = [float(v.text or 0) for v in ET.fromstring(xml).iter("per-minute")]
+    assert marks == [60.0, 90.0]
+
+
+def test_ir_spec_defines_the_tempo_map_rules() -> None:
+    spec = (ROOT / "docs" / "MUSIC_IR_SPEC.md").read_text(encoding="utf-8")
+    section = spec.split("## Tempo map", 1)[1].split("\n## ", 1)[0]
+    assert "Overlapping ramp" in section and "export/timing.py" in section

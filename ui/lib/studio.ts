@@ -418,15 +418,15 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
 
   /** Fetch the spectrogram of `shown` (a reactive output) and store it, or the error, on it.
    *  Another view's /analyze can supersede this one: it is retried while `shown` is still the
-   *  output on screen (#170). Never rejects. */
-  function fetchSpectrogram(shown: LoadedOutput): Promise<void> {
+   *  output on screen (#170). `errorPrefix` goes in front of a failure message. Never rejects. */
+  function fetchSpectrogram(shown: LoadedOutput, errorPrefix = ''): Promise<void> {
     return analyzeShown(() => api.analyze(shown.jobId), () => state.output === shown).then(
       (a) => {
         if (!a) return
         shown.spectrogram = markRaw(a.spectrogram)
         shown.spectrogramError = null
       },
-      (e) => { shown.spectrogramError = message(e) },
+      (e) => { shown.spectrogramError = `${errorPrefix}${message(e)}` },
     )
   }
 
@@ -435,13 +435,14 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
    *  stays on screen until the request settles (the panel keeps its Retry button, disabled, so
    *  keyboard focus is not lost); the result then replaces it. If the output is replaced
    *  meanwhile, the answer is dropped (analyzeShown) and the new output can be retried at once
-   *  (#178). */
+   *  (#178). A retry that fails reports "Retry failed: <message>", so the text differs from the
+   *  first failure even when the message is the same (#181). */
   async function retrySpectrogram() {
     const shown = state.output
     if (!shown?.mixUrl || !shown.spectrogramError || state.retryingFor === shown) return
     state.retryingFor = shown
     try {
-      await fetchSpectrogram(shown)
+      await fetchSpectrogram(shown, 'Retry failed: ')
     }
     finally {
       if (state.retryingFor === shown) state.retryingFor = null

@@ -457,11 +457,19 @@ class JobManager:
                 trash = self._safe_prune(exempt={job.id})
             self._empty_trash(trash)
 
+    def _plugin_host(self) -> dict[str, Any] | None:
+        """Server-side plugin host override for render jobs (tests only; see Settings)."""
+        s = self.settings
+        if s.plugin_host_ref is None:
+            return None
+        return {"ref": s.plugin_host_ref, "paths": list(s.plugin_host_paths)}
+
     def _run(self, job: Job) -> JobStatus:
         """Run the worker process to its end; returns the outcome."""
         proc = self._mp.Process(
             target=worker.run,
             args=(job.kind, str(job.dir), job.payload, os.getpid(), job.timeout_s),
+            kwargs={"plugin_host": self._plugin_host()},
             daemon=True,
         )
         try:

@@ -54,6 +54,11 @@ class Settings:
     # whole file in memory) only for files up to this many samples (frames x channels).
     # The mix analysis computed by the job itself is reused instead.
     max_sync_analyze_samples: int = 2**21  # ~22 s stereo 48 kHz, ~0.3 GB peak
+    # Plugin host for render jobs with `plugin.*` devices (#48). Tests only: a fake backend
+    # ("module:Class") importable from `plugin_host_paths`. None: the real host for each
+    # plugin format. Never settable by a request; confinement and timeouts apply either way.
+    plugin_host_ref: str | None = None
+    plugin_host_paths: tuple[str, ...] = ()
     # History listing: largest page a client may ask for.
     max_history_page: int = 100
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS

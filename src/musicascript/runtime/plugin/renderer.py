@@ -7,7 +7,9 @@ and the mix gets the same -1 dBFS ceiling, sample-rate whitelist and wall-clock 
 
 Unavailable plugins never pass silently: by default rendering fails with a diagnostic; with
 `fallback="standalone"` the instrument is replaced by `synth.sine` (effects are bypassed)
-and every substitution is listed in `report["fallbacks"]`.
+and every substitution is listed in `report["fallbacks"]` and as a `report["warnings"]` line.
+Overlapping microtonal notes on a plugin instrument need a multitimbral or MPE-capable
+instrument; the plugin entry says so (`requires`) and a warning repeats it.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ MAX_PLUGIN_AUDIO_SECONDS = 600.0
 PLUGIN_JOB_TIMEOUT_S = 60.0
 FALLBACK_INSTRUMENT = "synth.sine"
 Fallback = Literal["error", "standalone"]
+MULTICHANNEL_REQUIREMENT = "multitimbral or MPE-capable instrument"
 
 
 def is_plugin(dev: DeviceDef) -> bool:
@@ -69,6 +72,11 @@ class _Ctx:
         self.fallbacks: list[dict[str, str]] = []
         self.dead: dict[str, PluginUnavailableError] = {}  # device id -> why
         self.aliasing = AliasLog()  # standalone voices left out above Nyquist (#137)
+        self.warnings: list[str] = []  # plugin fallbacks and requirements, in render order
+
+    def warn(self, msg: str) -> None:
+        if msg not in self.warnings:  # e.g. one instrument played by several tracks
+            self.warnings.append(msg)
 
     def remaining(self) -> float:
         left = MAX_RENDER_SECONDS_WALL - (time.monotonic() - self.t0)
@@ -114,6 +122,17 @@ class _Ctx:
             entry.update(res.midi)
             if res.midi.get("microtonal_notes"):
                 entry["pitch_bend_range_semitones_assumed"] = BEND_RANGE_SEMITONES
+            overlapping = int(res.midi.get("overlapping_bent_notes") or 0)
+            if overlapping:
+                entry["requires"] = MULTICHANNEL_REQUIREMENT
+                chans = ", ".join(str(c) for c in res.midi.get("channels_used") or [])
+                self.warn(
+                    f"plugin instrument '{dev.id}': {overlapping} overlapping microtonal note(s) "
+                    f"were sent on their own MIDI channels (channels used: {chans}); they sound "
+                    f"at the written pitch only on a {MULTICHANNEL_REQUIREMENT} that receives "
+                    "on every channel (no MPE configuration message is sent; set the "
+                    "instrument to MPE or multi-channel mode)"
+                )
         self.plugins.append(entry)
         return res
 
@@ -124,6 +143,8 @@ class _Ctx:
             return
         sub = FALLBACK_INSTRUMENT if role == "instrument" else "bypass"
         self.fallbacks.append({"device": dev.id, "role": role, "reason": str(e), "substitute": sub})
+        what = f"replaced by {sub}" if role == "instrument" else "bypassed"
+        self.warn(f"plugin {role} '{dev.id}' unavailable, {what} (fallback): {e}")
 
 
 def _notes(tr: Track) -> list[NoteSpec]:
@@ -282,7 +303,7 @@ def render(
         "midi_used": any(p["role"] == "instrument" for p in ctx.plugins),
         "midi_role": "internal transport to plugin instruments only",
     }
-    warnings = ctx.aliasing.warnings(sr)
+    warnings = ctx.aliasing.warnings(sr) + ctx.warnings
     if warnings:  # as in the standalone report: only when there are some
         report["warnings"] = warnings
     return RenderResult(sr, mix, out_stems, report)

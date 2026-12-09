@@ -9,7 +9,7 @@ format is `schemas/reference-dossier-0.1.0.json`, and the code is `musicascript.
 
 Related issues: #154 (this format and the store), #155 (corpus index), #156 (dossier builder
 with web research and user files), #157 (agent integration and provenance), and #158
-(Obsidian vault view, planned).
+(Obsidian vault view, [OBSIDIAN.md](OBSIDIAN.md)).
 
 ## Where the library lives
 
@@ -78,6 +78,18 @@ Rules by kind:
 
 `corpus_piece` is deliberately generic (a dataset id, a relative path and features). The
 corpus index (#155) fills it without this package depending on that one.
+
+### Dataset ids and MANIFEST names
+
+The corpora `MANIFEST.json`, and the corpus index (#155) that is keyed by it, name a source
+with `/` (`dcml/bach_solo`). A dataset id may use the name as it is (`DatasetId` allows up
+to four `/`-separated segments); `ref build` always does. The single rule is
+`models.dataset_id_matches(id, name)`. An id names a source if it equals the name, so an id
+that contains `/` matches only exactly. A `/`-free id also matches the name with every `/`
+written as `-`, `_` or `.` (so `dcml-bach_solo` matches).
+Several names can match one id: `a/b_c` and `a_b/c` both give `a_b_c`. Callers must treat
+that as ambiguous. The Obsidian export then leaves the dataset unlinked and prints a
+warning. Use `-` when you write a new id.
 
 ### No absolute local paths
 
@@ -150,6 +162,7 @@ musica ref list [--json] [--items]
 musica ref show dos-... | ref-...                   # validated JSON
 musica ref show --summary dos-...                   # readable review (see "Building a dossier")
 musica ref build --composer "..." --form "..." ...  # see "Building a dossier"
+musica ref export-obsidian --vault PATH [--corpora DIR] [--prune]  # docs/OBSIDIAN.md
 ```
 
 Items in `add-item` input may leave out `id`; it is derived. If an `id` is given, it is
@@ -255,8 +268,14 @@ index) or when `--web` is passed. Otherwise the URL is reported as `skipped`.
   - Requests to one host are at least 2 s apart. A robots.txt `Crawl-delay` is honoured up
     to 30 s.
   - Each request has a 15 s socket timeout, a 30 s deadline for the whole response and a
-    2 MiB size cap. Only `text/html` and `text/plain` are read. A charset Python does not
-    know is ignored and the page is decoded as UTF-8 (invalid bytes replaced).
+    2 MiB size cap. The body is read with `read1` and the socket timeout is lowered to the
+    time left, so a server that drips bytes is cut off at the deadline. Response headers
+    are read before the body and are bounded only by the socket timeout of each read, not
+    by the deadline. A malformed response (bad status line, too many headers, broken
+    chunking) is reported as `bad HTTP response`. Only `text/html` and `text/plain` are
+    read. A charset that is unknown, or that is not a page text encoding (`base64`, `hex`,
+    `zlib`, `rot13`, `idna`, `punycode`, ...), is ignored, and the page is decoded as
+    UTF-8 with invalid bytes replaced.
   - Redirects are not followed. They are reported with their target, so you can pass that
     URL instead.
   - URLs with user info (`user:pass@`) are refused. The fragment is dropped.
@@ -364,13 +383,23 @@ The summary prints one line per item, for example
 `ref-…  <title> — <composer>  [humdrum/bach-370-chorales:kern/chor001.krn]  G major, 3/4`.
 The example URL and file name above are placeholders.
 
-## Browsing as notes (#158, planned)
+## Browsing as notes (#158)
 
-A read-only Obsidian export over this store is planned for #158 and is not part of this
-format version. The format is ready for it:
+`musica ref export-obsidian --vault PATH [--corpora CORPORA_ROOT] [--prune]` writes a
+read-only Obsidian vault over this store. The details are in [OBSIDIAN.md](OBSIDIAN.md).
 
-- `slug` (the id) is a stable, filesystem-safe note name;
-- `display_title` gives a readable heading;
-- `request.composer`, item `composer` and `source.dataset` are plain fields that can become
-  `[[wikilinks]]`, and `safe_slug()` makes such names link-safe;
-- `generated` separates machine-written items from the user's own.
+- Every dossier becomes `参考資料/<dossier id>.md`, and every item (in a dossier or only in
+  the shared pool) becomes `参考資料/items/<item id>.md`. The note names are the ids (`slug`),
+  and `display_title` is the heading and the alias.
+- `request.composer`, item `composer` and `source.dataset` become `[[wikilinks]]` to the
+  composer and dataset notes. Composer names go through the normalisation in
+  `references/data/composers.yaml`. A dataset id is matched to a MANIFEST name by the
+  rule in [Dataset ids and MANIFEST names](#dataset-ids-and-manifest-names). An ambiguous
+  id is left unlinked, with a warning.
+- The licence flags, and for a dossier the items that set each one, are in the front matter
+  and the body. Web facts keep their URL, retrieval date and quote.
+- With `--corpora`, the dataset, composer, era, licence and home notes are rebuilt from
+  `MANIFEST.json` as well. The eras are coarse conventional groupings.
+- Only notes with `generated: true` in their front matter are ever rewritten or pruned.
+  `generated` on an *item* (machine-written or not) is shown as `written_by` and is a
+  different thing.

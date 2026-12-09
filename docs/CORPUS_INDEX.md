@@ -58,7 +58,12 @@ musica corpus stats
    - **DCML layout** (`metadata.tsv` with `piece` and `rel_path`): one candidate per row. The
      score is `MS3/<piece>.mscx`, with companions `harmonies/<piece>.harmonies.tsv` and
      `notes/<piece>.notes.tsv`. Metadata is read from the TSV row, so the score itself is not
-     parsed.
+     parsed. A row whose score file does not exist is not dropped: it is stored with status
+     `skipped`, the error text `score file not found`, no files, and its path relative to the
+     dataset (never an absolute path). It is not listed by `query`, and it shows up in the
+     `skipped` count of `corpus stats`. Once the file appears, the fingerprint changes and the
+     row is parsed on the next run. A row whose `rel_path` is unsafe (`..`, absolute, a symlink,
+     or not a regular file) is still dropped and nothing about it is stored.
    - **Generic layout**: score files are grouped by directory and stem. `x.mscx`, `x.mxl` and
      `x.mscz` become one piece with several `formats`, and the primary format is the first
      in `mscx > musicxml > mxl > mscz > kern > abc`. A RomanText file (`*.rntxt`, or When in
@@ -121,6 +126,19 @@ only, never note sequences:
 If a file changes between the two passes, it is not read again. Its features are marked
 `stale` until `corpus index` runs. Raising `features.FEATURES_VERSION` makes the next
 `--features` run recompute every piece.
+
+## Trust model and known limits
+
+- **The corpus root is trusted.** It is expected to be owner-only (no other user can write to
+  it) and read-only while indexing. The checks in `safe_file` and the generic walk protect
+  against a dataset that ships symlinks or `..` paths. They do not defend against someone who
+  can change the corpus root while a run is in progress.
+- **Hard links cannot be told apart from regular files.** `safe_file` rejects symlinks, but a
+  hard link is an ordinary directory entry for the same inode, so a hard link to a file outside
+  the dataset would be read. This is another reason the root must be owner-only.
+- **TOCTOU (a file swapped between the check and the read) is only mitigated.** The features
+  pass checks the stored paths again before reading, and the stale detection marks features
+  `stale` when a file changed since indexing. This narrows the window but does not close it.
 
 ## Python API
 

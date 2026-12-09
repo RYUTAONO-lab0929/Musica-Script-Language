@@ -158,13 +158,26 @@ class Job:
 
 
 def mix_analysis(result: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The analysis of a job's mix, as computed by the job itself."""
+    """The analysis of a job's mix, as computed by the job itself.
+
+    A compose job exports its best revision (`final_iteration`), not necessarily the last
+    rendered step, so its analysis is the one of that step (#170). When `final_iteration` is
+    set but no step of that iteration carries an analysis, None: the caller measures the
+    exported file instead of reporting another revision's numbers. Without `final_iteration`
+    (a report that predates it), the last rendered step is used as before."""
     if not result:
         return None
     if isinstance(result.get("analysis"), dict):  # render job
         return cast(dict[str, Any], result["analysis"])
-    for step in reversed(result.get("history") or []):  # compose job: last rendered step
-        if isinstance(step, dict) and isinstance(step.get("analysis"), dict):
+    steps = [s for s in result.get("history") or [] if isinstance(s, dict)]
+    final = result.get("final_iteration")
+    if isinstance(final, int) and not isinstance(final, bool):
+        for step in steps:
+            if step.get("iteration") == final and isinstance(step.get("analysis"), dict):
+                return cast(dict[str, Any], step["analysis"])
+        return None
+    for step in reversed(steps):  # compose job without final_iteration: last rendered step
+        if isinstance(step.get("analysis"), dict):
             return cast(dict[str, Any], step["analysis"])
     return None
 

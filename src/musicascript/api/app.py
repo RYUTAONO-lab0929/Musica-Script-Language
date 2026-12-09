@@ -517,8 +517,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         ticket.check()
                     else:
                         note = (
-                            f"file has more than {cfg.max_sync_analyze_samples} samples; "
-                            "full analysis is only kept for the mix (computed by the job)"
+                            f"file has more than {cfg.max_sync_analyze_samples} samples and "
+                            "the job stored no analysis for it, so the full analysis is "
+                            "skipped (the spectrogram is still computed)"
                         )
                 spec = spectrogram_file(
                     str(path),

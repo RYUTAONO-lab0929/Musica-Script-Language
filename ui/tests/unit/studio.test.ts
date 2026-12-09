@@ -7,7 +7,7 @@ import HistoryPanel from '~/components/HistoryPanel.vue'
 import JobPanel from '~/components/JobPanel.vue'
 import PreviewPanel from '~/components/PreviewPanel.vue'
 import { STUDIO_KEY } from '~/composables/useStudio'
-import { createApi, type Api } from '~/lib/api'
+import { ApiError, createApi, type Api } from '~/lib/api'
 import { createStudio, renderWarnings } from '~/lib/studio'
 import type { Diagnostics, Job, MusicIR } from '~/lib/types'
 
@@ -827,5 +827,149 @@ describe('studio follow-ups (#149)', () => {
     await nextTick()
     expect(w.find('[data-testid="render-warnings"]').exists()).toBe(false)
     w.unmount()
+  })
+})
+
+describe('a superseded /analyze (#170)', () => {
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    let reject: (e: unknown) => void = () => {}
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+  const SPEC = { sample_rate: 1, frame_times_s: [0], band_edges_hz: [1, 2], db: [[0]], db_floor: -120, method: 'm' }
+  const superseded = () => new ApiError('superseded by a newer analysis request for another job', 409)
+  const answer = (id: string) => ({ job_id: id, file: 'mix.wav', analysis: null, analysis_note: null, spectrogram: SPEC })
+  type Answer = ReturnType<typeof answer>
+  const withMix = (id: string) => job({
+    id, files: { mix: `/jobs/${id}/files/mix.wav`, stems: {}, ir: null, source: null },
+  })
+
+  it('retries once while the output is still shown, and shows no error', async () => {
+    const calls = [deferred<Answer>(), deferred<Answer>()]
+    let n = 0
+    const api = fakeApi({ analyze: vi.fn(() => calls[n++]!.promise) })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    const y = withMix('b'.repeat(32))
+    const loading = s.loadJob(y, false)
+    calls[0]!.reject(superseded()) // the Analysis view asked for another job meanwhile
+    await vi.waitFor(() => expect(api.analyze).toHaveBeenCalledTimes(2))
+    expect(s.state.output?.spectrogramError).toBeNull()
+    calls[1]!.resolve(answer(y.id))
+    await loading
+    expect(api.analyze).toHaveBeenNthCalledWith(2, y.id)
+    expect(s.state.output?.spectrogram).toEqual(SPEC)
+    expect(s.state.output?.spectrogramError).toBeNull()
+  })
+
+  it('drops the 409 silently once another output is shown', async () => {
+    const first = deferred<Answer>()
+    const y = withMix('b'.repeat(32))
+    const api = fakeApi({
+      analyze: vi.fn((id: string) => (id === y.id ? first.promise : Promise.resolve(answer(id)))),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    const loadingY = s.loadJob(y, false)
+    const oldOutput = s.state.output!
+    await s.loadJob(withMix('c'.repeat(32)), false) // a newer render replaced it
+    first.reject(superseded())
+    await loadingY
+    expect(api.analyze).toHaveBeenCalledTimes(2) // Y was not retried
+    expect(oldOutput.spectrogramError).toBeNull()
+    expect(s.state.output?.jobId).toBe('c'.repeat(32))
+    expect(s.state.output?.spectrogram).toEqual(SPEC)
+    expect(s.state.output?.spectrogramError).toBeNull()
+  })
+
+  it('reports the error when the retry is superseded too', async () => {
+    const api = fakeApi({ analyze: vi.fn(() => Promise.reject(superseded())) })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    await s.loadJob(withMix('b'.repeat(32)), false)
+    expect(api.analyze).toHaveBeenCalledTimes(2)
+    expect(s.state.output?.spectrogramError).toContain('superseded')
+  })
+
+  it('does not retry other errors, including the other 409', async () => {
+    const api = fakeApi({ analyze: vi.fn(() => Promise.reject(new ApiError('job is running, not completed', 409))) })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    await s.loadJob(withMix('b'.repeat(32)), false)
+    expect(api.analyze).toHaveBeenCalledTimes(1)
+    expect(s.state.output?.spectrogramError).toBe('job is running, not completed')
+  })
+
+  describe('retrySpectrogram (#174)', () => {
+    const ID = 'b'.repeat(32)
+    async function failed(analyze: Api['analyze']) {
+      const s = createStudio(fakeApi({ analyze }), { pollIntervalMs: 0 })
+      await s.loadJob(withMix(ID), false)
+      expect(s.state.output?.spectrogramError).not.toBeNull()
+      return s
+    }
+
+    it('re-runs analyze for the shown output and clears the error', async () => {
+      let n = 0
+      const analyze = vi.fn(() => (++n <= 2 ? Promise.reject(superseded()) : Promise.resolve(answer(ID))))
+      const s = await failed(analyze)
+      expect(analyze).toHaveBeenCalledTimes(2) // the first try and analyzeShown's own retry
+      await s.retrySpectrogram()
+      expect(analyze).toHaveBeenCalledTimes(3)
+      expect(analyze).toHaveBeenLastCalledWith(ID)
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+      expect(s.state.output?.spectrogramError).toBeNull()
+      expect(s.state.spectrogramRetrying).toBe(false)
+    })
+
+    it('shows the new error when it fails again', async () => {
+      const analyze = vi.fn(() => Promise.reject(new ApiError('boom', 500)))
+      const s = await failed(analyze)
+      await s.retrySpectrogram()
+      expect(analyze).toHaveBeenCalledTimes(2)
+      expect(s.state.output?.spectrogramError).toBe('boom')
+      expect(s.state.spectrogramRetrying).toBe(false)
+    })
+
+    it('runs one request at a time', async () => {
+      const pending = deferred<Answer>()
+      let n = 0
+      const analyze = vi.fn(() => (++n === 1 ? Promise.reject(new ApiError('boom', 500)) : pending.promise))
+      const s = await failed(analyze)
+      const first = s.retrySpectrogram()
+      expect(s.state.spectrogramRetrying).toBe(true)
+      expect(s.state.output?.spectrogramError).toBeNull() // cleared while it runs
+      await s.retrySpectrogram() // ignored
+      expect(analyze).toHaveBeenCalledTimes(2)
+      pending.resolve(answer(ID))
+      await first
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+    })
+
+    it('does nothing without an error or without an output', async () => {
+      const analyze = vi.fn(async () => answer(ID))
+      const s = createStudio(fakeApi({ analyze }), { pollIntervalMs: 0 })
+      await s.retrySpectrogram()
+      await s.loadJob(withMix(ID), false)
+      await s.retrySpectrogram()
+      expect(analyze).toHaveBeenCalledTimes(1)
+    })
+
+    it('drops the answer when another output replaced the one being retried', async () => {
+      const pending = deferred<Answer>()
+      let n = 0
+      const analyze = vi.fn((id: string) => {
+        if (id !== ID) return Promise.resolve(answer(id))
+        return ++n === 1 ? Promise.reject(new ApiError('boom', 500)) : pending.promise
+      })
+      const s = await failed(analyze)
+      const retrying = s.retrySpectrogram()
+      await s.loadJob(withMix('c'.repeat(32)), false)
+      pending.reject(superseded())
+      await retrying
+      expect(s.state.output?.jobId).toBe('c'.repeat(32))
+      expect(s.state.output?.spectrogramError).toBeNull()
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+    })
   })
 })

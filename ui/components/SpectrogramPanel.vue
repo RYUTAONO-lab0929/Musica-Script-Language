@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useStudio } from '~/composables/useStudio'
 import { formatHz, frequencyTicks, spectrogramPixels } from '~/lib/spectrogram'
 
-const { state } = useStudio()
+const { state, retrySpectrogram } = useStudio()
 const canvas = ref<HTMLCanvasElement | null>(null)
 const RANGE_DB = 90
 
@@ -43,12 +43,26 @@ watch(spec, async (s) => {
         class="muted small"
       >{{ spec.db.length }} × {{ spec.band_edges_hz.length - 1 }} log bands · top {{ RANGE_DB }} dB</span>
     </div>
-    <p
+    <div
       v-if="state.output?.spectrogramError"
-      class="error-text"
+      class="error-row"
     >
-      {{ state.output.spectrogramError }}
-    </p>
+      <p
+        class="error-text"
+        role="alert"
+        data-testid="spectrogram-error"
+      >
+        {{ state.output.spectrogramError }}
+      </p>
+      <button
+        type="button"
+        data-testid="spectrogram-retry"
+        :disabled="state.spectrogramRetrying"
+        @click="retrySpectrogram()"
+      >
+        Retry spectrogram
+      </button>
+    </div>
     <p
       v-else-if="!spec"
       class="empty"
@@ -93,6 +107,8 @@ watch(spec, async (s) => {
 
 <style scoped>
 .small { font-size: 11px; }
+.error-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.error-row p { margin: 0; }
 .figure { margin: 0; }
 .plot { display: grid; grid-template-columns: 36px 1fr; height: 220px; }
 .yaxis { position: relative; font: 10px var(--mono); color: var(--muted); }

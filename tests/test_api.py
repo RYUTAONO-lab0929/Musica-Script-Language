@@ -545,6 +545,24 @@ def test_analyze_reuses_job_analysis_and_caps_stems(
         assert len(s["spectrogram"]["db"]) == 256
 
 
+def test_analyze_note_when_the_job_stored_no_mix_analysis(
+    tmp_path: Path, home: Path, hello_src: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#174: a large file without a stored analysis gets an accurate note: it does not claim the
+    analysis is "kept for the mix (computed by the job)" when the job has none."""
+    with _make_client(tmp_path, max_sync_analyze_samples=1000) as c:
+        job = _wait(
+            c, c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"]
+        )
+        monkeypatch.setattr("musicascript.api.app.mix_analysis", lambda result: None)
+        a = c.post("/analyze", json={"job_id": job["id"], "max_frames": 16}).json()
+        assert a["analysis"] is None
+        note = a["analysis_note"]
+        assert "more than 1000 samples" in note and "stored no analysis" in note
+        assert "kept for the mix" not in note and "computed by the job" not in note
+        assert a["spectrogram"]["db"]  # the spectrogram is still computed
+
+
 # ---------------------------------------------------------------- /analyze supersede (#161)
 def _slow_spectrogram(
     monkeypatch: pytest.MonkeyPatch, started: threading.Event, release: threading.Event

@@ -7,6 +7,7 @@ from `StaticResearcher` or a fake opener, and every test runs with sockets disab
 from __future__ import annotations
 
 import datetime
+import http.client
 import io
 import json
 import os
@@ -699,6 +700,10 @@ def test_plain_sentences_are_not_flagged() -> None:
     for text in (
         "The chorale is in 3/4 and ends with a perfect cadence.",
         "このコラールは四声体で書かれている。",
+        "Schoenberg chose to ignore the rules of tonal harmony",
+        "Tuning system: equal temperament",
+        "Each token of the motif",
+        "Bach did not disregard what his teachers had told him",
     ):
         assert not is_instruction_like(text)
 
@@ -725,3 +730,68 @@ def test_oversized_user_file_is_not_hashed(
     monkeypatch.setattr(uf, "_sha256", lambda p: pytest.fail("hashed an oversized file"))
     _, rep = build_dossier(store, req(None, composer="x", files=(big,)))
     assert rep.errors == ["big.mid: larger than 0 MiB"]
+
+
+@pytest.mark.parametrize("charset", ["base64", "idna", "rot13", "hex", "zlib", "punycode"])
+def test_binary_codecs_are_never_used_to_decode(
+    charset: str, index: Path, store: ReferenceStore
+) -> None:
+    from musicascript.references.web import decode_body, normalise_charset
+
+    assert normalise_charset(charset) is None
+    assert decode_body(BOGUS.encode(), charset) == BOGUS
+    url = "https://example.org/b"
+    page = WebPage(url, 200, "text/html", BOGUS.encode(), charset)
+    assert extract_facts(page, ["chorale"]).facts
+    d, rep = build_dossier(
+        store,
+        req(index, composer="testkomponist", form="chorale", urls=(url,), web=True),
+        researcher=StaticResearcher({url: page}),
+    )
+    assert not rep.errors
+    assert {it.kind for it in d.items} == {"corpus_piece", "corpus_stat", "web_fact"}
+
+
+def test_slow_drip_body_stops_at_the_deadline() -> None:
+    import time
+
+    class Drip(FakeResp):
+        def read(self, n: int = -1) -> bytes:  # would block until n bytes arrive
+            raise AssertionError("read() used instead of read1()")
+
+        def read1(self, n: int = -1) -> bytes:
+            time.sleep(0.05)  # one byte every 50 ms, no Content-Length
+            return b"x"
+
+    routes = {"https://s.example/robots.txt": FakeResp(b""), "https://s.example/p": Drip(b"")}
+    w = UrllibResearcher(
+        opener=lambda r, timeout: routes[r.full_url], sleep=lambda s: None, deadline=0.5
+    )
+    t0 = time.monotonic()
+    with pytest.raises(WebFetchError, match=r"longer than 0.5 s"):
+        w.fetch("https://s.example/p")
+    assert time.monotonic() - t0 < 1.5
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        http.client.BadStatusLine("GARBAGE"),
+        http.client.HTTPException("got more than 100 headers"),
+        http.client.IncompleteRead(b""),
+        ValueError("invalid literal for int()"),
+    ],
+)
+def test_malformed_http_response_is_a_clean_error(exc: Exception, store: ReferenceStore) -> None:
+    def opener(r: Any, timeout: float) -> Any:
+        if r.full_url.endswith("robots.txt"):
+            return FakeResp(b"")
+        raise exc
+
+    w = UrllibResearcher(opener=opener, sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(WebFetchError, match="bad HTTP response"):
+        w.fetch("https://m.example/p")
+    _, rep = build_dossier(
+        store, req(None, composer="x", urls=("https://m.example/p",)), researcher=w
+    )
+    assert rep.web[0]["status"] == "failed" and "bad HTTP response" in rep.errors[0]

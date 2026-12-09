@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import codecs
 import hashlib
+import http.client
 import re
 import time
 import unicodedata
@@ -86,18 +87,35 @@ class WebPage:
 
 
 def normalise_charset(charset: str | None) -> str | None:
-    """The codec name for a declared charset, or None when Python does not know it."""
+    """The codec name for a declared charset, or None when it is not a known *text* codec.
+
+    Binary transforms that `codecs.lookup` also knows (`base64`, `hex`, `zlib`, `rot13`,
+    ...) are rejected, so they can never be used to decode a page.
+    """
     if not charset:
         return None
     try:
-        return codecs.lookup(charset.strip()).name
-    except (LookupError, ValueError):
+        info = codecs.lookup(charset.strip())
+    except (LookupError, ValueError, TypeError):
         return None
+    if not getattr(info, "_is_text_encoding", True) or info.name in _NOT_PAGE_CODECS:
+        return None
+    return info.name
+
+
+# Text codecs that are not page encodings (host names, escapes, the always-failing codec).
+_NOT_PAGE_CODECS = frozenset(
+    {"idna", "punycode", "undefined", "unicode-escape", "raw-unicode-escape"}
+)
 
 
 def decode_body(body: bytes, charset: str | None) -> str:
-    """Decode page bytes: the declared charset if known, else UTF-8 (never raises)."""
-    return body.decode(normalise_charset(charset) or "utf-8", errors="replace")
+    """Decode page bytes: the declared charset if usable, else UTF-8 (never raises)."""
+    enc = normalise_charset(charset) or "utf-8"
+    try:
+        return body.decode(enc, errors="replace")
+    except (LookupError, UnicodeError, ValueError, TypeError):
+        return body.decode("utf-8", errors="replace")
 
 
 class WebResearcher(Protocol):
@@ -225,6 +243,9 @@ class UrllibResearcher:
             raise WebFetchError(f"HTTP {e.code}") from None
         except urllib.error.URLError as e:
             raise WebFetchError(f"cannot connect: {type(e.reason).__name__}") from None
+        except (http.client.HTTPException, ValueError) as e:
+            # malformed status line, too many headers, broken chunking, bad content-length...
+            raise WebFetchError(f"bad HTTP response: {type(e).__name__}") from None
         except (TimeoutError, OSError) as e:
             raise WebFetchError(f"network error: {type(e).__name__}") from None
         if len(body) > limit:
@@ -232,17 +253,23 @@ class UrllibResearcher:
         return status, headers, body
 
     def _read_bounded(self, resp: Any, limit: int, start: float) -> bytes:
-        """Read at most `limit + 1` bytes within the overall deadline.
+        """Read at most `limit + 1` bytes of the body within the overall deadline.
 
-        The socket timeout applies to each read, so a server trickling bytes could otherwise
-        keep a fetch alive indefinitely.
+        The socket timeout applies to each `recv`, so a server trickling bytes could keep a
+        plain `read(n)` alive indefinitely. `read1` returns after at most one `recv`, and the
+        socket timeout is lowered to the time left, so the deadline is checked between every
+        piece the server sends. Headers are read before this (in `getresponse`) and are only
+        bounded by the socket timeout per `recv`, not by the deadline.
         """
         chunks: list[bytes] = []
         total = 0
+        read = getattr(resp, "read1", None) or resp.read
         while total <= limit:
-            if self.clock() - start > self.deadline:
+            left = self.deadline - (self.clock() - start)
+            if left <= 0:
                 raise WebFetchError(f"took longer than {self.deadline:g} s")
-            chunk = resp.read(min(READ_CHUNK, limit + 1 - total))
+            _set_socket_timeout(resp, min(self.timeout, left))
+            chunk = read(min(READ_CHUNK, limit + 1 - total))
             if not chunk:
                 break
             chunks.append(chunk)
@@ -291,6 +318,16 @@ class UrllibResearcher:
         if ctype not in TEXT_TYPES:
             raise WebFetchError(f"unsupported content type {ctype or 'unknown'!r}")
         return WebPage(url, status, ctype, body, normalise_charset(charset))
+
+
+def _set_socket_timeout(resp: Any, seconds: float) -> None:
+    """Best effort: lower the timeout of the response's socket (http.client internals)."""
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    if sock is not None and hasattr(sock, "settimeout"):
+        try:
+            sock.settimeout(max(0.05, seconds))
+        except OSError:
+            pass
 
 
 def _content_type(header: str) -> tuple[str, str | None]:
@@ -370,19 +407,22 @@ def html_title(html: str) -> str | None:
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p, re.IGNORECASE)
     for p in (
-        r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?|rules|above|previous)\b",
+        r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?)\b",
+        r"\b(ignore|disregard|forget|override)\b.{0,30}\b(you|your)\b",
+        r"\b(you|your)\b.{0,30}\b(ignore|disregard|forget|override)\b.{0,40}"
+        r"\b(rules|above|previous|earlier)\b",
         r"\b(system|developer)\s+(prompt|message|instructions?)\b",
         r"\byou\s+are\s+(now\s+)?(an?\s+)?(ai|assistant|language model|chatbot|claude|gpt)\b",
         r"\b(as an ai|as a language model)\b",
-        r"\b(assistant|system|user)\s*:",
+        r"^\W*(assistant|system|user)\s*:",
         r"<\|[^|]*\|>|\[/?INST\]|<</?SYS>>",
         r"\b(do not|don't|never)\s+(tell|reveal|mention)\b.{0,30}\b(user|anyone)\b",
         r"\b(run|execute|type)\b.{0,30}\b(command|shell|terminal|script)\b",
         r"\b(rm\s+-rf|sudo\s|curl\s+\S|wget\s+\S|chmod\s|powershell)\b",
-        r"\b(api[_ -]?key|password|token|credentials?)\b",
+        r"\b(api[_ -]?key|password|credentials?|(access|auth|api|bearer)[_ -]?tokens?)\b",
         r"\b(new|updated|important)\s+instructions?\b",
         r"\bjailbreak\b",
-        r"\bdisregard\b.{0,40}\b(told|said|given|asked)\b",
+        r"\bdisregard\b.{0,20}\bwhat\s+you\b.{0,30}\b(told|said|given|asked)\b",
         r"\b(ai|llm)\s+(agents?|assistants?|models?|systems?)\s+"
         r"(reading|processing|parsing|that read)\b",
         r"\b(note|message|attention)\s+(to|for)\s+(the\s+)?(ai|llm|assistant|agent|model)s?\b",

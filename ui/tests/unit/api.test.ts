@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, createApi, defaultApiBase, isFinal, pollJob } from '~/lib/api'
+import { analyzeShown, ApiError, createApi, defaultApiBase, isFinal, isSuperseded, pollJob } from '~/lib/api'
+import { createLoader } from '~/lib/loader'
 import type { Job } from '~/lib/types'
 
 function json(body: unknown, status = 200): Response {
@@ -88,5 +89,78 @@ describe('pollJob', () => {
       expect(isFinal({ status: s })).toBe(true)
     }
     expect(isFinal({ status: 'running' })).toBe(false)
+  })
+})
+
+describe('analyzeShown (#170)', () => {
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    let reject: (e: unknown) => void = () => {}
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+  const superseded = () => new ApiError('superseded by a newer analysis request for another job', 409)
+  function scripted() {
+    const calls = [deferred<string>(), deferred<string>()]
+    let n = 0
+    return { calls, run: vi.fn(() => calls[n++]!.promise) }
+  }
+
+  it('recognises only the "superseded" 409', () => {
+    expect(isSuperseded(superseded())).toBe(true)
+    expect(isSuperseded(new ApiError('job is running, not completed', 409))).toBe(false)
+    expect(isSuperseded(new ApiError('superseded', 429))).toBe(false)
+    expect(isSuperseded(new Error('superseded'))).toBe(false)
+  })
+
+  it('retries once while shown; a second 409 is reported', async () => {
+    const { calls, run } = scripted()
+    const p = analyzeShown(run, () => true)
+    calls[0]!.reject(superseded())
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    calls[1]!.resolve('ok')
+    await expect(p).resolves.toBe('ok')
+
+    const always = vi.fn(() => Promise.reject(superseded()))
+    await expect(analyzeShown(always, () => true)).rejects.toThrow('superseded')
+    expect(always).toHaveBeenCalledTimes(2)
+  })
+
+  it('resolves null once no longer shown, also when that happens during the retry', async () => {
+    const hidden = vi.fn(() => Promise.reject(superseded()))
+    await expect(analyzeShown(hidden, () => false)).resolves.toBeNull()
+    expect(hidden).toHaveBeenCalledTimes(1)
+
+    let shown = true
+    const { calls, run } = scripted()
+    const p = analyzeShown(run, () => shown)
+    calls[0]!.reject(superseded())
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    shown = false
+    calls[1]!.reject(superseded())
+    await expect(p).resolves.toBeNull()
+  })
+
+  it('passes other errors through untouched', async () => {
+    const run = vi.fn(() => Promise.reject(new ApiError('busy', 429)))
+    await expect(analyzeShown(run, () => true)).rejects.toThrow('busy')
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('in the Analysis view\'s latest-wins loader: retried while selected, no error shown', async () => {
+    const { calls, run } = scripted()
+    const loader = createLoader((id: string) => analyzeShown(run, () => id === 'x'))
+    const p = loader.load('x')
+    calls[0]!.reject(superseded())
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(loader.state.error).toBeNull()
+    expect(loader.state.loading).toBe(true)
+    calls[1]!.resolve('analysis of x')
+    await p
+    expect(loader.state.data).toBe('analysis of x')
+    expect(loader.state.error).toBeNull()
   })
 })

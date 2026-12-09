@@ -1,0 +1,123 @@
+# Composer-name normalisation and era grouping for `musica ref export-obsidian` (#158).
+#
+# Ported from the first vault generator (2026-12-09). Edit this file, not the code, to add
+# a composer, merge two spellings or move someone to another era.
+#
+# The eras are COARSE CONVENTIONAL GROUPINGS (textbook style periods, or a tradition such as
+# folk or non-Western repertories). They are a browsing aid for the vault, not a scholarly
+# periodisation: composers who straddle two periods are put in one of them.
+version: 1
+
+# Names that are not a composer (list fragments, "et al.", anonymous works). Dropped.
+drop:
+  - "et al."
+  - "etc."
+  - "lieder"
+  - "et al. (19th-c. lieder"
+  - "100+ composers)"
+  - "Anonymous"
+
+# A name that starts with one of these keys becomes the value (e.g. qualifiers in brackets).
+prefixes:
+  "Hindustani classical": "Hindustani classical"
+
+# Exact spellings that map to one or more canonical names.
+aliases:
+  "Bach": ["J.S. Bach"]
+  "Schumann": ["Robert Schumann"]
+  "Mendelssohn": ["Felix Mendelssohn"]
+  "Schumann (Robert & Clara)": ["Robert Schumann", "Clara Schumann"]
+  "Mendelssohn (Fanny & Felix)": ["Felix Mendelssohn", "Fanny Mendelssohn"]
+
+# Folder for composers that are in no era below.
+other_era: "その他"
+
+# Ordered: this is also the order on the home note.
+eras:
+  - name: "中世"
+    composers:
+      - "Ciconia"
+      - "Trecento repertory"
+      - "Gregorian / medieval plainchant (Cantus Database)"
+  - name: "ルネサンス"
+    composers:
+      - "Josquin"
+      - "Agricola"
+      - "Brumel"
+      - "Busnoys"
+      - "Compère"
+      - "Du Fay"
+      - "Isaac"
+      - "Japart"
+      - "La Rue"
+      - "Martini"
+      - "Mouton"
+      - "Obrecht"
+      - "Ockeghem"
+      - "Orto"
+      - "Pipelare"
+      - "Regis"
+      - "Tinctoris"
+      - "de Fevin"
+      - "Gaspar van Weerbeke"
+      - "Frye"
+      - "Palestrina"
+      - "Lusitano"
+      - "Luca"
+      - "Sweelinck"
+  - name: "バロック"
+    composers:
+      - "J.S. Bach"
+      - "Monteverdi"
+      - "Corelli"
+      - "Handel"
+      - "François Couperin"
+      - "Frescobaldi"
+      - "Schütz"
+      - "Jacopo Peri"
+      - "Pergolesi"
+      - "Domenico Scarlatti"
+      - "W.F. Bach"
+  - name: "古典派"
+    composers:
+      - "Mozart"
+      - "Haydn"
+      - "Beethoven"
+      - "C.P.E. Bach"
+      - "J.C. Bach"
+      - "Koželuch"
+      - "Pleyel"
+  - name: "ロマン派"
+    composers:
+      - "Schubert"
+      - "Chopin"
+      - "Robert Schumann"
+      - "Clara Schumann"
+      - "Felix Mendelssohn"
+      - "Fanny Mendelssohn"
+      - "Brahms"
+      - "Liszt"
+      - "Glinka"
+      - "Balakirev"
+      - "Weber"
+      - "Verdi"
+      - "Wolf"
+      - "Mahler"
+      - "Beach"
+  - name: "20世紀"
+    composers:
+      - "Debussy"
+      - "Ravel"
+      - "Rachmaninoff"
+      - "Scriabin"
+      - "Prokofiev"
+      - "Schoenberg"
+      - "Webern"
+      - "Strauss"
+      - "Joplin"
+  - name: "民謡・非西洋"
+    composers:
+      - "Essen folksongs"
+      - "O'Neill/Ryan/Nottingham folk tunes"
+      - "Hindustani classical"
+      - "Ottoman-Turkish makam composers (2200+ pieces)"

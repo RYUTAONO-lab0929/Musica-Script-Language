@@ -12,7 +12,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+import soundfile as sf
 from test_api import FAKE_KEY, LONG_SRC, _forbidden_strings, _make_client, _wait, _wait_running
 
 from musicascript.api import Settings, create_app
@@ -143,6 +145,70 @@ def test_compose_render_warnings_are_served_redacted(tmp_path: Path, home: Path)
         warnings = j["result"]["render"]["warnings"]
         assert warnings[0] == "aliasing guard" and len(warnings) == 2
         assert secret not in warnings[1] and warnings[1].startswith("read ")
+
+
+def _compose_result(final: int | None) -> dict[str, Any]:
+    """Two rendered steps; the exported best revision may be the first (#170)."""
+    res: dict[str, Any] = {
+        "ok": True,
+        "provider": "rule-based",
+        "iterations": 3,
+        "history": [
+            {"iteration": 1, "analysis": {"duration_s": 1.0, "rms_dbfs": -18.0}},
+            {"iteration": 2, "analysis": {"duration_s": 2.0, "rms_dbfs": -30.0}},
+            {"iteration": 3, "compile_errors": [{"code": "MS100"}]},
+        ],
+    }
+    if final is not None:
+        res["final_iteration"] = final
+    return res
+
+
+def test_mix_analysis_of_compose_uses_the_exported_revision() -> None:
+    """#170: `final_iteration` (the exported piece.wav), not the last rendered step."""
+    assert jobs_mod.mix_analysis(_compose_result(1)) == {"duration_s": 1.0, "rms_dbfs": -18.0}
+    assert jobs_mod.mix_analysis(_compose_result(2))["rms_dbfs"] == -30.0  # type: ignore[index]
+    # the exported step has no analysis (or is missing): measure the file, not another step
+    assert jobs_mod.mix_analysis(_compose_result(3)) is None
+    assert jobs_mod.mix_analysis(_compose_result(9)) is None
+    # a report without final_iteration keeps the old answer: the last rendered step
+    assert jobs_mod.mix_analysis(_compose_result(None))["rms_dbfs"] == -30.0  # type: ignore[index]
+    # render jobs are unchanged
+    assert jobs_mod.mix_analysis({"analysis": {"rms_dbfs": -6.0}}) == {"rms_dbfs": -6.0}
+    assert jobs_mod.mix_analysis(None) is None
+
+
+def test_compose_analysis_summary_is_the_exported_revision(tmp_path: Path, home: Path) -> None:
+    """#170: the history's `analysis_summary` and `/analyze` of piece.wav describe the
+    exported best revision, the file the spectrogram is computed from."""
+    m = JobManager(Settings(jobs_dir=_jobs_dir(tmp_path), min_free_bytes=0))
+    try:
+        d = _jobs_dir(tmp_path) / ("e" * 32)
+        d.mkdir(parents=True)
+        sf.write(str(d / "piece.wav"), np.zeros((2205, 1)), 22050)
+        job = jobs_mod.Job(
+            id="e" * 32,
+            kind="compose",
+            dir=d,
+            payload={},
+            timeout_s=60.0,
+            result=_compose_result(1),
+        )
+        m._bookkeep(job)
+        assert job.analysis_summary == {"duration_s": 1.0, "rms_dbfs": -18.0}
+        job.result = _compose_result(3)  # exported step without analysis: no summary
+        job.analysis_summary = None
+        m._bookkeep(job)
+        assert job.analysis_summary is None
+    finally:
+        m.shutdown()
+
+    job_id = _seed(tmp_path, 7, kind="compose", result=_compose_result(1), files=["piece.wav"])
+    sf.write(str(_jobs_dir(tmp_path) / job_id / "piece.wav"), np.zeros((2205, 1)), 22050)
+    with _make_client(tmp_path) as c:
+        r = c.post("/analyze", json={"job_id": job_id, "max_frames": 8, "n_bands": 8})
+        assert r.status_code == 200, r.text
+        assert r.json()["analysis"] == {"duration_s": 1.0, "rms_dbfs": -18.0}
 
 
 CRASH_SCRIPT = """

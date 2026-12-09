@@ -1,6 +1,6 @@
 # HANDOFF
 
-_Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /loop 5m)._
+_Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 
 ## Merged so far
 - PR #34: bootstrap + vertical slice (#1, #2, #3, #8) incl. review fixes.
@@ -38,11 +38,12 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- REF-1 #154 reference dossier store: PR #162, re-review after 6 blockers fixed.
-- REF-2 #155 corpus index: PR #164, fixing 4 blockers (DCML path escape, .mxl container bomb, per-dataset discover errors, rollback on interrupt).
-- #161 (compose render warnings, analyze slot 429) + #165 (tuning MS210 polish, duplicate keywords): agent working.
-- Next for the reference library: #156 (dossier builder), #157 (agent integration, anti-copy), #158 (Obsidian export). #147 item 4 is still open.
-- Recently merged: #139 (#5 formatter + TextMate), #150, #151, #152, #163; main CI green.
+- #158 Obsidian export: PR #169, re-review after fixing %%/$ escaping and case-only prune on APFS.
+- #156 dossier builder (`musica ref build`): PR #175, fixing 1 blocker (bogus charset crashes the build) plus hardening. It conflicts with #169 in `references/cli.py` and `docs/REFERENCES.md`; whichever lands second merges main.
+- #174 spectrogram retry button, CSP assertion in the #170 e2e: agent working.
+- Next: #167 (REF-1 follow-ups, after #169), #157 (agent integration, anti-copy, after #156), #147 item 4, #107, #48, #33, DoD 24-30.
+- Recently merged: #162, #164, #168, #172, #173; main CI green.
+- The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Open it only read-only with `mode=ro&immutable=1`; a plain `mode=ro` once created empty -wal/-shm files there, which were removed.
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.

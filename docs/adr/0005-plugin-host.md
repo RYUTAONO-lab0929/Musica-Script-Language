@@ -125,7 +125,9 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
   `azimuth` the layout path silently ignored. A plugin parameter whose reported name maps to one
   of these keys gets a suffix and stays addressable: usually `gain_2`, but `unique_keys` assigns
   suffixes in the order the plugin reports its parameters, so it can be `gain_3` (for example when
-  "Gain 2" is reported before "Gain"); `musica plugins params <id>` lists the exact keys.
+  "Gain 2" is reported before "Gain"); for a plugin instrument
+  `musica plugins params <id> --role instrument [--component <name>]` lists the exact keys (the
+  command defaults to `--role effect`).
 - The reserved key `component` (#115) is likewise compile error MS280 as a control on a plugin
   instrument, bare or as `<instrument>.component`: it selects the AU component / VST3 sub-plugin
   when the host loads the plugin and is never forwarded to it, so such a control used to compile

@@ -2001,22 +2001,26 @@ _MIXER_CONTROLS = frozenset(TRACK_CONTROLS) - IR.LAYOUT_TARGETS
 _PLUGIN_HOST_PARAMS = frozenset({"component"})
 
 
-def _suffixed_key_hint(param: str, inst_name: str) -> str:
+def _suffixed_key_hint(param: str, inst_kind: str, inst_name: str) -> str:
     # A plugin parameter whose reported name maps to a reserved key gets a suffix, which
-    # depends on the order the plugin reports its parameters (`unique_keys`).
+    # depends on the order the plugin reports its parameters (`unique_keys`). The CLI defaults
+    # to `--role effect`, so name the instrument role explicitly.
+    asset = shorten(inst_kind.removeprefix("plugin."))
     return (
-        f"a plugin parameter named '{param}' is usually keyed '{param}_2' "
-        f"('{shorten(inst_name)}.{param}_2'); `musica plugins params` lists the exact keys"
+        f"a plugin parameter '{param}' is usually '{shorten(inst_name)}.{param}_2'; "
+        f"exact keys: `musica plugins params {asset} --role instrument [--component <name>]`"
     )
 
 
-def _plugin_host_param_error(stmt: A.ControlStmt, param: str, inst_name: str, ctx: _Ctx) -> None:
+def _plugin_host_param_error(
+    stmt: A.ControlStmt, param: str, inst_kind: str, inst_name: str, ctx: _Ctx
+) -> None:
     # read by the plugin host when it loads the plugin, never forwarded to it
     ctx.err(
         "MS280",
         f"'{shorten(stmt.target)}': {param} is a plugin host setting, not an instrument parameter",
         stmt.span,
-        f"set it in the instrument declaration; {_suffixed_key_hint(param, inst_name)}",
+        f"set it in the declaration; {_suffixed_key_hint(param, inst_kind, inst_name)}",
     )
 
 
@@ -2044,11 +2048,11 @@ def _control(
                 "not an instrument parameter",
                 stmt.span,
                 f"write a bare '{param}'"
-                + (f"; {_suffixed_key_hint(param, inst_name)}" if is_plugin else ""),
+                + (f"; {_suffixed_key_hint(param, inst_kind, inst_name)}" if is_plugin else ""),
             )
             return None
         if is_plugin and param in _PLUGIN_HOST_PARAMS:
-            _plugin_host_param_error(stmt, param, inst_name, ctx)
+            _plugin_host_param_error(stmt, param, inst_kind, inst_name, ctx)
             return None
         spec = DEVICES.get(inst_kind, {}).get(param)
         if spec is None and is_plugin:
@@ -2082,7 +2086,7 @@ def _control(
             stmt.span,
         )
     if is_plugin and stmt.target in _PLUGIN_HOST_PARAMS:
-        _plugin_host_param_error(stmt, stmt.target, inst_name, ctx)
+        _plugin_host_param_error(stmt, stmt.target, inst_kind, inst_name, ctx)
         return None
     spec = TRACK_CONTROLS.get(stmt.target) or DEVICES.get(inst_kind, {}).get(stmt.target)
     if spec is None and is_plugin:

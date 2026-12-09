@@ -636,7 +636,9 @@ def test_every_reserved_key_is_rejected_as_a_qualified_plugin_control(key: str) 
     assert len(hits) == 1, e.value.diagnostics
     assert hits[0].hint is not None
     # the suffix is order-dependent: the hint says "usually" and points to the exact key list
-    assert "usually" in hits[0].hint and "musica plugins params" in hits[0].hint
+    assert "usually" in hits[0].hint
+    # the CLI defaults to `--role effect`: the hint names the instrument role and the asset
+    assert "`musica plugins params someid --role instrument [--component <name>]`" in hits[0].hint
 
 
 def test_suffix_of_a_reserved_key_depends_on_report_order() -> None:

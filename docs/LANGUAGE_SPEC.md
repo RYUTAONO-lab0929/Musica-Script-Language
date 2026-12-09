@@ -166,7 +166,8 @@ instrument `component` is a plugin host setting (it picks the AU component / VST
 declaration), so `component: ...` and `<instrument>.component: ...` are MS280 as well. A plugin parameter that
 reports one of these reserved names is keyed with a suffix, which the dotted form does address: usually `gain_2`,
 but the suffix depends on the order in which the plugin reports its parameters (`gain_3` if a parameter keyed
-`gain_2` comes first). `musica plugins params <id>` lists the exact keys.
+`gain_2` comes first). `musica plugins params <id> --role instrument` lists the exact keys; add
+`--component <name>` when the declaration sets `component` (without `--role` the command reports effect parameters).
 
 Plugin bus effects accept 1- or 2-channel pieces only: a plugin bus effect in any piece with more than 2 channels is
 error MS208, also without `speakers`. Before language 0.3.0 (#51, which introduced Music IR 0.3.0) such a piece

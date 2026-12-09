@@ -38,13 +38,17 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #5 TextMate grammar + formatter wrapping: PR #139, changes requested (splitlines vs Lark line ends, revert weakened example test by reformatting 2 examples, bound wrap recursion, surrogate escape scope, interp sync test).
-- #30 UI screens (completes DoD 8): PR #140, approved; should-fixes in progress (derived/ symlink check from pack root, evidence redaction, e2e order independence).
-- #112 IMSLP collector leftovers: PR #141, in independent review.
-- #137 extreme-value edges (MusicXML/MEI octave range, meter validation, Nyquist): agent working.
-- Recently merged: PR #135 (#68), #136 (#133), #138 (#130); main CI green at 1332865.
-- Open follow-ups: #134 (Studio races, after #140), #107 (MEI RelaxNG, needs dependency decision), #48, #33 (release), DoD 24-30.
-- IMSLP: only a 2-composer/10-work metadata test run exists on the external SSD; no scores downloaded and the profiles do not use IMSLP. Asked the user how to proceed (metadata enrichment vs. manual score import); no answer yet.
+- #5 TextMate grammar + formatter: PR #139, changes requested (N2: a one-line bus body in a wrapped `|` chain is not idempotent).
+- #146 compiler part (invert Hz axis, a4/tonic >= 0.001 Hz, readable pydantic messages): PR #151, in review.
+- #146 item 1 + #147 (denormal freq export, PDF warnings, skip details, Nyquist consistency, external-IR meter bound): agent working.
+- #149 Studio follow-ups (block compose while opening, narrow `opening`, render warnings in job panel): agent working.
+- Recently merged: PRs #140 (#30, DoD 8), #141 (#112), #143 (#137), #145 (#144), #148 (#134); main CI green.
+- Open: #107 (MEI RelaxNG, needs dependency decision), #48, #33 (release), DoD 24-30.
+
+## Datasets on the external SSD (never committed)
+- `MusicaScript-Datasets/corpora/`: 47 open sources, 7.8 GB, each with licence files and a `MANIFEST.json` entry (DCML x28, Humdrum x6, OpenScore Lieder/StringQuartets, When in Rome, music21 corpus, ASAP, TAVERN, Cantus, SymbTr, Zenodo Hindustani annotations). About 37 are non-commercial (CC BY-NC*). Only derived numbers and citations may enter the repo. Collection was stopped by the user on 2026-12-09.
+- IMSLP: robots.txt (2026-11-12) disallows `/wiki/Special:ImagefromIndex`, `/wiki/File:`, `/images/`, `/imglnks/`; no PDFs downloaded. Per-file status for the 19-work trial catalog is in `SSD/IMSLP/_catalog/`.
+- Under discussion with the user: a reference-retrieval design (local corpus index + cached, cited web research + user-supplied files) instead of model training.
 
 ## Host disk
 - ~22 GiB free after the user freed space on 2026-12-09; low-disk rules lifted (lockfile installs OK, clean up node_modules after).

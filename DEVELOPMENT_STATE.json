@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T02:37:35+00:00",
+  "updated_at": "2026-12-09T03:25:34+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -13,32 +13,32 @@
       "issue": "#5 TextMate grammar + formatter (PR #139)",
       "worker": "subagent",
       "branch": "feat/5-textmate-formatter",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
-      "state": "changes requested"
+      "started_at": "2026-12-09T03:25:34+00:00",
+      "heartbeat": "2026-12-09T03:25:34+00:00",
+      "state": "changes requested (N2 bus body idempotence)"
     },
     {
-      "issue": "#30 UI screens (PR #140)",
+      "issue": "#146 compiler part: invert Hz axis, tuning a4/tonic (PR #151)",
       "worker": "subagent",
-      "branch": "feat/30-ui-screens",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
-      "state": "approved; small should-fixes"
-    },
-    {
-      "issue": "#112 IMSLP leftovers (PR #141)",
-      "worker": "subagent",
-      "branch": "fix/112-imslp-leftovers",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
+      "branch": "fix/146-tuning-invert",
+      "started_at": "2026-12-09T03:25:34+00:00",
+      "heartbeat": "2026-12-09T03:25:34+00:00",
       "state": "in review"
     },
     {
-      "issue": "#137 extreme-value edges",
+      "issue": "#146 item 1 + #147 export/render follow-ups",
       "worker": "subagent",
-      "branch": "fix/137-extreme-edges",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
+      "branch": "fix/146-147-export-followups",
+      "started_at": "2026-12-09T03:25:34+00:00",
+      "heartbeat": "2026-12-09T03:25:34+00:00",
+      "state": "in progress"
+    },
+    {
+      "issue": "#149 Studio follow-ups",
+      "worker": "subagent",
+      "branch": "fix/149-studio-followups",
+      "started_at": "2026-12-09T03:25:34+00:00",
+      "heartbeat": "2026-12-09T03:25:34+00:00",
       "state": "in progress"
     }
   ],
@@ -88,7 +88,12 @@
       "#124 meta list strictness (PR #128)",
       "#133 export pipeline follow-ups (PR #136)",
       "#68 property follow-ups + one Hz bound (PR #135)",
-      "#130 meta scalars + echo sweep (PR #138)"
+      "#130 meta scalars + echo sweep (PR #138)",
+      "#30 UI screens (PR #140) -> DoD 8 UI evidence view",
+      "#137 extreme-value edges (PR #143)",
+      "#144 Hz lower bound 0.001 Hz (PR #145)",
+      "#134 Studio races (PR #148)",
+      "#112 IMSLP collector leftovers (PR #141)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

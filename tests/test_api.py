@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -232,6 +233,9 @@ def test_compose_rule_based_end_to_end(client: TestClient) -> None:
     res = job["result"]
     assert res["ok"] is True
     assert res["provider"] == "rule-based" and res["ai_generated"] is False
+    # #161: the exported version's render report, where a render job has it (`result.render`)
+    assert res["render"]["sample_rate"] == 22050 and res["render"]["midi_used"] is False
+    assert "warnings" not in res["render"]  # nothing to warn about, as in a render job's report
     assert job["progress"]["iteration"] >= 1
     x, sr = _wav_from(client, job["files"]["mix"])
     assert sr == 22050 and _rms_dbfs(x) > -50 and np.max(np.abs(x)) <= 10 ** (-1 / 20) + 1e-3
@@ -541,6 +545,82 @@ def test_analyze_reuses_job_analysis_and_caps_stems(
         assert len(s["spectrogram"]["db"]) == 256
 
 
+# ---------------------------------------------------------------- /analyze supersede (#161)
+def _slow_spectrogram(
+    monkeypatch: pytest.MonkeyPatch, started: threading.Event, release: threading.Event
+) -> None:
+    """The first `/analyze` blocks inside the spectrogram (as a long one would) until it is
+    superseded or `release` is set; later ones run normally."""
+    from musicascript.analysis import AnalysisCancelled, spectrogram_file
+
+    calls = {"n": 0}
+
+    def slow(path: str, **kw: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            stop = kw["should_stop"]
+            started.set()
+            t0 = time.monotonic()
+            while not release.is_set() and time.monotonic() - t0 < 20:
+                if stop():
+                    raise AnalysisCancelled
+                time.sleep(0.01)
+        return spectrogram_file(path, **kw)
+
+    monkeypatch.setattr("musicascript.api.app.spectrogram_file", slow)
+
+
+def _two_rendered_jobs(c: TestClient, src: str) -> list[str]:
+    ids = [c.post("/render", json={"source": src, "sample_rate": 22050}).json()["id"] for _ in "ab"]
+    for i in ids:
+        assert _wait(c, i)["status"] == "completed"
+    return ids
+
+
+def test_analyze_for_a_newer_job_supersedes_a_stale_one(
+    tmp_path: Path, home: Path, hello_src: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A quick re-render used to wait 30 s for the old job's analysis, then get 429."""
+    started, release = threading.Event(), threading.Event()
+    _slow_spectrogram(monkeypatch, started, release)
+    with _make_client(tmp_path) as c:
+        old, new = _two_rendered_jobs(c, hello_src)
+        stale: dict[str, httpx.Response] = {}
+        t = threading.Thread(
+            target=lambda: stale.setdefault("r", c.post("/analyze", json={"job_id": old}))
+        )
+        t.start()
+        assert started.wait(30)
+        t0 = time.monotonic()
+        fresh = c.post("/analyze", json={"job_id": new, "max_frames": 16})
+        assert fresh.status_code == 200 and fresh.json()["job_id"] == new
+        assert time.monotonic() - t0 < 10  # not the 30 s wait
+        t.join(30)
+        release.set()
+        assert stale["r"].status_code == 409 and "superseded" in stale["r"].json()["detail"]
+
+
+def test_analyze_for_the_same_job_still_queues(
+    tmp_path: Path, home: Path, hello_src: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two views of the shown job (mix, then a stem) do not cancel each other."""
+    started, release = threading.Event(), threading.Event()
+    _slow_spectrogram(monkeypatch, started, release)
+    with _make_client(tmp_path) as c:
+        job = c.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"]
+        assert _wait(c, job)["status"] == "completed"
+        first: dict[str, httpx.Response] = {}
+        t = threading.Thread(
+            target=lambda: first.setdefault("r", c.post("/analyze", json={"job_id": job}))
+        )
+        t.start()
+        assert started.wait(30)
+        threading.Timer(0.5, release.set).start()
+        stem = c.post("/analyze", json={"job_id": job, "file": "stems/wind.wav"})
+        t.join(30)
+        assert stem.status_code == 200 and first["r"].status_code == 200
+
+
 # ---------------------------------------------------------------- retention (review #42)
 def test_retention_prunes_old_jobs(tmp_path: Path, home: Path, hello_src: str) -> None:
     jobs_dir = tmp_path / "home" / "api" / "jobs"
@@ -649,3 +729,48 @@ def test_worker_dies_with_server(tmp_path: Path, home: Path) -> None:
     else:
         os.killpg(pid, 9)
         raise AssertionError("worker outlived the server")
+
+
+def test_analyze_gate_busy_and_supersede_without_http() -> None:
+    from musicascript.api.analyze_gate import AnalyzeBusy, AnalyzeGate, AnalyzeSuperseded
+
+    gate = AnalyzeGate(wait_s=0.2)
+    with gate.enter("a") as held:
+        with pytest.raises(AnalyzeBusy):  # same job: waits, then gives up (429)
+            with gate.enter("a"):
+                pass
+        assert not held.should_stop()
+        with pytest.raises(AnalyzeBusy):  # another job: the holder (this thread) ignores ...
+            with gate.enter("b"):
+                pass
+        assert held.should_stop()  # ... that it has been told to stop
+        with pytest.raises(AnalyzeSuperseded):
+            held.check()
+    with gate.enter("b") as t:  # the slot was released
+        assert not t.should_stop()
+
+    # a request still waiting for the slot gives up as soon as one for another job arrives
+    waiting: dict[str, BaseException] = {}
+    gate = AnalyzeGate(wait_s=10)
+
+    def wait_for_a() -> None:
+        try:
+            with gate.enter("a"):
+                pass
+        except BaseException as e:
+            waiting["e"] = e
+
+    def wait_for_b() -> None:
+        with gate.enter("b"):
+            pass
+
+    with gate.enter("a"):
+        t1 = threading.Thread(target=wait_for_a)
+        t1.start()
+        time.sleep(0.2)
+        t2 = threading.Thread(target=wait_for_b)
+        t2.start()
+        t1.join(5)
+        assert isinstance(waiting.get("e"), AnalyzeSuperseded)
+    t2.join(5)
+    assert not t2.is_alive()

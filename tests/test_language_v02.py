@@ -639,6 +639,115 @@ def test_tuning_references_of_the_wrong_kind_are_ms210(
         compile_source(src)
 
 
+@pytest.mark.parametrize(
+    ("arg", "message"),
+    [
+        ("a4: f()", _A4_MSG + "a call"),
+        ("tonic: f()", _TONIC_MSG + "a call"),
+        ("a4: seq [C4:1b]", _A4_MSG + "a sequence"),
+    ],
+)
+def test_tuning_reference_calls_are_named_in_words(arg: str, message: str) -> None:
+    """#165: the fallback printed the AST class name ("got Call")."""
+    d = check_source(BASE.format(decl=f"tuning edo(12, {arg})", body="at 0b: seq [^0:1b]"))
+    assert d[0].code == "MS210" and d[0].message == message
+
+
+@pytest.mark.parametrize(
+    ("arg", "unit_hint"),
+    [
+        ("a4: 432", True),
+        ("a4: 0.001", True),
+        ("a4: 0", False),
+        ("a4: -440", False),
+        ("a4: 0.0009", False),
+        ("tonic: 0", False),
+        ("tonic: -261", False),
+    ],
+)
+def test_tuning_unit_hint_only_where_the_unit_makes_it_valid(arg: str, unit_hint: bool) -> None:
+    """#165: `a4: -440` hinted `a4: -440hz`, which is MS210 itself."""
+    d = check_source(BASE.format(decl=f"tuning edo(12, {arg})", body="at 0b: seq [C4:1b]"))
+    assert d[0].code == "MS210"
+    assert ("write the unit" in (d[0].hint or "")) is unit_hint
+    if not unit_hint:
+        assert d[0].hint and ("a4: 432hz" in d[0].hint or "tonic: C4" in d[0].hint)
+
+
+@pytest.mark.parametrize("ctor", ["edo(12, {})", "ratios([1, 1.5], {})", "cents([0, 700], {})"])
+@pytest.mark.parametrize(
+    "args",
+    ["a4: 432hz, a4: 432", "a4: 432hz, a4: 440hz", "tonic: C4, a4: 440hz, tonic: D4"],
+)
+def test_tuning_keyword_given_twice_is_ms210(ctor: str, args: str) -> None:
+    """#165: a repeated keyword silently kept the last value."""
+    src = BASE.format(decl="tuning " + ctor.format(args), body="at 0b: seq [^0:1b]")
+    d = check_source(src)
+    name = args.split(":")[0]
+    func = ctor.split("(")[0]
+    assert d[0].code == "MS210"
+    assert d[0].message == f"{func}() argument '{name}' given twice"
+    # it points at the second occurrence
+    assert d[0].column == src.index(f"{name}:", src.index(f"{name}:") + 1) + 1
+    with pytest.raises(MusicaError):
+        compile_source(src)
+
+
+@pytest.mark.parametrize(
+    ("decl", "body", "code", "message"),
+    [
+        (
+            "instrument t = synth.sine(attack: 10ms, attack: 20ms)",
+            "at 0b: seq [C4:1b]",
+            "MS222",
+            "synth.sine argument 'attack' given twice",
+        ),
+        (
+            "bus b = fx.reverb(size: 0.5, mix: 0.2, size: 0.9)",
+            "at 0b: seq [C4:1b]",
+            "MS222",
+            "fx.reverb argument 'size' given twice",
+        ),
+        (
+            "instrument t = plugin.x(a: 1, a: 2)",
+            "at 0b: seq [C4:1b]",
+            "MS222",
+            "plugin.x argument 'a' given twice",
+        ),
+        (
+            "",
+            "at 0b: seq [choose([C4, D4], weights: [1, 0], weights: [0, 1]):1b]",
+            "MS265",
+            "choose: argument 'weights' given twice",
+        ),
+        (
+            "",
+            "at 0b: transpose(seq [C4:1b], by: 2st, by: 7st)",
+            "MS260",
+            "transpose() argument 'by' given twice",
+        ),
+        (
+            "def f(a) = seq [C4:1b]",
+            "at 0b: f(a: 1, a: 2)",
+            "MS260",
+            "f(): parameter 'a' given twice",
+        ),
+    ],
+)
+def test_keyword_given_twice_in_other_calls(decl: str, body: str, code: str, message: str) -> None:
+    """#165: every call that takes keyword arguments reports a repeated one in its own code
+    family (audio() and per-note parameters already did: MS290, MS272)."""
+    d = check_source(BASE.format(decl=decl, body=body))
+    hit = [x for x in d if x.message == message]
+    assert hit and hit[0].code == code, [x.to_dict() for x in d]
+
+
+def test_def_unknown_keyword_given_twice_is_reported_once() -> None:
+    d = check_source(BASE.format(decl="def f(a) = seq [C4:1b]", body="at 0b: f(1, b: 1, b: 2)"))
+    errors = [x for x in d if x.code != "MS302"]  # MS302: no sound events (f() is empty)
+    assert [(x.code, x.message) for x in errors] == [("MS260", "f(): has no parameter 'b'")]
+
+
 @pytest.mark.parametrize("ctor", ["edo(12, {})", "ratios([1, 1.5], {})", "cents([0, 700], {})"])
 def test_tuning_references_in_hz_and_note_tonics_still_compile(ctor: str) -> None:
     ir = comp("at 0b: seq [^0:1b]", decl="tuning " + ctor.format("a4: 432hz, tonic: 220hz"))

@@ -11,6 +11,7 @@ import functools
 import hashlib
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -529,21 +530,48 @@ def _reference_kind(v: object) -> str:
         return f"the name '{shorten(v.name)}'"
     if isinstance(v, A.BinOp | A.IfExpr):
         return "an expression"
+    if isinstance(v, A.Call):
+        return "a call"
+    if isinstance(v, A.Seq):
+        return "a sequence"
     return _kind(v)
 
 
 def _reference_hint(what: str, v: object) -> str:
-    """Hint for a wrongly typed tuning reference: a bare number only lacks its unit."""
-    if isinstance(v, A.Number) and math.isfinite(v.value):
+    """Hint for a wrongly typed tuning reference: a bare number only lacks its unit. That hint
+    is given only when adding the unit makes a valid reference (#165): `a4: -440hz` or
+    `tonic: 0hz` would be MS210 themselves."""
+    if isinstance(v, A.Number) and math.isfinite(v.value) and v.value >= MIN_HZ:
         return f"write the unit: {what}: {v.value:g}hz"
     if what == "a4":
         return "write the frequency of A4, e.g. a4: 432hz"
     return "write a frequency or a note name, e.g. tonic: 261.63hz or tonic: C4"
 
 
+def _repeated_keywords(args: Iterable[A.Arg]) -> list[A.Arg]:
+    """The keyword arguments of one call whose name an earlier argument already used (#165).
+    Collecting them into a `{name: value}` dict used to keep the last value silently."""
+    seen: set[str] = set()
+    out = []
+    for a in args:
+        if a.name is None:
+            continue
+        if a.name in seen:
+            out.append(a)
+        seen.add(a.name)
+    return out
+
+
+def _given_twice(what: str, a: A.Arg) -> str:
+    return f"{what} argument '{shorten(a.name or '')}' given twice"
+
+
 def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if call is None:
         return IR.Tuning(kind="edo", divisions=12, reference_hz=440.0)
+    for a in _repeated_keywords(call.args):
+        msg = _given_twice(f"{shorten(call.func)}()", a)
+        diags.append(Diagnostic("MS210", "error", msg, *a.span, "give each argument once"))
     pos = [a.value for a in call.args if a.name is None]
     kw = {a.name: a.value for a in call.args if a.name is not None}
 
@@ -770,6 +798,8 @@ def _meta_item_hint(x: A.Value, key: str, *, in_list: bool) -> str:
 
 def _device(dev_id: str, call: A.Call, ctx: _Ctx, instrument: bool) -> IR.DeviceDef | None:
     kind = call.func
+    for a in _repeated_keywords(call.args):
+        ctx.err("MS222", _given_twice(shorten(kind), a), a.span, "give each parameter once")
     if kind.startswith("plugin."):
         # Typed later against the local Asset Registry (runtime.plugin). Keep raw params.
         raw = {
@@ -1178,6 +1208,10 @@ def _choose(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> A.Value
     """Pick one candidate of `choose([a, b, ...], [w_a, w_b, ...])`; only it is evaluated."""
     pos = [a.value for a in c.args if a.name is None]
     kw = {a.name: a.value for a in c.args if a.name}
+    repeated = _repeated_keywords(c.args)
+    if repeated:
+        ctx.err("MS265", _given_twice("choose:", repeated[0]), repeated[0].span)
+        return _Notes(())
     unknown = sorted(set(kw) - {"weights"})
     if unknown or not pos or len(pos) > 2 or (len(pos) == 2 and "weights" in kw):
         ctx.err("MS265", "usage: choose([a, b, ...]) or choose([a, b, ...], [weights])", c.span)
@@ -1239,16 +1273,22 @@ def _call_user(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> RVal
     that sees only the parameters, the lets and the other defs."""
     d = ctx.defs[c.func]
     pos = [a for a in c.args if a.name is None]
-    kw = {a.name: a for a in c.args if a.name}
     bound: dict[str, A.Value] = {}
     for p_name, a in zip(d.params, pos, strict=False):
         bound[p_name] = a.value
-    problems = []
+    problems: list[str] = []
     if len(pos) > len(d.params):
         problems.append(f"takes {len(d.params)} argument(s), got {len(pos)}")
-    for k, a in kw.items():
+    # every keyword argument in order, not a {name: arg} dict: that kept the last of two
+    # `x:` silently (#165); now the second one is "given twice" like a positional + `x:`
+    for a in c.args:
+        if a.name is None:
+            continue
+        k = a.name
         if k not in d.params:
-            problems.append(f"has no parameter '{shorten(k)}'")
+            unknown = f"has no parameter '{shorten(k)}'"
+            if unknown not in problems:
+                problems.append(unknown)
         elif k in bound:
             problems.append(f"parameter '{shorten(k)}' given twice")
         else:
@@ -1384,6 +1424,10 @@ def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None
             c.span,
             "functions: " + shorten_list([*BUILTIN_FUNCTIONS, *sorted(ctx.defs)]),
         )
+        return []
+    repeated = _repeated_keywords(c.args)
+    if repeated:  # a {name: value} dict would keep the last one silently (#165)
+        ctx.err("MS260", _given_twice(f"{fn}()", repeated[0]), repeated[0].span)
         return []
     pos = [_value(a.value, ctx, env, depth + 1) for a in c.args if a.name is None]
     kw = {a.name: _value(a.value, ctx, env, depth + 1) for a in c.args if a.name}

@@ -126,6 +126,25 @@ def test_compose_history_fields_survive_restart(tmp_path: Path, home: Path) -> N
         assert c.get(j["files"]["source"]).status_code == 200
 
 
+def test_compose_render_warnings_are_served_redacted(tmp_path: Path, home: Path) -> None:
+    """#161: a compose job's `result.render.warnings` reach the client where a render job's
+    do (the Studio's `renderWarnings()` reads them there), with local paths redacted."""
+    secret = str(tmp_path / "private" / "sample.wav")
+    res = {
+        "ok": True,
+        "provider": "rule-based",
+        "iterations": 1,
+        "history": [{"iteration": 1, "analysis": {"rms_dbfs": -20.0}}],
+        "render": {"sample_rate": 22050, "warnings": ["aliasing guard", f"read {secret}"]},
+    }
+    job_id = _seed(tmp_path, 1, kind="compose", result=res, files=["piece.wav"])
+    with _make_client(tmp_path) as c:  # its response hook fails on any local path
+        j = c.get(f"/jobs/{job_id}").json()
+        warnings = j["result"]["render"]["warnings"]
+        assert warnings[0] == "aliasing guard" and len(warnings) == 2
+        assert secret not in warnings[1] and warnings[1].startswith("read ")
+
+
 CRASH_SCRIPT = """
 import os, sys, time
 from pathlib import Path

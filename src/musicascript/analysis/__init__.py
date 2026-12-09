@@ -5,6 +5,7 @@ These are measurements, not judgements of artistic quality.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -158,16 +159,28 @@ def spectrogram(
     return _spectrogram(read, len(m), sr, max_frames, n_bands, **kw)
 
 
+class AnalysisCancelled(Exception):
+    """Raised by `spectrogram_file` when its `should_stop` callback returns true."""
+
+
 def spectrogram_file(
-    path: str, max_frames: int = 256, n_bands: int = 96, **kw: Any
+    path: str,
+    max_frames: int = 256,
+    n_bands: int = 96,
+    should_stop: Callable[[], bool] | None = None,
+    **kw: Any,
 ) -> dict[str, Any]:
-    """`spectrogram` for a sound file, reading at most max_frames * windows_per_frame windows."""
+    """`spectrogram` for a sound file, reading at most max_frames * windows_per_frame windows.
+    `should_stop` is polled before each window is read; when it returns true the computation
+    is abandoned with `AnalysisCancelled` (the API uses it to drop a superseded request)."""
     import soundfile as sf
 
     with sf.SoundFile(path) as f:
         n, sr = f.frames, f.samplerate
 
         def read(start: int, count: int) -> np.ndarray:
+            if should_stop is not None and should_stop():
+                raise AnalysisCancelled
             f.seek(min(start, n))
             block = f.read(count, dtype="float32", always_2d=True).mean(axis=1)
             return np.pad(block, (0, count - len(block)))

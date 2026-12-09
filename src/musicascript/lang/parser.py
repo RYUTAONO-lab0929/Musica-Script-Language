@@ -383,7 +383,7 @@ class _ToAst(Transformer[Token, Any]):
         return ("meta", dict(c for c in ch if isinstance(c, tuple)))
 
     def piece(self, meta: Meta, ch: list[Any]) -> A.Piece:
-        title = str(ch[0])[1:-1]
+        title = _decode_string(ch[0])  # #120: decoded like every other string literal
         kw: dict[str, Any] = {}
         lets, insts, buses, parts = [], [], [], []
         defs, sections, forms = [], [], []

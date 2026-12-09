@@ -21,7 +21,7 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 
 | Field | Type | Notes |
 |---|---|---|
-| `schema_version` | str | semver of this schema |
+| `schema_version` | str | semver of this schema; `migrate` rejects a version with a dot-separated component of more than 9 ASCII digits as `MigrationError` (#120) |
 | `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself |
 | `duration` | float s | 0 < d ≤ 3600 |
 | `channels` | int 1–16 | output channel count |

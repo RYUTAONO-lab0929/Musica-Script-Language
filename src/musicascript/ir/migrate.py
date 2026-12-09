@@ -130,10 +130,24 @@ MIGRATIONS: dict[str, Migration] = {
 }
 
 
+# #120: digits allowed in one `schema_version` component. Externally loaded IR may carry any
+# string; a longer component would hit Python's int digit limit (4300) in `int()` and raise a
+# bare ValueError, so it is rejected as a MigrationError first.
+_MAX_SEMVER_DIGITS = 9
+
+
 def _semver(v: str) -> tuple[int, int, int] | None:
+    """`v` as (major, minor, patch) if it is three dot-separated ASCII digit runs, else None.
+    Raises MigrationError for a component longer than _MAX_SEMVER_DIGITS digits."""
     parts = v.split(".")
-    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+    # isascii(): str.isdigit() also accepts digits such as '²' that int() rejects
+    if len(parts) != 3 or not all(p.isascii() and p.isdigit() for p in parts):
         return None
+    if any(len(p) > _MAX_SEMVER_DIGITS for p in parts):
+        raise MigrationError(
+            f"Music IR schema_version {shorten(v)} has a component longer than "
+            f"{_MAX_SEMVER_DIGITS} digits"
+        )
     return (int(parts[0]), int(parts[1]), int(parts[2]))
 
 

@@ -22,7 +22,7 @@
 | 7 | Six knowledge profiles | done (Machaut, Bach, Stockhausen, Takemitsu, Sakamoto, Hindustani; PR #65, #79, #83) |
 | 8 | Sources and analysis evidence viewable | partial (`musica profiles` CLI + docs/DATA_PROVENANCE.md + docs/evidence/; UI view pending in #30) |
 | 9 | AI generates MusicaScript | done (real `claude-code` provider runs recorded; PR #39, #77) |
-| 10 | AI fixes compile errors | partial (repair loop tested with scripted provider; no real-LLM run has yet triggered a compile-error revision — PR #77 evidence) |
+| 10 | AI fixes compile errors | done (`musica repair` from a hand-seeded broken draft: real `claude-code` run fixed MS202/MS203 in 1 call, compiles and renders — docs/evidence/10-real-llm-repair.md; multi-call repair path covered by scripted tests) |
 | 11 | Local sample libraries usable | done (local asset registry, sample analysis/search, sampler + F2 processing; PR #35, #53, #64) |
 | 12 | Free/own-DSP standalone runtime | done (v0.1) |
 | 13 | ≥1 owned commercial instrument on real machine | not done (plugin runtime verified with system AU only; PR #46, follow-up #48) |

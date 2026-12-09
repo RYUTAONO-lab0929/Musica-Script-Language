@@ -64,6 +64,25 @@ def _measures(a: dict[str, Any]) -> dict[str, Any]:
     return {k: a[k] for k in ("rms_dbfs", "silence_ratio", "true_peak_dbfs")}
 
 
+def seed_diagnostics(source: str) -> list[dict[str, Any]]:
+    """Compile diagnostics (as dicts) of a draft; empty when it compiles."""
+    try:
+        compile_source(source)
+    except MusicaError as e:
+        return [d.to_dict() for d in e.diagnostics]
+    return []
+
+
+def _repair_request(
+    prompt: str, source: str, diags: list[dict[str, Any]], label: str = "Your program"
+) -> str:
+    return (
+        f"Original request:\n{prompt}\n\n{label}:\n```musicascript\n{source}```\n"
+        f"The compiler returned these diagnostics (JSON):\n{json.dumps(diags, indent=1)}\n"
+        "Fix every error and return the full corrected program."
+    )
+
+
 def compose(
     prompt: str,
     out_dir: Path,
@@ -71,13 +90,20 @@ def compose(
     max_iters: int = 3,
     sr: int = 48000,
     stop: StopPolicy | None = None,
+    seed_source: str | None = None,
 ) -> dict[str, Any]:
     """Run the loop. `max_iters` caps provider calls (compile failures included); when `stop`
     is passed, `max_iters` is ignored and `stop.max_iterations` is the cap instead. After each
     rendered version the objective-check deficit is fed to a `StopTracker`; the loop stops
     when all checks pass, when `stop.patience` versions in a row improve the best deficit by
     less than `stop.min_improvement`, or at the iteration / wall-time cap. The version with
-    the lowest deficit (earliest on ties) is exported."""
+    the lowest deficit (earliest on ties) is exported.
+
+    `seed_source` starts the loop from an existing (human-written, possibly broken) draft
+    instead of a blank request: the draft is compiled first and, if it fails, its
+    diagnostics form the first provider request (repair mode, see `repair`). The draft and
+    its diagnostics are recorded under `seed_draft` in the report and in `seed.msc`, so a
+    seeded error is never mistaken for one the model produced."""
     prov = get_provider(provider) if isinstance(provider, str) else provider
     if stop is None:
         stop = StopPolicy(max_iterations=max_iters, patience=2)
@@ -88,6 +114,19 @@ def compose(
     history: list[dict[str, Any]] = []
     user = f"Compose a piece for this request:\n{prompt}\n"
     source = ""
+    seed_report: dict[str, Any] | None = None
+    if seed_source is not None:
+        seed_source = seed_source if seed_source.endswith("\n") else seed_source + "\n"
+        (out_dir / "seed.msc").write_text(seed_source, encoding="utf-8")
+        seed_diags = seed_diagnostics(seed_source)
+        seed_report = {"file": "seed.msc", "compile_errors": seed_diags}
+        if seed_diags:
+            user = _repair_request(prompt, seed_source, seed_diags, "Draft to repair")
+        else:
+            user = (
+                f"Original request:\n{prompt}\n\nStarting draft (it compiles):\n"
+                f"```musicascript\n{seed_source}```\nRevise and return the full program."
+            )
     best: tuple[int, str, Any, Any, list[str]] | None = None
     stop_reason = "max_iterations"
     t_start = time.monotonic()
@@ -120,11 +159,7 @@ def compose(
             diags = [d.to_dict() for d in e.diagnostics]
             step["compile_errors"] = diags
             history.append(step)
-            user = (
-                f"Original request:\n{prompt}\n\nYour program:\n```musicascript\n{source}```\n"
-                f"The compiler returned these diagnostics (JSON):\n{json.dumps(diags, indent=1)}\n"
-                "Fix every error and return the full corrected program."
-            )
+            user = _repair_request(prompt, source, diags)
             continue
         step["warnings"] = [w.to_dict() for w in warnings]
         try:
@@ -178,6 +213,8 @@ def compose(
         },
         "history": history,
     }
+    if seed_report is not None:
+        result["seed_draft"] = seed_report
     if best is not None:
         b_it, b_source, b_ir, b_res, b_problems = best
         (out_dir / "piece.msc").write_text(b_source, encoding="utf-8")
@@ -193,6 +230,35 @@ def compose(
         )
     else:
         result["last_source"] = source
+    (out_dir / "report.json").write_text(
+        json.dumps(result, indent=2, default=float), encoding="utf-8"
+    )
+    return result
+
+
+REPAIR_PROMPT = (
+    "Repair this MusicaScript draft so that it compiles and renders. Keep its musical "
+    "intent (parts, instruments, motifs, tempo, length); change only what the errors require."
+)
+
+
+def repair(
+    draft: str,
+    out_dir: Path,
+    provider: str | Provider = "auto",
+    max_iters: int = 3,
+    sr: int = 48000,
+    prompt: str = REPAIR_PROMPT,
+) -> dict[str, Any]:
+    """Repair entry point (DoD #10): run the compose loop seeded with `draft`, a program that
+    does NOT compile. Raises ValueError when the draft already compiles, so a run of this
+    function always starts from (and records) real compiler diagnostics."""
+    if not seed_diagnostics(draft):
+        raise ValueError("draft already compiles; nothing to repair")
+    result = compose(
+        prompt, out_dir, provider=provider, max_iters=max_iters, sr=sr, seed_source=draft
+    )
+    result["mode"] = "repair"
     (out_dir / "report.json").write_text(
         json.dumps(result, indent=2, default=float), encoding="utf-8"
     )

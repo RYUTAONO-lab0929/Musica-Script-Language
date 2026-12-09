@@ -100,6 +100,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--max-iters", type=int, default=3)
 
     c = sub.add_parser(
+        "repair", help="AI agent fixes a MusicaScript draft that does not compile -> WAV"
+    )
+    c.add_argument("file", help="draft .msc that fails to compile (the seed)")
+    c.add_argument("-o", "--out", required=True, help="output directory")
+    c.add_argument(
+        "--provider", default="auto", help="claude-code | anthropic | openai | rule-based | auto"
+    )
+    c.add_argument("--max-iters", type=int, default=3, help="provider calls (hard max 6)")
+    c.add_argument("--prompt", help="intent of the draft (default: keep its musical intent)")
+
+    c = sub.add_parser(
         "compose-team", help="multi-role AI agent (historian ... critic) -> MusicaScript -> WAV"
     )
     c.add_argument("prompt")
@@ -289,6 +300,22 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.agent.loop import compose
 
             result = compose(a.prompt, Path(a.out), provider=a.provider, max_iters=a.max_iters)
+            print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
+            return 0 if result.get("ok") else 1
+        if a.cmd == "repair":
+            from musicascript.agent.loop import REPAIR_PROMPT, repair
+
+            try:
+                result = repair(
+                    _read(a.file),
+                    Path(a.out),
+                    provider=a.provider,
+                    max_iters=a.max_iters,
+                    prompt=a.prompt or REPAIR_PROMPT,
+                )
+            except ValueError as e:
+                print(f"musica repair: {e}", file=sys.stderr)
+                return 2
             print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
             return 0 if result.get("ok") else 1
         if a.cmd == "compose-team":

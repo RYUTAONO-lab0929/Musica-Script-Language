@@ -188,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--sources", help="source registry for a single profile file")
     s.add_argument("--json", action="store_true")
 
+    from musicascript.corpus.cli import add_parser as _add_corpus_parser
+
+    _add_corpus_parser(sub)
+
     from musicascript.references.cli import add_parser as _ref_parser
 
     _ref_parser(sub)
@@ -321,6 +325,11 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.knowledge.cli import run as _profiles
 
             return _profiles(a)
+        if a.cmd == "corpus":
+            from musicascript.corpus.cli import run as _corpus
+
+            return _corpus(a)
+
         if a.cmd == "ref":
             from musicascript.references.cli import run as _ref
 

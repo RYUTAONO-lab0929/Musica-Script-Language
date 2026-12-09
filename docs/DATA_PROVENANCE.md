@@ -98,3 +98,12 @@ abstracts: Stockhausen's *Texte* vol. 1, Maconie 2005, Kramer 1978, Mival 2012 (
 Takemitsu 1995, Burt 2001 (contents) and Koozin 1991; these are cited for general content or
 by essay/chapter title only. No scores, recordings, lyrics or spoken texts were used or stored;
 the examples `examples/*_principles.msc` use only our own material.
+
+## Local corpus index (#155)
+
+The corpora under the external `MANIFEST.json` (DCML, Humdrum, OpenScore, When in Rome, the
+music21 corpus, ASAP, TAVERN, Cantus, SymbTr, Hindustani annotation sets) are indexed locally
+by `musica corpus index` ([CORPUS_INDEX.md](CORPUS_INDEX.md)). The index is a SQLite file under
+the corpora root, outside the repo. It holds metadata, derived counts and licence flags copied
+from the manifest, with paths relative to each dataset. Nothing from these corpora is committed.
+Any derived number that later enters the repo gets its own row in the table above.

@@ -44,10 +44,19 @@ the absolute seconds of the events; runtimes do not need it. `TempoSegment = {st
 end_beat}`. Every adapter reads it by the same rule, implemented once in
 [`export/timing.py`](../src/musicascript/export/timing.py) (`TempoReader`):
 
-- Segments are taken in order of `start_beat` (of two with the same `start_beat`, the later in the list). A
-  segment governs from its `start_beat` up to the next segment's `start_beat` (the last one, indefinitely). Its
-  `start_beat` / `start_time` pair is authoritative: the next segment takes over at its own `start_beat` and
-  `start_time`, whatever the previous curve would have reached.
+- Segments are taken in order of `start_beat`. Of several with the same `start_beat`, only the last in the list
+  counts; the others govern zero beats and are ignored (no warning: nothing of them is cut). A segment governs
+  from its `start_beat` up to the next segment's `start_beat` (the last one, indefinitely). Its `start_beat` /
+  `start_time` pair is authoritative: the next segment takes over at its own `start_beat` and `start_time`,
+  whatever the previous curve would have reached.
+- `start_time` must increase with `start_beat` (taken in the order above). A map that breaks this is still read
+  (beat → seconds picks the segment by `start_beat`, seconds → beat by `start_time`, so the two directions disagree
+  near it), and adapters warn about it.
+- **Before the first segment** its `bpm` holds (constant tempo backwards from its `start_beat` / `start_time`), even
+  when that segment is a ramp: a ramp is never extrapolated backwards. This is the compiler's rule before beat 0.
+- Beat-based files start at beat 0. If the map puts beat 0 at a time other than 0 s (e.g. `start_beat` 10 at
+  `start_time` 1 s, 30 bpm: beat 0 at −19 s), every onset in them is offset by that much; adapters warn about it,
+  and MIDI reports the offset in its measured onset error.
 - `bpm == bpm_end`: constant tempo; `end_beat` is ignored.
 - `bpm != bpm_end`: tempo ramps linearly **in beats** from `bpm` at `start_beat` to `bpm_end` at `end_beat` (or, when
   `end_beat` is null, at the next segment's `start_beat`), then holds `bpm_end` until the next segment. Seconds within

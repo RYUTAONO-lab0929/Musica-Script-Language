@@ -192,7 +192,9 @@ def _tempo_events(tempo: TempoReader) -> list[tuple[int, int]]:
             put(p.start_beat + p.ramp, p.bpm1)
     out = sorted(ev.items())
     if not out or out[0][0] != 0:
-        out.insert(0, (0, out[0][1] if out else 500_000))
+        # before the first segment its first bpm holds (MUSIC_IR_SPEC, "Tempo map")
+        first = tempo.pieces[0].bpm0
+        out.insert(0, (0, max(1, min(0xFFFFFF, round(60_000_000 / first)))))
     return out
 
 

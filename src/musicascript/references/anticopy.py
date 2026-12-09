@@ -22,9 +22,13 @@ What is compared (docs/REFERENCES.md, "Anti-copy check"):
   generated music and the reference share (a contiguous common subsequence; a
   non-contiguous one grows with length for any two melodies over a small interval alphabet,
   so it says little about copying). Runs made only of repeated notes are ignored.
-- **Short lines.** A line too short for the containment metric (5 to 12 intervals) is
-  flagged when a shared run covers at least `SHORT_RUN_SHARE` of it. A line that neither
-  metric can measure is reported as *not measured*, never as passed.
+- **Short lines.** A line too short for the containment metric is *not measured* and is
+  never reported as passed. For lines of 5 to 12 intervals a shared run covering at least
+  `SHORT_RUN_SHARE` of the line is reported as a notice only: scales, arpeggios and other
+  common figures match many references, so such a match says little about copying.
+- **Truncation.** Lines longer than `MAX_LINE_NOTES`, reference lines beyond
+  `MAX_REF_LINES` and reference notes beyond `MAX_REF_NOTES` are cut; the report lists what
+  was cut and its status becomes `partial`.
 
 The thresholds are engineering choices for asking the agent to revise, **not legal
 guarantees**: passing does not mean a piece is free of infringement, and a flag does not
@@ -52,7 +56,7 @@ COMBINED_MELODIC = 0.3  # ... this melodic containment on the same line, flags
 RHYTHM_NOTICE = 0.6  # rhythm containment reported as a notice (never a flag on its own)
 SHORT_LINE_MIN = 5  # a line needs at least this many intervals (not all repeats) ...
 SHORT_LINE_MAX = 12  # ... and at most this many for the length-relative run rule
-SHORT_RUN_SHARE = 0.8  # a shared run covering this share of a short line flags it
+SHORT_RUN_SHARE = 0.8  # a shared run covering this share of a short line: notice only
 
 MAX_LINE_NOTES = 5000  # notes per line (generated or reference); longer lines are cut
 MAX_REF_LINES = 64  # lines per reference piece
@@ -71,7 +75,7 @@ THRESHOLDS: dict[str, Any] = {
     "combined_melodic_containment": COMBINED_MELODIC,
     "rhythm_only_notice": RHYTHM_NOTICE,
     "short_line_intervals": [SHORT_LINE_MIN, SHORT_LINE_MAX],
-    "short_line_run_share_flag": SHORT_RUN_SHARE,
+    "short_line_run_share_notice": SHORT_RUN_SHARE,
     "interval_quantum_semitones": 0.5,
     "ioi_ratio_quantum_log2": 0.25,
     "note": "engineering choices for requesting a revision, not legal guarantees",
@@ -114,7 +118,7 @@ def lines_from_ir(ir: MusicIR) -> list[tuple[str, NoteLine]]:
                 top[k] = max(top.get(k, -math.inf), e.freq)
         if len(top) < 2:
             continue
-        onsets = sorted(top)[:MAX_LINE_NOTES]
+        onsets = sorted(top)  # cut (and reported) in check_lines
         pitches = tuple(freq_to_semitones(top[o]) for o in onsets)
         out.append((t.id, NoteLine(pitches, tuple(onsets))))
     return out
@@ -231,14 +235,18 @@ def _round(x: float | None) -> float | None:
 
 
 def _compare(gen: list[tuple[str, NoteLine]], ref: ReferencePiece) -> dict[str, Any]:
-    ref_lines = list(ref.lines[:MAX_REF_LINES])
     budget, kept = MAX_REF_NOTES, []
-    for ln in ref_lines:
-        if budget <= 0:
-            break
-        cut = NoteLine(ln.pitches[:budget], None if ln.onsets is None else ln.onsets[:budget])
-        kept.append(cut)
-        budget -= len(cut.pitches)
+    dropped_lines = dropped_notes = 0
+    for i, ln in enumerate(ref.lines):
+        n = len(ln.pitches)
+        take = 0 if i >= MAX_REF_LINES else min(n, budget, MAX_LINE_NOTES)
+        if take < 2:  # a single note has no interval
+            dropped_lines += 1
+            dropped_notes += n
+            continue
+        dropped_notes += n - take
+        kept.append(NoteLine(ln.pitches[:take], None if ln.onsets is None else ln.onsets[:take]))
+        budget -= take
     ref_iv = [intervals(ln) for ln in kept]
     ref_rh = [r for ln in kept if (r := ioi_ratios(ln)) is not None]
     rhythm_available = bool(ref_rh)
@@ -263,20 +271,18 @@ def _compare(gen: list[tuple[str, NoteLine]], ref: ReferencePiece) -> dict[str, 
             "melodic_ngram_containment": _round(mel),
             "rhythm_ngram_containment": _round(rh),
         }
-        short = SHORT_LINE_MIN <= len(iv) <= SHORT_LINE_MAX and any(iv)
-        if short:
-            # length-relative rule for lines too short for n-gram containment
-            srun = longest_common_run([iv], ref_iv)
-            d["short_line_run"] = srun
-            if srun >= math.ceil(SHORT_RUN_SHARE * len(iv)):
-                flags.append(f"short_line_run:{track}")
-        d["measured"] = mel is not None or short
-        if not d["measured"]:
+        d["measured"] = mel is not None
+        if mel is None:
             d["not_measured"] = (
-                "too short: fewer than "
-                f"{MIN_NGRAMS} distinct {MELODIC_N}-interval n-grams and fewer than "
-                f"{SHORT_LINE_MIN} intervals that are not all repeated notes"
+                f"too short: fewer than {MIN_NGRAMS} distinct {MELODIC_N}-interval n-grams "
+                "that are not all repeated notes"
             )
+            if SHORT_LINE_MIN <= len(iv) <= SHORT_LINE_MAX and any(iv):
+                # notice only: common figures (scales, arpeggios) share long runs
+                srun = longest_common_run([iv], ref_iv)
+                d["short_line_run"] = srun
+                if srun >= math.ceil(SHORT_RUN_SHARE * len(iv)):
+                    notices.append(f"short_line_run:{track}")
         per_line.append(d)
         if mel is not None and mel >= MELODIC_FLAG:
             flags.append(f"melodic_ngram:{track}")
@@ -300,6 +306,11 @@ def _compare(gen: list[tuple[str, NoteLine]], ref: ReferencePiece) -> dict[str, 
         # "not_measured": no generated track could be measured (a run flag may still apply)
         "status": "checked" if measured else "not_measured",
         "reference_lines": len(kept),
+        "truncated": (
+            {"lines_dropped": dropped_lines, "notes_dropped": dropped_notes}
+            if dropped_notes
+            else None
+        ),
         "reference_notes": sum(len(ln.pitches) for ln in kept),
         "rhythm_available": rhythm_available,
         "melodic_ngram_containment": best("melodic_ngram_containment"),
@@ -325,7 +336,15 @@ def check_lines(
     work cap, unmeasurable tracks); `not_measured` when no generated track could be
     measured; `not_checked` when nothing could be compared at all."""
     refs = sorted(references, key=lambda r: r.item_id)
-    lines = gen[:MAX_GEN_LINES]
+    lines: list[tuple[str, NoteLine]] = []
+    gen_truncated: list[dict[str, Any]] = []
+    for track, ln in gen[:MAX_GEN_LINES]:
+        n = len(ln.pitches)
+        if n > MAX_LINE_NOTES:
+            gen_truncated.append({"track": track, "notes_dropped": n - MAX_LINE_NOTES})
+            on = None if ln.onsets is None else ln.onsets[:MAX_LINE_NOTES]
+            ln = NoteLine(ln.pitches[:MAX_LINE_NOTES], on)
+        lines.append((track, ln))
     gen_notes = sum(len(line.pitches) for _, line in lines)
     results: list[dict[str, Any]] = []
     skipped = [{"item_id": d["item_id"], "reason": d["reason"]} for d in not_checked]
@@ -346,6 +365,9 @@ def check_lines(
         results.append(_compare(lines, r))
     skipped.sort(key=lambda d: d["item_id"])
     unmeasured = sorted({d["track"] for r in results for d in r["per_track"] if not d["measured"]})
+    truncated = gen_truncated + [
+        {"item_id": r["item_id"], **r["truncated"]} for r in results if r["truncated"]
+    ]
     flagged = [r["item_id"] for r in results if r["flagged"]]
     reason: str | None = None
     if not lines:
@@ -356,7 +378,7 @@ def check_lines(
     elif len(unmeasured) == len(lines):
         status = "not_measured"
         reason = "every generated line is too short to measure"
-    elif skipped or unmeasured or len(gen) > len(lines):
+    elif skipped or unmeasured or truncated or len(gen) > len(lines):
         status = "partial"
     else:
         status = "checked"
@@ -374,6 +396,7 @@ def check_lines(
         },
         "references": results,
         "not_checked": skipped,
+        "truncated": truncated,
     }
     if reason is not None:
         report["reason"] = reason
@@ -413,6 +436,13 @@ def warnings(report: dict[str, Any]) -> list[str]:
             "anti-copy: track(s) too short to measure, not a pass: "
             + ", ".join(gen["lines_not_measured"])
         )
+    if report.get("truncated"):
+        parts = [
+            f"{t.get('item_id') or 'track ' + str(t['track'])}: {t['notes_dropped']} notes"
+            + (f", {t['lines_dropped']} lines" if t.get("lines_dropped") else "")
+            for t in report["truncated"]
+        ]
+        out.append("anti-copy: data cut at the size caps, not fully checked: " + "; ".join(parts))
     if gen.get("lines_not_checked"):
         out.append(
             f"anti-copy: only the first {MAX_GEN_LINES} tracks were checked; not checked: "

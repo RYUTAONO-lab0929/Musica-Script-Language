@@ -570,14 +570,35 @@ def test_api_compose_dossier_field(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 SHORT = [67, 67, 67, 63, 65, 65, 65, 62]
 
 
-def test_short_copied_line_is_flagged_by_the_relative_run_rule() -> None:
+def test_short_copied_line_is_a_notice_and_not_measured() -> None:
+    from musicascript.references.anticopy import warnings
+
     ir, _ = compile_source(program(SHORT))
     rep = check(ir, [ref(SHORT + [60, 62, 64, 65, 67, 69, 71, 72])])
     r = rep["references"][0]
     assert r["melodic_ngram_containment"] is None  # too few n-grams for containment
     assert r["per_track"][0]["short_line_run"] == 7
-    assert r["flags"] == ["short_line_run:a"] and rep["flagged"]
-    assert rep["status"] == "checked"
+    assert r["notices"] == ["short_line_run:a"] and not r["flags"] and not rep["flagged"]
+    assert rep["status"] == "not_measured"
+    assert any("not a pass" in w for w in warnings(rep))
+
+
+SCALE_REF = [67, 65, 64, 62, 60, 62, 64, 65, 67, 69, 71, 72, 74, 72, 71, 69, 67]
+
+
+@pytest.mark.parametrize(
+    ("gen", "reference"),
+    [
+        ([60, 62, 64, 65, 67, 69, 71, 72], SCALE_REF),  # C-major scale
+        ([67, 69, 71, 72, 74, 76, 78, 79], SCALE_REF),  # the same scale in G
+        ([60, 62, 64, 65, 67, 69], SCALE_REF),  # 6-note scale fragment
+        ([60, 64, 67, 72, 67, 64, 60], [55, 59, 62, 67, 62, 59, 55, 57, 60, 64]),  # arpeggio
+    ],
+)
+def test_scales_and_arpeggios_are_not_flagged(gen: list[int], reference: list[int]) -> None:
+    rep = check_lines([("a", line(gen))], [ref(reference)])
+    assert not rep["flagged"] and rep["status"] != "checked"
+    assert rep["references"][0]["flags"] == []
 
 
 def test_unmeasurable_lines_are_never_reported_as_checked() -> None:
@@ -657,6 +678,57 @@ def test_rendering_scrubs_credentials_and_caps_sizes() -> None:
     sizes = [len(json.dumps(i, ensure_ascii=False, sort_keys=True)) for i in big["items"]]
     assert sum(sizes) <= MAX_VIEW_JSON
     assert big["items_omitted"] == 40 - len(big["items"]) > 0
+
+
+def _long_line(n: int, seed: int = 7) -> list[float]:
+    import random
+
+    rng = random.Random(seed)
+    return [float(rng.randint(48, 84)) for _ in range(n)]
+
+
+def test_truncated_reference_is_reported_partial() -> None:
+    from musicascript.references.anticopy import warnings
+
+    long = _long_line(6000)
+    rep = check_lines([("a", line(long[5500:5531]))], [ref(long)])
+    assert rep["status"] == "partial" and not rep["flagged"]
+    assert rep["truncated"] == [
+        {"item_id": "ref-" + "a" * 24, "lines_dropped": 0, "notes_dropped": 1000}
+    ]
+    assert any("cut at the size caps" in w for w in warnings(rep))
+    # a copy in line 65 is beyond the 64-line cap
+    lines = tuple(line(_long_line(20, seed=i)) for i in range(64)) + (line(MELODY),)
+    rep = check_lines([("a", line(MELODY))], [ReferencePiece("ref-" + "d" * 24, lines)])
+    assert rep["status"] == "partial"
+    assert rep["truncated"][0]["lines_dropped"] == 1
+    assert rep["truncated"][0]["notes_dropped"] == len(MELODY)
+
+
+def test_truncated_generated_line_is_reported_partial() -> None:
+    rep = check_lines([("a", line(_long_line(5200)))], [ref(MELODY)])
+    assert rep["status"] == "partial"
+    assert rep["truncated"] == [{"track": "a", "notes_dropped": 200}]
+
+
+def test_every_rendered_string_is_scrubbed() -> None:
+    it = ReferenceItem.create(
+        kind="corpus_stat",
+        source={"type": "dataset", "dataset": "fake"},
+        license={
+            "id": "see https://u:pw@lic.example/x",
+            "non_commercial": False,
+            "share_alike": False,
+        },
+        retrieved_at=T0,
+        features={"n": 1},
+        confidence="low",
+    )
+    req = RequestDescriptor(target="https://u:secretpw@e.org/a")
+    view = render_dossier(Dossier.build(req, [it], created_at=T0))
+    text = json.dumps(view)
+    assert "secretpw" not in text and "u:pw@" not in text
+    assert view["items"][0]["licence"]["id"] == "see https://lic.example/x"
 
 
 def test_provenance_records_licence_of_shown_items(tmp_path: Path) -> None:

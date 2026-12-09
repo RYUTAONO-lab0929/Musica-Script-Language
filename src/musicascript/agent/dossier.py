@@ -148,6 +148,17 @@ def bounded_features(value: Any, numbers_only: bool, depth: int = 0) -> Any:
     return None
 
 
+def scrub_all(value: Any) -> Any:
+    """`value` with `scrub` applied to every string in it (keys included)."""
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, dict):
+        return {scrub(str(k)): scrub_all(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [scrub_all(v) for v in value]
+    return value
+
+
 def _size(d: dict[str, Any]) -> int:
     return len(json.dumps(d, ensure_ascii=False, sort_keys=True))
 
@@ -202,7 +213,7 @@ def render_dossier(dossier: Dossier) -> dict[str, Any]:
     shown: list[dict[str, Any]] = []
     total = 0
     for it in items[:MAX_ITEMS_SHOWN]:
-        r = render_item(it)
+        r = scrub_all(render_item(it))
         size = _size(r)
         if total + size > MAX_VIEW_JSON:
             break
@@ -211,7 +222,7 @@ def render_dossier(dossier: Dossier) -> dict[str, Any]:
     return {
         "dossier_id": dossier.id,
         "content_hash": dossier.content_hash,
-        "request": dossier.request.model_dump(mode="json", exclude_none=True),
+        "request": scrub_all(dossier.request.model_dump(mode="json", exclude_none=True)),
         "note": DATA_NOTE,
         "items": shown,
         "items_total": len(items),

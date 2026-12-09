@@ -21,12 +21,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from musicascript.references.anticopy import (
-    MAX_LINE_NOTES,
-    MAX_REF_LINES,
-    NoteLine,
-    ReferencePiece,
-)
+from musicascript.references.anticopy import NoteLine, ReferencePiece
 from musicascript.references.models import DatasetSource, Dossier, ReferenceItem
 
 PIECE_KINDS = ("corpus_piece", "user_file")
@@ -41,10 +36,8 @@ def _not(item: ReferenceItem, reason: str) -> dict[str, str]:
 def _lines_from_pitches(lines: dict[str, list[float]] | None) -> tuple[NoteLine, ...]:
     if not lines:
         return ()
-    out = [
-        NoteLine(tuple(seq[:MAX_LINE_NOTES])) for _, seq in sorted(lines.items()) if len(seq) >= 2
-    ]
-    return tuple(out[:MAX_REF_LINES])
+    out = [NoteLine(tuple(seq)) for _, seq in sorted(lines.items()) if len(seq) >= 2]
+    return tuple(out)  # caps are applied (and reported) by the check
 
 
 # ----------------------------------------------------------------------- corpus
@@ -131,12 +124,12 @@ def _user_piece(
             raw = midi_note_lines(path.read_bytes())
             lines = tuple(
                 NoteLine(
-                    tuple(p for _, p in seq[:MAX_LINE_NOTES]),
-                    tuple(float(t) for t, _ in seq[:MAX_LINE_NOTES]),
+                    tuple(p for _, p in seq),
+                    tuple(float(t) for t, _ in seq),
                 )
                 for _, seq in sorted(raw.items())
                 if len(seq) >= 2
-            )[:MAX_REF_LINES]
+            )
         else:
             lines = _lines_from_pitches(melodic_lines(path, fmt))
     except Exception as e:  # noqa: BLE001 - reported with the file name only

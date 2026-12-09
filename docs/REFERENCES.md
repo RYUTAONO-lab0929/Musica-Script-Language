@@ -503,19 +503,26 @@ checked, or a line that was too short to measure, is never reported as passed. T
 | Status | Meaning |
 |---|---|
 | `checked` | every reference with notes was compared, and every generated track was measured |
-| `partial` | something was left out: references without notes or over the work cap, tracks too short to measure, or tracks over the track cap. `warnings` names each one |
+| `partial` | something was left out: references without notes or over the work cap, tracks too short to measure, tracks over the track cap, or data cut at a size cap (`truncated`). `warnings` names each one |
 | `not_measured` | references were compared, but no generated track could be measured (all too short, or only repeated notes). Not a pass. A run flag can still apply |
 | `not_checked` | nothing could be compared (no reference note data, or no melodic line) |
 
-A generated track is *measured* when it has at least 4 distinct 5-interval n-grams for
-the containment metric, or 5 to 12 intervals (not all repeated notes) for the short-line
-rule below. Otherwise its `per_track` entry says `not_measured: too short ...`.
+A generated track is *measured* when it has at least 4 distinct 5-interval n-grams
+that are not all repeated notes. Otherwise its `per_track` entry says `not_measured: too
+short ...`. For an unmeasured line of 5 to 12 intervals, the longest run it shares with the
+reference is reported as `short_line_run`. When that run covers at least 80% of the line,
+a `short_line_run:<track>` **notice** is added. This never flags a piece: scales,
+arpeggios and other common figures are *expected* to match many references, so a short
+shared run says little about copying.
 
 **Work caps.** At most 16 generated tracks are compared (the rest are listed in
 `generated.lines_not_checked`). The sum over compared reference pieces of generated notes
 plus reference notes is capped at 600,000. Pieces past the cap are listed as not checked
 (`too large: work cap ...`), in item id order. A reference piece is cut to 64 lines and
-20,000 notes, and a line to 5000 notes. The largest allowed case (4 tracks of 5000 notes
+20,000 notes, and every line, generated or reference, to 5000 notes. Each cut is listed
+in `truncated`, with the item id or track and the number of lines and notes dropped. Any
+cut makes the status `partial` and adds a warning, because a copy in the dropped part
+would not be seen. The largest allowed case (4 tracks of 5000 notes
 against 50 pieces of 20,000 notes) took about 1.6 s on the development machine.
 
 **Metrics.** Each IR track's note events are reduced to a top line, the highest frequency
@@ -534,7 +541,7 @@ at each onset. Pitch is measured as `12·log2(f/440)+69`, a measuring scale only
 | `melodic_ngram:<track>` | melodic containment ≥ 0.5 |
 | `melody_and_rhythm:<track>` | melodic ≥ 0.3 and rhythm ≥ 0.6 on the same line |
 | `longest_common_interval_run` | run ≥ 10 intervals (11 notes) |
-| `short_line_run:<track>` | for a line of 5 to 12 intervals (not all repeated notes), too short for the containment metric: a shared run covering at least 80% of its intervals (rounded up) |
+| `short_line_run:<track>` (notice, not a flag) | an unmeasured line of 5 to 12 intervals shares a run covering at least 80% of its intervals (rounded up). Common figures such as scales and arpeggios match this way |
 | `rhythm_only:<track>` (notice, not a flag) | rhythm ≥ 0.6 alone; common rhythms are shared by much unrelated music |
 
 These thresholds are **engineering choices** for deciding when to ask the agent for a

@@ -391,7 +391,10 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 | MS002 | number literal too large (overflows a 64-bit float) |
 | MS003 | string literal with an escape that is not a JSON escape, or an unpaired `\uD800`–`\uDFFF` surrogate |
 | MS100 | syntax error (with expected tokens; names the fix for a space between a number and its unit) |
-| MS201–204 | duplicate / unknown declarations, bad channel count |
+| MS201 | a name defined twice: a `let`, instrument, part, `def` or section, or `form` declared twice |
+| MS202 | a part uses an unknown instrument (the hint lists the declared instruments) |
+| MS203 | a part routes to an unknown bus |
+| MS204 | `channels` is not in 1..16 |
 | MS205 | unknown speaker layout, or `channels` differs from its speaker count |
 | MS206 | `elevation`/`distance` without `speakers`, or `pan` with `speakers` |
 | MS207 | (warning) `elevation` on a horizontal layout does not change the standalone render |

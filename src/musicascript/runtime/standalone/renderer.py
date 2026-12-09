@@ -32,7 +32,7 @@ import numpy as np
 import soundfile as sf
 
 from musicascript.echo import shorten
-from musicascript.export.result import ExportError, safe_write_with
+from musicascript.export.result import ExportError, make_parent_dirs, safe_write_with
 from musicascript.ir.models import (
     NAME_ID_PATTERN,
     Bus,
@@ -690,8 +690,8 @@ def speaker_report(ir: MusicIR) -> dict[str, object] | None:
 
 def write_wav(path: Path, audio: np.ndarray, sr: int) -> None:
     """Write a 24-bit WAV atomically, refusing to follow a symlink at `path` (#187)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        make_parent_dirs(path)
         safe_write_with(path, lambda f: sf.write(f, audio, sr, subtype="PCM_24", format="WAV"))
     except ExportError as e:
         raise RenderError(str(e)) from e

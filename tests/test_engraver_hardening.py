@@ -113,6 +113,21 @@ def test_is_pdf_refuses_symlinks_and_fifos(tmp_path: Path) -> None:
         pdf_mod._read_pdf(link)
 
 
+def test_read_pdf_rejects_a_hard_link(tmp_path: Path) -> None:
+    """#223: `_read_pdf` itself refuses a file with a second hard link (nlink 2). The link is
+    made here, outside any sandbox, so the nlink check is reached for sure."""
+    secret = tmp_path / "secret.pdf"
+    secret.write_bytes(SECRET)
+    link = tmp_path / "out.pdf"
+    os.link(secret, link)
+    assert link.stat().st_nlink == 2
+    with pytest.raises(pdf_mod._PdfRejected):
+        pdf_mod._read_pdf(link)
+    assert not pdf_mod._is_pdf(link)
+    secret.unlink()  # back to one link: the same file is accepted
+    assert pdf_mod._read_pdf(link) == SECRET
+
+
 # ---------------------------------------------------------------- L8 / L10: absolute lookup
 
 
@@ -152,6 +167,38 @@ def test_which_absolute_finds_absolute_entries(
     assert confine.which_absolute("claude") == str(exe)
     assert ClaudeCodeProvider.available()
     assert confine.absolute_path("a:/x::./b:/y") == os.pathsep.join(["/x", "/y"])
+
+
+def test_api_diagnostics_ignore_claude_on_a_relative_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#223: /diagnostics and /diagnostics/system do not call claude "available" when it is
+    reachable only through a relative PATH entry (the provider could not run it), and do when
+    it is on an absolute one."""
+    from fastapi.testclient import TestClient
+
+    from musicascript.api import Settings, create_app
+
+    _script(tmp_path / "rel", "claude", "exit 0\n")
+    _script(tmp_path, "claude", "exit 0\n")  # for the empty entry
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MUSICASCRIPT_HOME", str(tmp_path / "home"))
+    settings = Settings(jobs_dir=tmp_path / "jobs", allowed_hosts=("testserver",), min_free_bytes=0)
+    client = TestClient(create_app(settings))
+
+    def shown() -> tuple[bool, bool]:
+        d = client.get("/diagnostics").json()
+        provider = next(p for p in d["providers"] if p["name"] == "claude-code")
+        system = client.get("/diagnostics/system").json()
+        tool = next(t for t in system["tools"] if t["name"] == "claude")
+        assert provider["available"] == tool["available"]
+        assert tool["found"] == ("claude" if tool["available"] else None)
+        return provider["available"], tool["available"]
+
+    monkeypatch.setenv("PATH", os.pathsep.join(["rel", "", "./rel"]))
+    assert shown() == (False, False)
+    monkeypatch.setenv("PATH", str(tmp_path / "rel"))
+    assert shown() == (True, True)
 
 
 def test_engraver_env_path_has_no_relative_entries(

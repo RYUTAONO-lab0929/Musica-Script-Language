@@ -458,6 +458,28 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return cast(dict[str, Any], _json_safe(out))
 
 
+def stat_title(dataset: str, n: int, basis: str, f: Facets) -> str:
+    """E.g. `ds: 41 piece(s) matching composer bach, form chorale, meter 3/4 (strict matches)`.
+
+    The filters are named so that a statistic from a filtered build is not read as covering
+    the whole request.
+    """
+    given = [
+        f"{name} {val}"
+        for name, val in (
+            ("composer", f.composer),
+            ("form", f.form),
+            ("target", f.target),
+            ("meter", f.meter),
+            ("key", f.key),
+        )
+        if val
+    ]
+    word = "matching" if basis == "strict_matches" else "nearest to"
+    match = f" {word} {', '.join(given)}" if given else ""
+    return f"{dataset}: {n} piece(s){match} ({basis.replace('_', ' ')})"[:200]
+
+
 def retrieve_corpus(
     con: sqlite3.Connection,
     req: BuildRequest,
@@ -550,7 +572,7 @@ def retrieve_corpus(
             source={"type": "dataset", "dataset": ds},
             license=_index_licence(rows[0]["licence"]),
             retrieved_at=now,
-            title=f"{ds}: {n} piece(s), {basis.replace('_', ' ')}"[:200],
+            title=stat_title(ds, n, basis, f),
             generated=True,
             features=feats,
             confidence="high" if n >= 10 else ("medium" if n >= MIN_LOCAL_PIECES else "low"),

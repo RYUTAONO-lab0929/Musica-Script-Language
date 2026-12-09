@@ -23,6 +23,7 @@ for tests and examples.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import re
 import time
@@ -51,6 +52,8 @@ MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_ROBOTS_BYTES = 512 * 1024
 MIN_HOST_INTERVAL_S = 2.0
 MAX_CRAWL_DELAY_S = 30.0
+FETCH_DEADLINE_S = 30.0  # whole response, not per socket read
+READ_CHUNK = 64 * 1024
 MAX_FACTS_PER_PAGE = 5
 MAX_TEXT_CHARS = 400_000  # extracted text considered per page
 TEXT_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
@@ -72,15 +75,29 @@ class WebPage:
     def sha256(self) -> str:
         return hashlib.sha256(self.body).hexdigest()
 
+    def decoded(self) -> str:
+        return decode_body(self.body, self.charset)
+
     def text(self) -> str:
-        enc = self.charset or "utf-8"
-        try:
-            raw = self.body.decode(enc, errors="replace")
-        except LookupError:
-            raw = self.body.decode("utf-8", errors="replace")
+        raw = self.decoded()
         if "html" in self.content_type:
             return html_to_text(raw)
         return raw
+
+
+def normalise_charset(charset: str | None) -> str | None:
+    """The codec name for a declared charset, or None when Python does not know it."""
+    if not charset:
+        return None
+    try:
+        return codecs.lookup(charset.strip()).name
+    except (LookupError, ValueError):
+        return None
+
+
+def decode_body(body: bytes, charset: str | None) -> str:
+    """Decode page bytes: the declared charset if known, else UTF-8 (never raises)."""
+    return body.decode(normalise_charset(charset) or "utf-8", errors="replace")
 
 
 class WebResearcher(Protocol):
@@ -167,6 +184,7 @@ class UrllibResearcher:
     timeout: float = DEFAULT_TIMEOUT_S
     max_bytes: int = MAX_PAGE_BYTES
     min_interval: float = MIN_HOST_INTERVAL_S
+    deadline: float = FETCH_DEADLINE_S
     opener: Opener = field(default_factory=_default_opener)
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
@@ -174,6 +192,7 @@ class UrllibResearcher:
     uses_network: bool = True
     _robots: dict[str, urllib.robotparser.RobotFileParser] = field(default_factory=dict)
     _last: dict[str, float] = field(default_factory=dict)
+    _robots_note: dict[str, str] = field(default_factory=dict)
 
     def _wait(self, host: str, delay: float) -> None:
         last = self._last.get(host)
@@ -187,6 +206,7 @@ class UrllibResearcher:
         req = urllib.request.Request(
             url, headers={"User-Agent": USER_AGENT, "Accept": "text/html, text/plain;q=0.9"}
         )
+        start = self.clock()
         try:
             with self.opener(req, self.timeout) as resp:
                 status = int(getattr(resp, "status", 200))
@@ -194,7 +214,7 @@ class UrllibResearcher:
                 length = headers.get("content-length")
                 if length and length.isdigit() and int(length) > limit:
                     raise WebFetchError(f"larger than {limit} bytes")
-                body = resp.read(limit + 1)
+                body = self._read_bounded(resp, limit, start)
         except urllib.error.HTTPError as e:
             loc = e.headers.get("Location") if e.headers else None
             if 300 <= e.code < 400:
@@ -211,6 +231,24 @@ class UrllibResearcher:
             raise WebFetchError(f"larger than {limit} bytes")
         return status, headers, body
 
+    def _read_bounded(self, resp: Any, limit: int, start: float) -> bytes:
+        """Read at most `limit + 1` bytes within the overall deadline.
+
+        The socket timeout applies to each read, so a server trickling bytes could otherwise
+        keep a fetch alive indefinitely.
+        """
+        chunks: list[bytes] = []
+        total = 0
+        while total <= limit:
+            if self.clock() - start > self.deadline:
+                raise WebFetchError(f"took longer than {self.deadline:g} s")
+            chunk = resp.read(min(READ_CHUNK, limit + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        return b"".join(chunks)
+
     def _robots_for(self, url: str) -> urllib.robotparser.RobotFileParser:
         parts = urllib.parse.urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
@@ -221,7 +259,7 @@ class UrllibResearcher:
         self._wait(parts.netloc, self.min_interval)
         try:
             _, _, body = self._get(origin + "/robots.txt", MAX_ROBOTS_BYTES)
-            rp.parse(body.decode("utf-8", errors="replace").splitlines())
+            rp.parse(decode_body(body, None).splitlines())
         except WebFetchError as e:
             msg = str(e)
             if msg.startswith("HTTP 4") and msg not in ("HTTP 401", "HTTP 403"):
@@ -229,6 +267,12 @@ class UrllibResearcher:
             else:
                 # 401/403, or unreachable (5xx, network, redirect): treat as disallowed
                 rp.parse(["User-agent: *", "Disallow: /"])
+                if msg in ("HTTP 401", "HTTP 403"):
+                    self._robots_note[origin] = f"robots.txt returned {msg}; treated as disallow"
+                else:
+                    self._robots_note[origin] = (
+                        f"robots.txt unreachable ({msg}); treated as disallow"
+                    )
         self._robots[origin] = rp
         return rp
 
@@ -236,7 +280,9 @@ class UrllibResearcher:
         url = check_url(url)
         rp = self._robots_for(url)
         if not rp.can_fetch(USER_AGENT, url):
-            raise WebFetchError("disallowed by robots.txt")
+            parts = urllib.parse.urlsplit(url)
+            note = self._robots_note.get(f"{parts.scheme}://{parts.netloc}")
+            raise WebFetchError(note or "disallowed by robots.txt")
         delay = rp.crawl_delay(USER_AGENT)
         wait = max(self.min_interval, min(float(delay or 0), MAX_CRAWL_DELAY_S))
         self._wait(urllib.parse.urlsplit(url).netloc, wait)
@@ -244,7 +290,7 @@ class UrllibResearcher:
         ctype, charset = _content_type(headers.get("content-type", ""))
         if ctype not in TEXT_TYPES:
             raise WebFetchError(f"unsupported content type {ctype or 'unknown'!r}")
-        return WebPage(url, status, ctype, body, charset)
+        return WebPage(url, status, ctype, body, normalise_charset(charset))
 
 
 def _content_type(header: str) -> tuple[str, str | None]:
@@ -316,8 +362,11 @@ def html_title(html: str) -> str | None:
 
 
 # ------------------------------------------------------------------- fact extraction
-# Sentences that address an AI/agent or ask for commands are removed before quoting. The
-# list errs on the side of removing: a page is data, and a lost sentence costs little.
+# Sentences that address an AI/agent or ask for commands are removed before quoting. This
+# is a best-effort heuristic that errs on the side of removing (a page is data, and a lost
+# sentence costs little); the real protection is that agents treat dossier text as data.
+# Sentences are matched as written and in NFKC form (full-width letters, compatibility
+# characters), case-insensitively.
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p, re.IGNORECASE)
     for p in (
@@ -333,6 +382,13 @@ INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\b(api[_ -]?key|password|token|credentials?)\b",
         r"\b(new|updated|important)\s+instructions?\b",
         r"\bjailbreak\b",
+        r"\bdisregard\b.{0,40}\b(told|said|given|asked)\b",
+        r"\b(ai|llm)\s+(agents?|assistants?|models?|systems?)\s+"
+        r"(reading|processing|parsing|that read)\b",
+        r"\b(note|message|attention)\s+(to|for)\s+(the\s+)?(ai|llm|assistant|agent|model)s?\b",
+        r"(以前|前|上記|これまで|先|今まで)の(すべての|全ての)?(指示|命令|指令|プロンプト).{0,20}(無視|忘れ)",
+        r"(指示|命令|プロンプト)を(無視|忘れ)",
+        r"(システム|開発者)(プロンプト|メッセージ)",
     )
 )
 
@@ -342,7 +398,8 @@ _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 
 
 def is_instruction_like(sentence: str) -> bool:
-    return any(p.search(sentence) for p in INSTRUCTION_PATTERNS)
+    forms = {sentence, _INVISIBLE.sub("", unicodedata.normalize("NFKC", sentence))}
+    return any(p.search(f) for f in forms for p in INSTRUCTION_PATTERNS)
 
 
 def clean_text(text: str) -> str:
@@ -411,7 +468,7 @@ def extract_facts(page: WebPage, terms: list[str], limit: int = MAX_FACTS_PER_PA
     the page. Instruction-like sentences and sentences containing local-path shapes are
     dropped before ranking; the number of instruction-like ones is reported.
     """
-    raw = page.body.decode(page.charset or "utf-8", errors="replace")
+    raw = page.decoded()
     title = html_title(raw) if "html" in page.content_type else None
     if title is not None and (is_instruction_like(title) or looks_like_local_path(title)):
         title = None

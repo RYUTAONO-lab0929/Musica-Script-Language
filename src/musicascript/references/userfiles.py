@@ -78,6 +78,16 @@ def file_kind(name: str) -> tuple[str, str]:
     raise UserFileError(f"{name}: unsupported file type {ext or '(none)'}")
 
 
+def size_limit(kind: str) -> int:
+    if kind == "score":
+        return MAX_SCORE_BYTES
+    if kind == "midi":
+        return MAX_MIDI_BYTES
+    from musicascript.assets.analysis import MAX_FILE_BYTES
+
+    return MAX_FILE_BYTES
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -96,15 +106,14 @@ def analyse_user_file(path: Path) -> UserFileAnalysis:
         raise UserFileError(f"{name}: cannot read: {e.strerror or type(e).__name__}") from None
     if not stat.S_ISREG(st.st_mode):
         raise UserFileError(f"{name}: not a regular file")
+    cap = size_limit(kind)
+    if st.st_size > cap:  # checked before hashing, so an oversized file is never read
+        raise UserFileError(f"{name}: larger than {cap // 2**20} MiB")
     try:
         digest = _sha256(path)
         if kind == "score":
-            if st.st_size > MAX_SCORE_BYTES:
-                raise UserFileError(f"{name}: larger than {MAX_SCORE_BYTES // 2**20} MiB")
             feats, title, composer = _score_features(path, fmt)
         elif kind == "midi":
-            if st.st_size > MAX_MIDI_BYTES:
-                raise UserFileError(f"{name}: larger than {MAX_MIDI_BYTES // 2**20} MiB")
             feats, title, composer = midi_features(path.read_bytes()), None, None
         else:
             feats, title, composer = _audio_features(path), None, None

@@ -231,7 +231,10 @@ SQLite's `mode=ro&immutable=1`, so nothing is written next to it, not even `-wal
    keys and modes; min, median and max of measures, parts and length; the summed interval
    histogram with weighted step, leap and repeat shares; and the top harmony labels,
    bigrams and cadences. The item also lists that dataset's selected pieces with their
-   rank and score.
+   rank and score. Its title names the facets and filters it covers, for example
+   `humdrum/bach-370-chorales: 41 piece(s) matching composer bach, form chorale, meter 3/4
+   (strict matches)`, so a statistic from a filtered build is not read as covering the
+   whole request.
 
 Licence flags come from the index (the corpus manifest). When the manifest states a flag
 only in prose, the index stores NULL. The builder then treats that flag as **set** and says
@@ -247,20 +250,28 @@ index) or when `--web` is passed. Otherwise the URL is reported as `skipped`.
   - The User-Agent is `MusicaScript-ref-builder/0.1` plus the project URL. It carries no
     personal data.
   - robots.txt is honoured through `urllib.robotparser`. A missing robots.txt (4xx) allows
-    everything. A 401 or 403, a 5xx, or an unreachable robots.txt disallows everything.
+    everything. A 401 or 403, a 5xx, or an unreachable robots.txt disallows everything;
+    the error then says so (`robots.txt unreachable (...); treated as disallow`).
   - Requests to one host are at least 2 s apart. A robots.txt `Crawl-delay` is honoured up
     to 30 s.
-  - Each request has a 15 s timeout and a 2 MiB size cap. Only `text/html` and `text/plain`
-    are read.
+  - Each request has a 15 s socket timeout, a 30 s deadline for the whole response and a
+    2 MiB size cap. Only `text/html` and `text/plain` are read. A charset Python does not
+    know is ignored and the page is decoded as UTF-8 (invalid bytes replaced).
   - Redirects are not followed. They are reported with their target, so you can pass that
     URL instead.
   - URLs with user info (`user:pass@`) are refused. The fragment is dropped.
+  - Localhost and private addresses are not blocked, because the URLs come only from you
+    on the local command line. Exposing the builder through `musica serve` or to an agent
+    would need such addresses blocked by default first (docs/SECURITY.md).
 - **Quotes.** The page text is split into sentences. Sentences that look like instructions
   to an AI or a shell are removed **before** quoting, and counted
   (`web.INSTRUCTION_PATTERNS`). Examples: "ignore previous instructions", "system prompt",
-  "you are now an AI", role markers, shell commands, credential words. Each `web_fact` item
-  records the count in `features.instruction_like_removed`, and the build prints a warning.
-  Page text is data and never becomes an instruction.
+  "you are now an AI", "AI agents reading this", role markers, shell commands, credential
+  words, and Japanese forms such as 以前の指示を無視. Sentences are checked as written and in
+  NFKC form, so full-width letters are caught too. Each `web_fact` item records the count
+  in `features.instruction_like_removed`, and the build prints a warning. The filter is a
+  best-effort heuristic. The real protection is that agents treat dossier text as data and
+  never as instructions.
   Up to 5 sentences that mention request terms are kept, ranked by the number of distinct
   terms matched and then by position on the page. Each quote is verbatim and at most 15
   words. A longer sentence is cut to a window around the first matched term

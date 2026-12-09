@@ -334,3 +334,127 @@ def test_stealing_never_moves_note_offs_of_finished_notes() -> None:
         if m.data[0] & 0xF0 == 0x80 and (m.data[0] & 15, m.data[1]) in first
     ]
     assert len(offs) == k and set(offs) == {100}
+
+
+# ---------------------------------------------------------------- #48: sandbox-exec failure mode
+def _fake_sandbox_exec(tmp_path: Path, body: str) -> tuple[str, Path]:
+    """A stand-in for /usr/bin/sandbox-exec that logs each call, then runs `body`."""
+    log = tmp_path / "calls.log"
+    tool = tmp_path / "fake-sandbox-exec"
+    tool.write_text(f'#!/bin/sh\necho call >> "{log}"\n{body}\n')
+    tool.chmod(0o755)
+    return str(tool), log
+
+
+BROKEN_SANDBOXES = {
+    "missing": None,
+    "fails": "exit 71",  # e.g. "sandbox_apply: Operation not permitted"
+    "unconfined": 'shift 2\nexec "$@"',  # runs the command but enforces nothing
+}
+
+
+@pytest.mark.parametrize("kind", sorted(BROKEN_SANDBOXES))
+def test_broken_sandbox_exec_refuses_every_plugin_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    import musicascript.runtime.plugin.executor as E
+
+    body = BROKEN_SANDBOXES[kind]
+    if body is None:
+        tool, log = str(tmp_path / "no-such-sandbox-exec"), tmp_path / "calls.log"
+    else:
+        tool, log = _fake_sandbox_exec(tmp_path, body)
+    monkeypatch.setattr(E, "SANDBOX_EXEC", tool)
+    ex = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS, confine=True)
+    for _ in range(2):
+        with pytest.raises(E.ConfinementUnavailableError, match="refused rather than run"):
+            ex.run(_job(), timeout=30)
+    # only the probe ever ran (once, cached); the plugin worker was never started
+    calls = log.read_text().splitlines() if log.exists() else []
+    assert len(calls) == (0 if body is None else 1)
+
+
+def test_broken_sandbox_exec_falls_back_or_fails_cleanly(
+    registry: dict[str, str],  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import musicascript.runtime.plugin.executor as E
+
+    tool, _ = _fake_sandbox_exec(tmp_path, 'shift 2\nexec "$@"')
+    monkeypatch.setattr(E, "SANDBOX_EXEC", tool)
+    ex = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS, confine=True)
+    with pytest.raises(RenderError, match="write confinement"):
+        render(_ir(registry["id"]), sr=22050, executor=ex)
+    res = render(_ir(registry["id"]), sr=22050, executor=ex, fallback="standalone")
+    fbs = res.report["fallbacks"]
+    assert [f["substitute"] for f in fbs] == ["synth.sine", "bypass"]  # type: ignore[attr-defined]
+    assert res.report["plugins"] == []  # nothing ran through the plugin host
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="write confinement uses sandbox-exec")
+def test_real_sandbox_exec_passes_the_probe() -> None:
+    from musicascript.runtime.plugin.executor import _probe_confinement
+
+    assert _probe_confinement("/usr/bin/sandbox-exec") is None
+
+
+def test_worker_dies_with_its_parent(tmp_path: Path) -> None:
+    """An API render job that is cancelled is SIGKILLed with its own process group; the
+    plugin worker (its own session) and the plugin's helpers must not outlive it."""
+    pidfile = tmp_path / "helper.pid"
+    code = (
+        "import sys; sys.path[:0] = sys.argv[1:2]\n"
+        "from test_plugin_hardening import _job\n"
+        "from musicascript.runtime.plugin import SubprocessExecutor\n"
+        "SubprocessExecutor('_plugin_fakes:SpawnHangBackend', (sys.argv[1], sys.argv[3]),"
+        " confine=False).run(_job(name=sys.argv[2]), timeout=120)\n"
+    )
+    # this checkout's src first: the worker code under test, also with an editable install
+    # of another checkout
+    args = [TESTS[0], str(pidfile), str(SRC.parent)]
+    parent = subprocess.Popen([sys.executable, "-c", code, *args])
+    try:
+        t0 = time.monotonic()
+        while not pidfile.exists() or not pidfile.read_text():
+            assert time.monotonic() - t0 < 60, "plugin worker never started"
+            time.sleep(0.05)
+        helper = int(pidfile.read_text())
+    finally:
+        parent.kill()
+        parent.wait()
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 10:
+        try:
+            os.kill(helper, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)
+    os.kill(helper, 9)
+    raise AssertionError("plugin helper outlived its parent")
+
+
+# ---------------------------------------------------------------- #48: MPE requirement
+def test_overlapping_microtonal_notes_require_a_multichannel_instrument(
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    events = [NoteEvent(start=0.0, dur=0.8, freq=f, velocity=1.0) for f in (440.0, Q)]
+    ir = _ir(registry["id"], events=events)
+    tr = ir.tracks[0]  # two tracks on one instrument: one warning, not two
+    ir = ir.model_copy(update={"tracks": [tr, tr.model_copy(update={"id": "t2"})]})
+    res = render(ir, sr=22050, executor=InProcessExecutor(_fake()))
+    plugins = res.report["plugins"]
+    entries = [p for p in plugins if p["role"] == "instrument"]  # type: ignore[attr-defined]
+    assert len(entries) == 2
+    assert all(p["requires"] == "multitimbral or MPE-capable instrument" for p in entries)
+    (w,) = res.report["warnings"]  # type: ignore[misc]
+    assert w.startswith("plugin instrument 'keys': 1 overlapping microtonal note(s)")
+    assert "channels used: 1, 2" in w
+
+
+def test_no_requirement_without_overlapping_microtonal_notes(
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(_fake()))
+    assert "requires" not in res.report["plugins"][0]  # type: ignore[index]
+    assert "warnings" not in res.report

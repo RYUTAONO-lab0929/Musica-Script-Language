@@ -25,6 +25,10 @@ class RenderBody(_Body):
     source: str | None = None
     ir: dict[str, Any] | None = None
     sample_rate: SampleRate = 48000
+    # IR with `plugin.*` devices (#48): when a plugin is unavailable, fail the job (default)
+    # or substitute `synth.sine` / bypass the effect and report it, like
+    # `musica render --plugin-fallback`. Plugins never run outside their confined worker.
+    plugin_fallback: Literal["error", "standalone"] = "error"
 
     @model_validator(mode="after")
     def _one_input(self) -> RenderBody:

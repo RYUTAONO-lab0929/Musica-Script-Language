@@ -413,7 +413,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ------------------------------------------------------------ jobs
     @app.post("/render", status_code=202)
     def render_(body: RenderBody) -> JSONResponse:
-        payload: dict[str, Any] = {"sample_rate": body.sample_rate, "source": None}
+        payload: dict[str, Any] = {
+            "sample_rate": body.sample_rate,
+            "source": None,
+            "plugin_fallback": body.plugin_fallback,
+        }
         if body.source is not None:
             _check_source_size(body.source)
             payload["source"] = body.source

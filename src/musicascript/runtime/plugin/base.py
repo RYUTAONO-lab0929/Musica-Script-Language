@@ -30,6 +30,11 @@ class PluginTimeoutError(PluginUnavailableError):
     """Loading or rendering exceeded the wall-clock limit (the worker process was killed)."""
 
 
+class ConfinementUnavailableError(PluginUnavailableError):
+    """Write confinement (macOS `sandbox-exec`) is missing or does not work, so no plugin job
+    is started: plugins never run unconfined where confinement is expected (ADR-0005)."""
+
+
 class PluginParamError(PluginError):
     """IR parameters do not match the parameters the real plugin reported (never invented)."""
 

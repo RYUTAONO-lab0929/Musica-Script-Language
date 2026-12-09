@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T00:38:32+00:00",
+  "updated_at": "2026-12-09T01:06:56+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,28 +10,12 @@
   },
   "locks": [
     {
-      "issue": "#41 theory follow-ups (PR #110, changes requested)",
-      "worker": "theory agent",
-      "branch": "fix/41-theory-followups",
-      "started_at": "2026-12-09T00:38:32+00:00",
-      "heartbeat": "2026-12-09T00:38:32+00:00",
-      "state": "in progress"
-    },
-    {
-      "issue": "#57 spatial follow-ups",
-      "worker": "audio agent",
-      "branch": "fix/57-spatial-followups",
-      "started_at": "2026-12-09T00:38:32+00:00",
-      "heartbeat": "2026-12-09T00:38:32+00:00",
-      "state": "in progress"
-    },
-    {
-      "issue": "#107 export follow-ups 2",
-      "worker": "export agent",
-      "branch": "fix/107-export-followups",
-      "started_at": "2026-12-09T00:38:32+00:00",
-      "heartbeat": "2026-12-09T00:38:32+00:00",
-      "state": "in progress"
+      "issue": "#108 literals/echoes/param cap (PR #118, in review)",
+      "worker": "language agent",
+      "branch": "fix/108-literals-and-echoes",
+      "started_at": "2026-12-09T01:06:56+00:00",
+      "heartbeat": "2026-12-09T01:06:56+00:00",
+      "state": "in review"
     }
   ],
   "issues": {
@@ -68,7 +52,11 @@
       "#78 size limits MS209/MS298 + diag dedup (PR #101)",
       "#75 export follow-ups (PR #105)",
       "#103 diagnostic truncation + control-char escaping (PR #106)",
-      "#52 IMSLP polish + store lock (PR #109)"
+      "#52 IMSLP polish + store lock (PR #109)",
+      "#41 theory follow-ups (PR #110)",
+      "#57 spatial follow-ups (PR #113)",
+      "#107 items 2-6 export (PR #116; item 1 MEI RelaxNG open, needs dependency decision)",
+      "#115 plugin control keys (PR #117)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

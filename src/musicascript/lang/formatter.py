@@ -24,12 +24,15 @@ import re
 
 INDENT = "  "
 WIDTH = 100
-# A statement nested deeper than this, or whose wrapping would scan more than WRAP_BUDGET
-# characters, is left on one line: wrapping recurses once per nesting level and rescans each
-# level, so pathological input must not hit Python's recursion limit or take seconds.
-# (The compiler rejects expressions nested deeper than 400 anyway, MS903.)
-MAX_WRAP_NESTING = 200
-WRAP_BUDGET = 4_000_000
+# Wrapping recurses once per nesting level and rescans the text at each level, so a statement
+# nested deeper than MAX_WRAP_NESTING, or whose wrap cost (`_wrap_cost`: its characters other
+# than spaces times its nesting depth) exceeds WRAP_BUDGET, is left on one line. Both are decided
+# once per statement from quantities re-joining a wrapped statement cannot change (it only adds
+# spaces next to a broken `{`/`}`), so the decision, and the output, is the same on every run.
+# MAX_WRAP_NESTING keeps the recursion (about two frames per level) far from Python's limit;
+# the compiler rejects expressions nested deeper than 400 anyway (MS903).
+MAX_WRAP_NESTING = 100
+WRAP_BUDGET = 2_000_000
 _STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 _OPEN = "([{"
 _CLOSE = ")]}"
@@ -180,10 +183,6 @@ def _fits(text: str, level: int) -> bool:
     return len(INDENT) * level + len(text) <= WIDTH
 
 
-class _GiveUp(Exception):
-    """Wrapping a statement would exceed WRAP_BUDGET."""
-
-
 def _nesting(text: str) -> int:
     depth = deepest = 0
     for ch in _masked(text):
@@ -195,38 +194,37 @@ def _nesting(text: str) -> int:
     return deepest
 
 
+def _wrap_cost(text: str) -> int:
+    """An upper-bound proxy of the work `_wrap` does on `text`, unchanged by re-joining."""
+    return (len(text) - text.count(" ")) * max(_nesting(text), 1)
+
+
 def _wrap_statement(text: str, level: int) -> list[str]:
     """`_wrap`, or the statement unwrapped on one line when it is too deep or too costly."""
-    if _fits(text, level) or _nesting(text) > MAX_WRAP_NESTING:
-        return [INDENT * level + text]
+    one = [INDENT * level + text]
+    if _fits(text, level) or _nesting(text) > MAX_WRAP_NESTING or _wrap_cost(text) > WRAP_BUDGET:
+        return one
     try:
-        return _wrap(text, level, [WRAP_BUDGET])
-    except (_GiveUp, RecursionError):
-        return [INDENT * level + text]
+        return _wrap(text, level)
+    except RecursionError:  # not reached below MAX_WRAP_NESTING; a last safety net
+        return one
 
 
-def _spend(budget: list[int], n: int) -> None:
-    budget[0] -= n
-    if budget[0] < 0:
-        raise _GiveUp
-
-
-def _wrap(text: str, level: int, budget: list[int]) -> list[str]:
+def _wrap(text: str, level: int) -> list[str]:
     """`text` (one normalised statement or a piece of one) as indented lines of at most WIDTH
     columns where a break is possible. Joining the lines with spaces and normalising gives
     `text` back, up to spaces next to a broken `{`/`}` (whitespace the grammar ignores)."""
     ind = INDENT * level
     if _fits(text, level):
         return [ind + text]
-    _spend(budget, 4 * len(text))  # _scan, _split_top and the group search each read it
     groups = _scan(text)
     if groups is None:
         return [ind + text]
     pipes = _split_top(text, "|")
     if len(pipes) > 1 and all(pipes):
-        out = _wrap(pipes[0], level, budget)
+        out = _wrap(pipes[0], level)
         for p in pipes[1:]:
-            out += _wrap("| " + p, level + 1, budget)
+            out += _wrap("| " + p, level + 1)
         return out
     best: tuple[int, int] | None = None
     best_len = 0
@@ -240,15 +238,12 @@ def _wrap(text: str, level: int, budget: list[int]) -> list[str]:
     o, c = best
     head, tail = text[: o + 1].rstrip(_WS), text[c:]
     items = _split_top(text[o + 1 : c], ",")
-    return (
-        _wrap(head, level, budget) + _layout(items, level + 1, budget) + _wrap(tail, level, budget)
-    )
+    return _wrap(head, level) + _layout(items, level + 1) + _wrap(tail, level)
 
 
-def _layout(items: list[str], level: int, budget: list[int]) -> list[str]:
+def _layout(items: list[str], level: int) -> list[str]:
     ind = INDENT * level
     one = ", ".join(items)
-    _spend(budget, 2 * len(one))
     if _fits(one, level):
         return [ind + one]
     last = len(items) - 1
@@ -267,7 +262,7 @@ def _layout(items: list[str], level: int, budget: list[int]) -> list[str]:
         return lines
     out: list[str] = []
     for k, it in enumerate(items):
-        out += _wrap(it + ("," if k < last else ""), level, budget)
+        out += _wrap(it + ("," if k < last else ""), level)
     return out
 
 

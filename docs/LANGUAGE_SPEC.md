@@ -441,8 +441,8 @@ packed into lines if every item is flat, else one per line and wrapped the same 
 stay separate statements). A statement with a comment inside keeps its
 line breaks and is only re-indented. Only whitespace the grammar ignores is changed, never inside a string or token;
 tests check idempotence and an identical Music IR before and after formatting for every `.msc` in the repository,
-also at narrower widths. Comments are never wrapped. A statement nested deeper than 200 brackets, or one whose
-wrapping would cost too much (`WRAP_BUDGET`), stays on one line. Only `\n` ends a line (with an optional `\r`
+also at narrower widths. Comments are never wrapped. A statement nested deeper than 100 brackets, or whose
+non-space length times nesting depth exceeds `WRAP_BUDGET`, stays on one line. Only `\n` ends a line (with an optional `\r`
 before it), as in the parser: `\f`, `\v`, `\x85`, U+2028 and other characters Python also treats as line breaks
 stay inside their line, comment or string.
 

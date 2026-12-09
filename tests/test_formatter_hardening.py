@@ -289,3 +289,26 @@ def test_nesting_below_the_limit_still_wraps() -> None:
     out = format_source(_deep(fmt.MAX_WRAP_NESTING - 2, 1))
     assert len(out.splitlines()) > 4
     assert format_source(out) == out
+
+
+def test_repository_sources_nest_far_below_the_limit() -> None:
+    assert max(fmt._nesting(p.read_text(encoding="utf-8")) for p in SOURCES) * 4 < (
+        fmt.MAX_WRAP_NESTING
+    )
+
+
+def test_wrap_budget_boundary_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
+    # #139 review: re-joining a wrapped `{...}` adds spaces (`{a: 1}` -> `{ a: 1 }`); a budget
+    # measured on the joined length then let the first run wrap and the second give up
+    params = '{articulation: staccato, dynamic: "mf", bright: 0.3, steps: [1, 2, 3], xx: 2}'
+    stmt = "at 0s: transpose(seq [" + ", ".join(f"C4:.2b {params}" for _ in range(120)) + "], 1st)"
+    src = f'piece "x" {{\n  instrument s = synth.sine()\n  part p on s {{\n    {stmt}\n  }}\n}}\n'
+    cost = fmt._wrap_cost(fmt._norm_code(stmt))
+    for budget, wraps in [(cost, True), (cost - 1, False), (cost + 1, True)]:
+        monkeypatch.setattr(fmt, "WRAP_BUDGET", budget)
+        once = format_source(src)
+        assert (len(once.splitlines()) > 6) == wraps, budget
+        twice = format_source(once)
+        assert twice == once, budget
+        assert fmt._wrap_cost(" ".join(x.strip() for x in once.splitlines()[3:-2])) == cost
+        assert _ir(once) == _ir(src)

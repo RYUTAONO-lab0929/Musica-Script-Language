@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T00:05:04+00:00",
+  "updated_at": "2026-12-09T00:38:32+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,19 +10,27 @@
   },
   "locks": [
     {
-      "issue": "#75 export follow-ups",
-      "worker": "compiler/export agent",
-      "branch": "fix/75-export-followups",
-      "started_at": "2026-12-09T00:05:04+00:00",
-      "heartbeat": "2026-12-09T00:05:04+00:00",
+      "issue": "#41 theory follow-ups (PR #110, changes requested)",
+      "worker": "theory agent",
+      "branch": "fix/41-theory-followups",
+      "started_at": "2026-12-09T00:38:32+00:00",
+      "heartbeat": "2026-12-09T00:38:32+00:00",
       "state": "in progress"
     },
     {
-      "issue": "#103 truncate identifiers in diagnostics",
-      "worker": "language agent",
-      "branch": "fix/103-truncate-identifiers",
-      "started_at": "2026-12-09T00:05:04+00:00",
-      "heartbeat": "2026-12-09T00:05:04+00:00",
+      "issue": "#57 spatial follow-ups",
+      "worker": "audio agent",
+      "branch": "fix/57-spatial-followups",
+      "started_at": "2026-12-09T00:38:32+00:00",
+      "heartbeat": "2026-12-09T00:38:32+00:00",
+      "state": "in progress"
+    },
+    {
+      "issue": "#107 export follow-ups 2",
+      "worker": "export agent",
+      "branch": "fix/107-export-followups",
+      "started_at": "2026-12-09T00:38:32+00:00",
+      "heartbeat": "2026-12-09T00:38:32+00:00",
       "state": "in progress"
     }
   ],
@@ -57,7 +65,10 @@
       "#32 part 1: demos 01-06 (PR #96)",
       "#32 part 2: demos 07-13 (PR #98) -> #32 closed",
       "#99 demo follow-ups (PR #102)",
-      "#78 size limits MS209/MS298 + diag dedup (PR #101)"
+      "#78 size limits MS209/MS298 + diag dedup (PR #101)",
+      "#75 export follow-ups (PR #105)",
+      "#103 diagnostic truncation + control-char escaping (PR #106)",
+      "#52 IMSLP polish + store lock (PR #109)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

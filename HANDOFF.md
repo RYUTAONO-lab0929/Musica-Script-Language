@@ -38,9 +38,10 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #75 export follow-ups (fix/75-export-followups): agent working.
-- #103 truncate long identifiers in diagnostics (fix/103-truncate-identifiers): agent working; filed from PR #101 review.
-- Recently merged: #32 demos 1-13 (PR #96, #98), #99 (PR #102), #78 (PR #101).
+- #41 theory follow-ups: PR #110, review requested changes (12-EDO label parse must not block frequency-only rules; serial repeated-note false positive). Agent fixing.
+- #57 spatial follow-ups (fix/57-spatial-followups): agent working.
+- #107 export follow-ups 2 (fix/107-export-followups): agent working; MEI schema validation is design-note only (no new dependency).
+- New follow-up issues filed this cycle: #107, #108, #111, #112.
 
 ## Host disk
 - Only ~0.6-1.0 GiB free on the Mac. Merged worktrees were removed; new agents are paused until the user frees space. Don't create extra clones/venvs; reviewers run read-only in the coder's worktree.

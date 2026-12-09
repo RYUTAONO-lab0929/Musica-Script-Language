@@ -1,7 +1,7 @@
 # Evidence — DoD 13/14: owned commercial plugins on the real machine (#48, #211)
 
 Date: 2026-12-09 · Machine: Apple Silicon (arm64), macOS 26.6 (build 25G70) · Python 3.12 · PyObjC 13.1 (`au` extra)
-Result: **DoD 14 done** (a licensed commercial AU effect rendered a MusicaScript piece through the
+Result: **DoD 14 done** (an owned (user-licensed) commercial AU effect rendered a MusicaScript piece through the
 sandboxed plugin path). **DoD 13 not done**: no installed AU instrument declares `sandboxSafe = true`.
 
 Ground rules for every run (the user's conditions): the plugins are the user's own installed ones; each

@@ -199,10 +199,32 @@ def _wrap_cost(text: str) -> int:
     return (len(text) - text.count(" ")) * max(_nesting(text), 1)
 
 
+def _closes_a_block_midway(text: str) -> bool:
+    """True when a `}` after the statement's leading ones closes a block opened before the
+    statement (e.g. `pan: 0.5 } part b on s { ... }`). The statement's lines are then not all
+    at its own block depth, which `_wrap` assumes."""
+    m = _masked(text)
+    depth = 0
+    for ch in m[_lead(m, "}") :]:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return True
+    return False
+
+
 def _wrap_statement(text: str, level: int) -> list[str]:
-    """`_wrap`, or the statement unwrapped on one line when it is too deep or too costly."""
+    """`_wrap`, or the statement unwrapped on one line when it is too deep, too costly, or
+    closes an enclosing block partway through (#139 review)."""
     one = [INDENT * level + text]
-    if _fits(text, level) or _nesting(text) > MAX_WRAP_NESTING or _wrap_cost(text) > WRAP_BUDGET:
+    if (
+        _fits(text, level)
+        or _nesting(text) > MAX_WRAP_NESTING
+        or _wrap_cost(text) > WRAP_BUDGET
+        or _closes_a_block_midway(text)
+    ):
         return one
     try:
         return _wrap(text, level, level)

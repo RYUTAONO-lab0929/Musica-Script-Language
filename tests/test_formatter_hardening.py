@@ -384,3 +384,42 @@ def test_whole_sources_on_one_line_are_idempotent(
         out = format_source(one)
         assert format_source(out) == out, path
         assert _ir(out) == _ir(src), path
+
+
+def test_block_closed_partway_through_a_line_is_idempotent() -> None:
+    # #139 review (N3): a `}` partway through a line closes the enclosing block, so the rest
+    # of the line is not at the statement's block depth; such a statement stays unwrapped
+    notes = ", ".join(f"{n}4:1b" for n in "CDEFGAB") + ", C5:1b, D5:1b, E5:1b, F5:1b, G5:1b"
+    src = (
+        'piece "x" {\n  instrument s = synth.sine()\n  part a on s {\n    at 0s: seq [C4:1b]\n'
+        f"    pan: 0.5 }} part b on s {{ at 0s: seq [{notes}] vel 0.5 }}\n}}\n"
+    )
+    out = format_source(src)
+    assert f"    pan: 0.5 }} part b on s {{ at 0s: seq [{notes}] vel 0.5 }}\n" in out
+    assert format_source(out) == out
+    assert _ir(out) == _ir(src)
+
+
+@pytest.mark.parametrize("width", [100, 30, 8])
+def test_runs_of_lines_joined_onto_one_line_are_idempotent(
+    width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # collapse fuzz: random runs of consecutive lines (comments dropped) joined onto one line,
+    # so blocks open and close partway through lines; seeded, so the cases are fixed
+    monkeypatch.setattr(fmt, "WIDTH", width)
+    rng = random.Random(139)
+    for path in SOURCES:
+        src = path.read_text(encoding="utf-8")
+        lines = [fmt._split_code_comment(line)[0] for line in src.split("\n")]
+        ref = _ir(src)
+        for _ in range(4):
+            out_lines: list[str] = []
+            i = 0
+            while i < len(lines):
+                n = rng.choice([1, 1, 2, 3, 5, 8])
+                out_lines.append(" ".join(lines[i : i + n]))
+                i += n
+            joined = "\n".join(out_lines)
+            once = format_source(joined)
+            assert format_source(once) == once, (path, joined)
+            assert _ir(once) == ref, path

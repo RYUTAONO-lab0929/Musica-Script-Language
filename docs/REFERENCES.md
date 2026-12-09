@@ -9,7 +9,7 @@ format is `schemas/reference-dossier-0.1.0.json`, and the code is `musicascript.
 
 Related issues: #154 (this format and the store), #155 (corpus index), #156 (dossier builder
 with web research and user files), #157 (agent integration and provenance), and #158
-(Obsidian vault view, planned).
+(Obsidian vault view, [OBSIDIAN.md](OBSIDIAN.md)).
 
 ## Where the library lives
 
@@ -78,6 +78,16 @@ Rules by kind:
 
 `corpus_piece` is deliberately generic (a dataset id, a relative path and features). The
 corpus index (#155) fills it without this package depending on that one.
+
+### Dataset ids and MANIFEST names
+
+The corpora `MANIFEST.json`, and the corpus index (#155) that is keyed by it, name a source
+with `/` (`dcml/bach_solo`). A dataset id cannot contain `/`. The single rule is
+`models.dataset_id_matches(id, name)`. An id names a source if it equals the name, or if it
+equals the name with every `/` written as `-`, `_` or `.` (so `dcml-bach_solo` matches).
+Several names can match one id: `a/b_c` and `a_b/c` both give `a_b_c`. Callers must treat
+that as ambiguous. The Obsidian export then leaves the dataset unlinked and prints a
+warning. Use `-` when you write a new id.
 
 ### No absolute local paths
 
@@ -148,6 +158,7 @@ musica ref add-item items.json --dossier dos-...    # JSON object or array; '-' 
 musica ref add-item items.json                      # shared pool only
 musica ref list [--json] [--items]
 musica ref show dos-... | ref-...                   # validated JSON
+musica ref export-obsidian --vault PATH [--corpora DIR] [--prune]  # docs/OBSIDIAN.md
 ```
 
 Items in `add-item` input may leave out `id`; it is derived. If an `id` is given, it is
@@ -166,13 +177,23 @@ Exit codes:
 Validation errors are printed one per line as `error: <label>: <field>: <message>`,
 without the input values; long field paths are shortened.
 
-## Browsing as notes (#158, planned)
+## Browsing as notes (#158)
 
-A read-only Obsidian export over this store is planned for #158 and is not part of this
-format version. The format is ready for it:
+`musica ref export-obsidian --vault PATH [--corpora CORPORA_ROOT] [--prune]` writes a
+read-only Obsidian vault over this store. The details are in [OBSIDIAN.md](OBSIDIAN.md).
 
-- `slug` (the id) is a stable, filesystem-safe note name;
-- `display_title` gives a readable heading;
-- `request.composer`, item `composer` and `source.dataset` are plain fields that can become
-  `[[wikilinks]]`, and `safe_slug()` makes such names link-safe;
-- `generated` separates machine-written items from the user's own.
+- Every dossier becomes `参考資料/<dossier id>.md`, and every item (in a dossier or only in
+  the shared pool) becomes `参考資料/items/<item id>.md`. The note names are the ids (`slug`),
+  and `display_title` is the heading and the alias.
+- `request.composer`, item `composer` and `source.dataset` become `[[wikilinks]]` to the
+  composer and dataset notes. Composer names go through the normalisation in
+  `references/data/composers.yaml`. A dataset id is matched to a MANIFEST name by the
+  rule in [Dataset ids and MANIFEST names](#dataset-ids-and-manifest-names). An ambiguous
+  id is left unlinked, with a warning.
+- The licence flags, and for a dossier the items that set each one, are in the front matter
+  and the body. Web facts keep their URL, retrieval date and quote.
+- With `--corpora`, the dataset, composer, era, licence and home notes are rebuilt from
+  `MANIFEST.json` as well. The eras are coarse conventional groupings.
+- Only notes with `generated: true` in their front matter are ever rewritten or pruned.
+  `generated` on an *item* (machine-written or not) is shown as `written_by` and is a
+  different thing.

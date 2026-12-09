@@ -541,9 +541,75 @@ def test_hz_device_arguments_are_not_pitch_bounded() -> None:
         ("at 0b: transpose(seq [1hz:1b], -12000c)", "Hz must be >= 0.001 and < 24000 Hz"),
     ],
 )
-def test_ms240_names_the_open_bounds(body: str, fragment: str) -> None:
+def test_ms240_names_the_half_open_bounds(body: str, fragment: str) -> None:
     d = check_source(BASE.format(decl="", body=body))
     assert d[0].code == "MS240" and fragment in d[0].message
+
+
+def test_invert_accepts_a_hz_axis() -> None:
+    """#146: a Hz axis (a call argument, so a Quantity, not a HzPitch) works like a note."""
+    by_hz = notes(comp("at 0b: invert(seq [C4:1b, E4:1b], 440hz)"))
+    by_note = notes(comp("at 0b: invert(seq [C4:1b, E4:1b], A4)"))
+    assert [n.freq for n in by_hz] == pytest.approx([n.freq for n in by_note])
+    assert by_hz[0].freq == pytest.approx(440.0**2 / 261.6255653005986)  # A4^2 / C4
+    # the same Quantity reaches a pitch position through a def parameter or a def result
+    ir = comp(
+        "at 0b: hit(440hz) at 2b: invert(seq [C4:1b], ax())",
+        decl="def hit(p) = seq [p:1b] def ax() = 440hz",
+    )
+    assert [n.freq for n in notes(ir)] == pytest.approx([440.0, by_hz[0].freq])
+
+
+@pytest.mark.parametrize("axis", ["0hz", "-5hz", "0.0005hz", "24000hz"])
+def test_invert_hz_axis_has_the_pitch_bounds(axis: str) -> None:
+    """#146: the axis never sounds, but it gets the pitch bounds anyway: an axis outside
+    [0.001, 24000) Hz reflects every valid pitch out of that range, so nothing is lost and the
+    error points at the axis instead of at each resulting note."""
+    d = check_source(BASE.format(decl="", body=f"at 0b: invert(seq [C4:1b], {axis})"))
+    assert [x.code for x in d] == ["MS240"]
+    assert "must be >= 0.001 and < 24000 Hz" in d[0].message
+
+
+def test_invert_axis_with_a_wrong_unit_is_ms241() -> None:
+    d = check_source(BASE.format(decl="", body="at 0b: invert(seq [C4:1b], 7st)"))
+    assert [x.code for x in d] == ["MS241"] and "got unit 'st'" in d[0].message
+
+
+@pytest.mark.parametrize(
+    ("decl", "message"),
+    [
+        ("tuning edo(12, a4: 440hz, tonic: 0hz)", "tonic must be >= 0.001 Hz, got 0 Hz"),
+        ("tuning edo(12, a4: 440hz, tonic: -5hz)", "tonic must be >= 0.001 Hz, got -5 Hz"),
+        ("tuning edo(12, tonic: 0.0005hz)", "tonic must be >= 0.001 Hz, got 0.0005 Hz"),
+        ("tuning edo(12, a4: 0.001hz, tonic: C0)", "tonic must be >= 0.001 Hz, got 3.71627e-05"),
+        ("tuning edo(12, a4: 0hz)", "a4 must be >= 0.001 Hz, got 0 Hz"),
+        ("tuning cents([0, 700], a4: -3hz)", "a4 must be >= 0.001 Hz, got -3 Hz"),
+    ],
+)
+def test_tuning_reference_frequencies_are_ms210(decl: str, message: str) -> None:
+    """#146: a4/tonic of 0 or below compiled (tonic) or leaked pydantic's text (a4)."""
+    d = check_source(BASE.format(decl=decl, body="at 0b: seq [^0:1b]"))
+    # with a4: 0.001hz the default ^0 (C4, about 0.0006 Hz) is also below the pitch floor
+    assert d[0].code == "MS210" and {x.code for x in d} <= {"MS210", "MS240", "MS302"}
+    assert d[0].message.startswith(message)
+    assert "validation error" not in d[0].message and "pydantic" not in d[0].message
+    with pytest.raises(MusicaError):
+        compile_source(BASE.format(decl=decl, body="at 0b: seq [^0:1b]"))
+
+
+def test_tuning_references_have_no_upper_bound() -> None:
+    """A reference need not sound: only the pitches built from it are range-checked."""
+    ir = comp("at 0b: seq [^-24:1b]", decl="tuning edo(12, tonic: 30000hz)")
+    assert ir.tuning.tonic_hz == 30000.0
+    assert notes(ir)[0].freq == pytest.approx(7500.0)
+
+
+def test_validation_text_drops_pydantic_boilerplate() -> None:
+    try:
+        MusicIR.model_validate({})
+    except ValueError as e:
+        text = C._validation_text(e)
+    assert "errors.pydantic.dev" not in text and "\n" not in text and "title:" in text
 
 
 CENTS_HUGE = "0, " + ", ".join(str(1300000 + i) for i in range(11))

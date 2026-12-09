@@ -123,10 +123,12 @@ class _Ctx:
             entry["automation_step_frames"] = res.automation_step
         if role == "instrument":
             entry.update(res.midi)
-            # The plan is deterministic, so the parent recomputes this count itself rather
-            # than trusting (or extending) the worker's allow-listed result (#205).
+            # The plan is deterministic, so the parent recomputes this count itself and
+            # never reports the worker's (allow-listed, validated) value (#205, #212).
+            entry.pop("dropped_notes", None)
             notes: list[NoteSpec] = kw.get("notes") or []  # type: ignore[assignment]
-            dropped = plan_midi(notes, self.sr, self.n).dropped_notes
+            plan = plan_midi(notes, self.sr, self.n)
+            dropped = plan.dropped_notes
             if dropped:
                 entry["dropped_notes"] = dropped
                 self.warn(
@@ -149,6 +151,15 @@ class _Ctx:
                     f"written pitch only on a {MULTICHANNEL_REQUIREMENT} that receives on "
                     "every channel (no MPE configuration message is sent; set the instrument "
                     "to MPE or multi-channel mode)"
+                )
+            if plan.shared_notes:  # recomputed here too, like dropped_notes
+                entry["shared_notes"] = plan.shared_notes
+                self.warn(
+                    f"plugin instrument '{dev.id}': {plan.shared_notes} note(s) share a MIDI "
+                    "channel with another sounding note at the same pitch bend (free member "
+                    "channels ran short or were kept for microtonal notes); their pitch is right, "
+                    "but MPE synths that play each member channel monophonically cut the earlier "
+                    "note when the next one starts"
                 )
         self.plugins.append(entry)
         return res

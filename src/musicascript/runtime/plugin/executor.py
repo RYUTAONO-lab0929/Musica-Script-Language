@@ -184,6 +184,7 @@ def run_job(job: Job, backend: PluginBackend) -> JobResult:
                 "microtonal_notes": plan.microtonal_notes,
                 "overlapping_bent_notes": plan.overlapping_bent_notes,
                 "stolen_voices": plan.stolen_voices,
+                "dropped_notes": plan.dropped_notes,
                 "retriggered_notes": plan.retriggered_notes,
                 "skipped_silent_notes": plan.skipped_silent_notes,
                 "channels_used": plan.channels_used,

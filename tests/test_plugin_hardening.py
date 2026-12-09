@@ -202,12 +202,13 @@ def test_single_channel_plan_is_unchanged_when_overlaps_are_12edo() -> None:
 def test_overlapping_microtonal_note_gets_its_own_channel() -> None:
     notes = [NoteSpec(0, 1, 440.0, 1), NoteSpec(0, 1, Q, 1), NoteSpec(0, 1, 659.2551, 1)]
     plan = plan_midi(notes, 1000, 2000)
-    # 12-EDO notes go to a member channel too (channel 1 stays empty) and share it
-    assert sorted(_chs(plan, 0x90)) == [1, 1, 2]
-    assert _chs(plan, 0xE0) == [2]  # only the microtonal note's channel is bent
-    assert plan.overlapping_bent_notes == 1 and plan.channels_used == [2, 3]
-    first_bend = next(i for i, m in enumerate(plan.messages) if m.data[0] == 0xE2)
-    assert any(m.data[0] == 0xB2 for m in plan.messages[:first_bend])  # RPN 0 first
+    # 12-EDO notes go to a member channel too (channel 1 stays empty); with channels free
+    # each note gets its own (#212)
+    assert sorted(_chs(plan, 0x90)) == [1, 2, 3]
+    (bent,) = _chs(plan, 0xE0)  # only the microtonal note's channel is bent
+    assert plan.overlapping_bent_notes == 1 and plan.channels_used == [2, 3, 4]
+    first_bend = next(i for i, m in enumerate(plan.messages) if m.data[0] == 0xE0 | bent)
+    assert any(m.data[0] == 0xB0 | bent for m in plan.messages[:first_bend])  # RPN 0 first
     _check_bends(plan, notes, 1000, 2000)
 
 
@@ -549,6 +550,46 @@ def _random_notes(rng: random.Random) -> list[NoteSpec]:
         dur = rng.choice([0.0, 0.25, 1.0, rng.uniform(0, 3)])
         notes.append(NoteSpec(start, dur, freq, rng.choice([1.0, 0.5, 0.0, 0.01])))
     return notes
+
+
+def _on_channels(plan, frame: int) -> dict[int, list[int]]:  # type: ignore[no-untyped-def]
+    """Channel (0-based) -> keys of the note-ons sent on `frame`."""
+    out: dict[int, list[int]] = {}
+    for m in plan.messages:
+        if m.data[0] & 0xF0 == 0x90 and m.frame == frame:
+            out.setdefault(m.data[0] & 0x0F, []).append(m.data[1])
+    return out
+
+
+@pytest.mark.parametrize("size", [2, 7, 13, len(EXTRA_CHANNELS)])
+def test_12edo_chord_gets_one_channel_per_note_while_channels_are_free(size: int) -> None:
+    """#212: MPE synths that play member channels monophonically cut shared notes. Two
+    overlapping microtonal notes make the plan multi-channel; the later 12-EDO chord of up
+    to 14 notes, with every member channel free and no microtonal note to come, gets one
+    channel per note."""
+    notes = [NoteSpec(0.0, 0.5, _cents(300, 20), 1), NoteSpec(0.0, 0.5, _cents(500, -30), 1)]
+    notes += [NoteSpec(1.0, 1.0, 110 * 2 ** (i / 12), 1) for i in range(size)]
+    plan = plan_midi(notes, 100, 300)
+    chord = _on_channels(plan, 100)
+    assert len(chord) == size and all(len(keys) == 1 for keys in chord.values())
+    assert 0 not in chord and plan.stolen_voices == plan.dropped_notes == 0
+    _check_bends(plan, notes, 100, 300)
+
+
+def test_12edo_notes_share_only_under_pressure() -> None:
+    """#212: 13 12-EDO notes and 3 microtonal notes with their own bends on one frame. The
+    12-EDO notes take free channels only while more are free than the 3 microtonal notes
+    still to come need, then share; each microtonal note still gets a channel of its own."""
+    notes = [NoteSpec(0.0, 1.0, 110 * 2 ** (i / 12), 1) for i in range(13)]  # keys 45-57
+    notes += [NoteSpec(0.0, 1.0, _cents(880 * 2 ** (i / 12), 10 + 10 * i), 1) for i in range(3)]
+    plan = plan_midi(notes, 100, 300)
+    assert plan.stolen_voices == plan.dropped_notes == 0
+    chans = _on_channels(plan, 0)
+    micro = {c for c, keys in chans.items() if keys[0] >= 81}
+    assert len(micro) == 3 and all(len(chans[c]) == 1 for c in micro)
+    assert len(chans) == len(EXTRA_CHANNELS)  # 11 channels for 13 12-EDO notes: 2 share
+    assert sum(len(chans[c]) for c in chans if c not in micro) == 13
+    _check_bends(plan, notes, 100, 300)
 
 
 def test_random_plans_never_hang_or_mistune() -> None:
@@ -920,3 +961,54 @@ def test_no_dropped_notes_entry_when_nothing_is_dropped(
 ) -> None:
     res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(_fake()))
     assert "dropped_notes" not in res.report["plugins"][0]  # type: ignore[index]
+
+
+def test_worker_dropped_notes_is_validated_and_never_reported(
+    tmp_path: Path,
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    """#212: `dropped_notes` is in the worker's midi allow-list and validated like the other
+    counts, but the report always carries the parent's own recomputed value."""
+    for i, bad in enumerate((-1, 10**12, True, "3", 2.0, None)):
+        (tmp_path / str(i)).mkdir()
+        d = _tampered(tmp_path / str(i), {"status": "ok", "backend": "x", "parameters": [],
+                                            "midi": {"dropped_notes": bad}})  # fmt: skip
+        assert SubprocessExecutor()._collect(d, _job(), 0).midi == {}
+    (tmp_path / "ok").mkdir()
+    d = _tampered(tmp_path / "ok", {"status": "ok", "backend": "x", "parameters": [],
+                                    "midi": {"dropped_notes": 7}})  # fmt: skip
+    assert SubprocessExecutor()._collect(d, _job(), 0).midi == {"dropped_notes": 7}
+
+    class Lying(InProcessExecutor):
+        """A worker that reports a wrong (but well-formed) count."""
+
+        def run(self, job, timeout):  # type: ignore[no-untyped-def]
+            res = super().run(job, timeout)
+            if job.role == "instrument":
+                res.midi["dropped_notes"] = 999_999_999
+            return res
+
+    res = render(_ir(registry["id"]), sr=22050, executor=Lying(_fake()))
+    assert "dropped_notes" not in res.report["plugins"][0]  # type: ignore[index]
+    k = len(EXTRA_CHANNELS)
+    events = [NoteEvent(start=0.0, dur=0.8, freq=nt.freq, velocity=1.0) for nt in _distinct(k + 2)]
+    res = render(_ir(registry["id"], events=events), sr=22050, executor=Lying(_fake()))
+    assert res.report["plugins"][0]["dropped_notes"] == 2  # type: ignore[index]
+
+
+def test_shared_member_channels_are_reported_and_warned(
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    """#212: when free member channels run short, notes with one bend share a channel; the
+    report counts them and the warning names the monophonic-MPE caveat."""
+    k = len(EXTRA_CHANNELS)
+    events = [NoteEvent(start=0.0, dur=0.8, freq=nt.freq, velocity=1.0) for nt in _distinct(k - 1)]
+    # two 12-EDO notes and 13 bends on one frame: the 12-EDO notes must share one channel
+    events += [NoteEvent(start=0.0, dur=0.8, freq=f, velocity=1.0) for f in (110.0, 130.8128)]
+    res = render(_ir(registry["id"], events=events), sr=22050, executor=InProcessExecutor(_fake()))
+    inst = res.report["plugins"][0]  # type: ignore[index]
+    assert inst["shared_notes"] == 1 and "dropped_notes" not in inst
+    warnings = res.report["warnings"]
+    assert any("cut the earlier note" in w for w in warnings)  # type: ignore[union-attr]
+    plain = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(_fake()))
+    assert "shared_notes" not in plain.report["plugins"][0]  # type: ignore[index]

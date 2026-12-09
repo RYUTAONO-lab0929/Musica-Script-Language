@@ -30,6 +30,7 @@ MIDI_COUNTS = (
     "microtonal_notes",
     "overlapping_bent_notes",
     "stolen_voices",
+    "dropped_notes",  # validated like the others; the renderer reports its own count (#212)
     "retriggered_notes",
     "skipped_silent_notes",
 )

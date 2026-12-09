@@ -15,8 +15,14 @@ Channel policy (works with single-channel and omni/mono-timbral instruments firs
   or MPE-capable); the report counts overlapping microtonal notes as
   `overlapping_bent_notes`. Multi-timbral instruments play every note at the same pitch.
 - Member channel choice: a free channel (least recently used first) or a sounding channel
-  that is already bent to the same value (it then plays more than one note); 12-EDO notes
-  prefer the shared channel, so free channels are left to microtonal notes. Else a voice is
+  that is already bent to the same value (it then plays more than one note). Microtonal
+  notes take a free channel first. A 12-EDO note (bend 8192) takes a free channel while
+  more are free than the reserve, and shares a sounding 8192 channel only under pressure
+  (#212). The reserve is the number of distinct bends among microtonal notes that are
+  still to be placed and start before this note ends: the notes that could need a free
+  channel while this one holds it. A 12-EDO note that shares picks the sounding channel
+  that ends last. A shared channel plays several notes, which MPE synths that play member
+  channels monophonically cut short (`shared_notes`). Else a voice is
   stolen (`stolen_voices`): its notes end when the new one starts. Only voices that started
   on an earlier frame are stolen: a note-off on the frame of its own note-on would sort
   before the note-on and leave the note hanging (#205). If every busy channel started on
@@ -35,6 +41,7 @@ Channel policy (works with single-channel and omni/mono-timbral instruments firs
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from musicascript.tuning import log2_ratio
@@ -63,6 +70,9 @@ class MidiPlan:
     stolen_voices: int = 0
     dropped_notes: int = 0  # not sent: no voice left, or merged into an identical note
     retriggered_notes: int = 0
+    # multi-channel plans: notes sent on a member channel where another note still sounds
+    # (same bend); MPE synths that play member channels monophonically cut them (#212)
+    shared_notes: int = 0
     skipped_silent_notes: int = 0
     channels_used: list[int] = field(default_factory=list)  # 1-based, as musicians count
 
@@ -171,15 +181,43 @@ def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
     def same_start(ch: int, x: _Note) -> _Voice | None:
         return next((v for v in voices[ch] if v.key == x.key and v.on == x.on), None)
 
-    def member_channel(x: _Note, want: int) -> int | None:
+    # positions (in `ns`) and bends of the microtonal notes, for the 12-EDO reserve (#212)
+    micro_at = [i for i, x in enumerate(ns) if abs(x.cents) > TOLERANCE_CENTS]
+    micro_bend = {i: _bend_value(ns[i].cents) for i in micro_at}
+
+    def reserve(i: int, x: _Note, limit: int) -> int:
+        """Distinct bends of microtonal notes after position `i` that start before `x` ends.
+
+        These are the only notes that could need a free channel while `x` holds one (notes
+        that start after `x.off` find its channel free again). Counting stops at `limit`,
+        the number of free channels: more cannot change the decision."""
+        seen: set[int] = set()
+        for j in micro_at[bisect_right(micro_at, i) :]:
+            if ns[j].on >= x.off or len(seen) >= limit:
+                break
+            seen.add(micro_bend[j])
+        return len(seen)
+
+    def member_channel(i: int, x: _Note, want: int) -> int | None:
         """A member channel for `x`, ending (stealing) voices if needed; None: no voice."""
         # a channel already bent to the same value can be shared: no note is cut short
         share = [c for c in EXTRA_CHANNELS if bend[c] == want and not same_start(c, x)]
         share = [c for c in share if voices[c]]
         free = [c for c in EXTRA_CHANNELS if last_off[c] <= x.on]
-        # 12-EDO notes need no bend of their own: they share first and leave free channels
-        # to microtonal notes; microtonal notes take a free channel first
-        for cands in [share, free] if want == 8192 else [free, share]:
+        # Microtonal notes take a free channel first. A 12-EDO note needs no bend of its
+        # own, so it could always share; but sharing makes MPE synths that play member
+        # channels monophonically cut the shared note (#212). It therefore takes a free
+        # channel while more are free than the upcoming microtonal notes could need
+        # (`reserve`), and shares only under that pressure. The reserve counts each bend
+        # once, because microtonal notes with one bend can share a channel with each other.
+        roomy = want == 8192 and len(free) > reserve(i, x, len(free))
+        if want == 8192 and share and not roomy:
+            # share the channel that sounds longest: the shared note then keeps a channel
+            # busy past the reserve's window as rarely, and as briefly, as possible
+            return min(
+                share, key=lambda c: (any(v.key == x.key for v in voices[c]), -last_off[c], c)
+            )
+        for cands in [free, share]:
             if cands:
                 return min(
                     cands,
@@ -203,7 +241,7 @@ def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
         voices[ch] = []
         return ch
 
-    for x in ns:
+    for i, x in enumerate(ns):
         micro = abs(x.cents) > TOLERANCE_CENTS
         plan.microtonal_notes += micro
         want = _bend_value(x.cents) if micro else 8192
@@ -211,7 +249,7 @@ def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
             voices[c] = [v for v in vs if v.off > x.on]
         if multichannel:
             plan.overlapping_bent_notes += micro and x.overlaps
-            found = member_channel(x, want)
+            found = member_channel(i, x, want)
             if found is None:
                 continue
             ch = found
@@ -233,6 +271,7 @@ def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
             end(ch, v, x.on)
             voices[ch].remove(v)
             plan.retriggered_notes += 1
+        plan.shared_notes += multichannel and bool(voices[ch])
         events.append((x.on, 3, bytes([0x90 | ch, x.key, x.vel])))
         voices[ch].append(_Voice(x.on, x.off, x.key, note_off(ch, x.key, x.off)))
         used.add(ch)

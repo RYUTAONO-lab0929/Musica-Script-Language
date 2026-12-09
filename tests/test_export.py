@@ -983,8 +983,7 @@ def test_mei_self_check_passes_on_written_output() -> None:
     assert data is not None and res.status == "written"
     assert check_mei(data) == []
     assert res.details["validation"] == VALIDATION
-    assert "not validated against the MEI RelaxNG schema at export time" in VALIDATION
-    assert "validated against the MEI 5.0 RelaxNG schema in" in VALIDATION
+    assert "not validated against the MEI RelaxNG schema" in VALIDATION
 
 
 def _mutated_mei(edit: str) -> bytes:

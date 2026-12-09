@@ -4,10 +4,8 @@
 octave and an accidental from double flat to double sharp, i.e. the piece's notes are on the
 12-semitone grid (A4 = 440 Hz) within 0.5 cent. Microtonal pieces are skipped with a reason
 (MusicXML keeps their exact deviations instead). The output is parsed back and checked by
-`check_mei`: well-formed XML plus a structural self-check of what this writer emits. Exports are
-not validated against the MEI RelaxNG schema at run time; the test suite validates the writer's
-output (every demo that exports MEI plus edge cases) against the official MEI 5.0 `mei-all.rng`,
-vendored in `third_party/mei-5.0/` (tests/test_mei_schema.py, #107).
+`check_mei`: well-formed XML plus a structural self-check of what this writer emits. It is not
+validated against the MEI RelaxNG schema (not bundled; see docs/ARCHITECTURE.md, Export).
 """
 
 from __future__ import annotations
@@ -26,9 +24,7 @@ _DUR = {"whole": "1", "half": "2", "quarter": "4", "eighth": "8", "16th": "16", 
 _ACCID = {1: "s", -1: "f", 2: "x", -2: "ff"}
 VALIDATION = (
     "well-formed XML and a structural self-check (MEI namespace, element nesting, staff and "
-    "measure numbering, attribute values); not validated against the MEI RelaxNG schema at "
-    "export time (the writer's output is validated against the MEI 5.0 RelaxNG schema in "
-    "MusicaScript's test suite)"
+    "measure numbering, attribute values); not validated against the MEI RelaxNG schema"
 )
 _PNAMES = frozenset("abcdefg")
 _TIES = frozenset("imt")
@@ -77,11 +73,9 @@ def to_mei(score: Score, ir: MusicIR, warnings: list[str] | None = None) -> byte
     fd = _sub(head, "fileDesc")
     ts = _sub(fd, "titleStmt")
     _sub(ts, "title", score.title)
-    # MEI 5.0 requires <pubStmt> but does not allow <annot> in it; the provenance note
-    # belongs in <notesStmt>, which follows <pubStmt> in <fileDesc> (#107).
-    _sub(fd, "pubStmt")
+    ps = _sub(fd, "pubStmt")
     _sub(
-        _sub(fd, "notesStmt"),
+        ps,
         "annot",
         f"Exported by MusicaScript from Music IR {ir.schema_version}; "
         f"source sha256 {ir.provenance.source_sha256}; seed {ir.seed}",
@@ -187,7 +181,8 @@ def check_mei(data: bytes) -> list[str]:
             if tag != "note":
                 continue
             # the writer's own octave range (score.OCTAVE_RANGE, #137; notes outside it are
-            # left out of the score); MEI 5.0's data.OCTAVE is the same 0..9 (#107)
+            # left out of the score). Whether MEI's schema allows exactly this range is not
+            # checked until schema validation exists [verify] (docs/ARCHITECTURE.md, Export)
             if el.get("pname") not in _PNAMES or el.get("oct") not in _OCTS:
                 errs.append(f"<note> has pitch {el.get('pname')!r}/{el.get('oct')!r}")
             for a in ("accid", "accid.ges"):

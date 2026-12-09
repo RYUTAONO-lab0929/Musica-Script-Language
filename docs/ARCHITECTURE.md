@@ -105,12 +105,11 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
   整形式 XML、MEI 名前空間、`<mei>` → `<meiHead>` + `<music>`、staffDef と各小節の staff の番号の一致、小節番号の連番、
   `pname` / `oct` / `dur`（和音の中の音には無い）/ `dots` / `accid` / `accid.ges` / `tie` の値。不合格なら MEI を書かず failed
   にする（ライターのバグを外へ出さない）。`oct` はライターの範囲 0..9 に入っていることを見る（下記）。
-  MEI 5.0 スキーマの `data.OCTAVE` も 0..9（nonNegativeInteger, maxInclusive 9。同梱の `mei-all.rng` で確認, #107）。
-  エクスポート時の検証は自己検査まで。RelaxNG スキーマ検証はテストで行う（下記「MEI スキーマ検証」）。
+  MEI スキーマが許すオクターブの範囲そのものは確認していない **[verify]**（RelaxNG 検証ができるまで）。
 - オクターブの範囲（#137）: 楽譜に書けるのは記譜オクターブ 0..9（C0 ≈ 16.35 Hz 〜 B9 ≈ 15804 Hz、4 = 中央 C から始まる
   オクターブ）の音だけ。根拠は MusicXML XSD の `octave` 型（xs:integer 0..9）。ローカルで確認できたのは music21 10.5.2 に
   同梱の `music21/musicxml/musicxml.xsd`（"Version 2.0 Strict Beta 1", 2008）で、ライターが宣言する MusicXML 4.0 の XSD は
-  手元に無い **[verify]**。MEI も同じ範囲を使う（MEI 5.0 の `data.OCTAVE` は 0..9、上記）。範囲外の音は楽譜（共有レイアウト
+  手元に無い **[verify]**。MEI も同じ範囲を使う（MEI 側の範囲は上記のとおり **[verify]**）。範囲外の音は楽譜（共有レイアウト
   `score.py`）から外し（その時間は休符になる）、数と最初の 3 個（トラック・時刻・周波数・オクターブ）を MusicXML / MEI の
   警告に出し、`details.notes_out_of_octave_range` に数を残す（範囲外の音が無い曲のレポートは以前と同じ）。形式ごと
   スキップするより、書ける音を残して外した音を数えて示すほうが正直で役に立つ（MIDI がキー 0..127 の外の音を数えて
@@ -123,6 +122,7 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
   全形式の前に走る楽譜構築が 20 秒以上かかった。楽譜側（`score._meter`）で拍子の分子を 1..255（言語の MS215、MIDI 拍子
   記号の 1 バイトと同じ）に制限し、範囲外は他の記譜できない拍子と同じく警告して 4/4 の枠を使う。IR モデルには入れない:
   0.6.0 で有効な文書を無効にせず、IR の版を変えなくて済むため。
+  MEI RelaxNG スキーマ検証はまだしない（下記「MEI スキーマ検証（設計メモ, #107）」）。
 - 音価の分割は拍子の拍に合わせる（`score.spell_span`）: 複合拍子（6/8・9/8・12/8・6/4 など）は付点音価が 1 拍、
   それ以外は分母の音価が 1 拍。拍の途中から始まる音価は次の拍でタイ分割し（6/8 で 2〜5 個目の 8 分は 4 分 + 8 分の
   タイ）、まるごとの拍はひとつの音価にまとめられるならまとめる。4 拍以上の小節では小節の中央をまたげるのは
@@ -158,27 +158,21 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
   絶対パスは含めない。
 - music21 は必須依存にしない。インストールされていれば MusicXML の music21 解析テストが走る（無ければ skip）。
 
-### MEI スキーマ検証（#107）
+### MEI スキーマ検証（設計メモ, #107）
 
-MEI 出力は公式の MEI 5.0 RelaxNG スキーマ（`mei-all.rng`）に対してテストで検証する（`tests/test_mei_schema.py`）。
+いまの MEI 出力は上記の自己検査まで。ライターが書く `meiversion="5.0"` に対応する MEI の RelaxNG スキーマに対する検証は
+次のどちらかで行う（未決、#107 は開いたまま）。以下でスキーマのファイル名・配布形態・ツールの使い方など記憶に基づく点は
+**[verify]**（docs/RESEARCH.md の規約）で、取得時に一次資料で確かめる。
 
-- スキーマ: music-encoding/music-encoding の GitHub リリース `v5.0` の `MEI_Schemata_v5.0.zip` から `mei-all.rng`
-  （1.4 MB、無改変）を `third_party/mei-5.0/` に同梱。ライセンスは ECL-2.0（スキーマ冒頭の注記とリポジトリの LICENSE）。
-  出所 URL・タグ・SHA-256・ライセンス文は同ディレクトリの README / NOTICE / LICENSE-ECL-2.0.txt、`docs/DATA_PROVENANCE.md`
-  の SRC-MEI-5.0-RNG。テストは SHA-256 を照合する。`MUSICASCRIPT_MEI_RNG` で別のローカルコピーを指定できる。
-- 検証器: `xmllint --relaxng`（libxml2）。Python の依存は増やさない（`lxml` は依存に無い）。`xmllint` が無ければ skip。
-  CI（ubuntu）では `MUSICASCRIPT_REQUIRE_MEI_VALIDATION=1` で、無いときは skip ではなく失敗にする（緑 = 実際に検証した）。
-  スキーマのコンパイルに約 0.5 秒かかるので、全文書を 1 回の `xmllint` にまとめる。
-- 対象: MEI を書く全デモ IR（`demos/*/ir.json`）と `tests/fixtures/ir/`、および対象を絞った例（重嬰・重変記号、
-  タイ（小節線越え・`accid.ges`）、付点、休符・小節休符、和音、複数 layer、複数 staff とヘ音記号、6/8、テンポランプの
-  accel. 表示、オクターブ 0 と 9、XML に使えない文字を含む題名、連符（下記）。微分音の曲は MEI をスキップするので
-  対象外（スキップ理由をテストで確かめる）。検証が生きていることは、壊した文書が不合格になるテストで確かめる。
-- 最初の検証で見つかった不合格は 1 種類: `<pubStmt>` の中の `<annot>`（MEI 5.0 の pubStmt は annot を許さない）。
-  出典の注記を `<fileDesc>` の `<notesStmt><annot>` へ移し、`<pubStmt/>` は空にした（必須要素で、空は有効）。
-- 表せないもの: 連符は書かない（32 分音符グリッドへの量子化、上記 MusicXML と同じ）ので、連符のある曲の MEI は
-  量子化後のリズムとして有効。MEI の `<tuplet>` を書く機能は無い。
-- エクスポート時の検証はしない: 外部プロセスの起動とスキーマのコンパイルで 1 回 0.5 秒かかり、`xmllint` の有無で
-  結果が変わるため。レポートの `validation` 欄はそのことを書く。
+| 案 | 内容 | 長所 | 短所 |
+|---|---|---|---|
+| A. 任意の開発依存 + 同梱スキーマ | `lxml` を dev/test 依存（実行時依存にはしない）に追加し、MEI の RelaxNG スキーマ（ファイル名・版の対応は **[verify]**）を版を固定して `tests/data/` などに置く。出所・版を `docs/DATA_PROVENANCE.md` に 1 行記録。ライセンスは取得時に一次資料から確認して DATA_PROVENANCE に記録する（未確認）。`lxml` が無ければテストは skip | CI で毎回、実際のスキーマに対して検証できる。回帰を自動で捕まえる | 依存とスキーマファイルが増える。スキーマ更新時に手で差し替え・再記録が要る。ネットワークで取りに行かない（同梱のみ） |
+| B. 手動確認の手順書 | 依存を増やさず、リリース前などに人が RelaxNG 検証器（例: `jing`、`xmllint --relaxng` **[verify]**）で代表的な出力を検証する手順を文書化 | 依存もファイルも増えない | 自動化されず、忘れる・古くなる。CI の緑が妥当性を保証しない |
+
+推奨: **A**。ライターが出す MEI の部分集合は小さく変化も少ないので、同梱スキーマに対するテスト 1 本で十分な回帰検査になる。
+`lxml` は実行時に読み込まない（エクスポート自体は標準ライブラリだけで動き続ける）。スキーマの取得はネットワーク利用と
+ライセンス確認を伴うので、別の作業として行い、その時点で DATA_PROVENANCE に記録する。それまでは自己検査（`check_mei`）と
+レポートの `validation` 欄（「スキーマ検証はしていない」と明記）で現状を正直に示す。
 
 ## 安全性
 
@@ -206,8 +200,8 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 | `POST /check` `{source}` | 診断（`ok`, `diagnostics`） |
 | `POST /compile` `{source}` | Music IR と警告。エラー時は `ok:false` と診断 |
 | `POST /format` `{source}` | 整形結果と `changed` |
-| `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` / `result.warnings` と `files.mix` / `files.stems` / `files.ir` の URL。`result.warnings` はコンパイラの診断（`{source}` のとき）に続けてレンダラの警告（`result.render.warnings` の各文字列を `code: "render"`, `severity: "warning"` の診断形にしたもの, #147）。Studio の JobPanel は `result.render.warnings` を表示する（#149） |
-| `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6。結果の `render` は書き出した版のレンダラ報告（render ジョブと同じ形。`render.warnings` もここ, #161） |
+| `POST /render` `{source}` または `{ir}`, `sample_rate`, `plugin_fallback` | 202 + ジョブ。`plugin_fallback` は `plugin.*` を含む IR でプラグインが使えないときの扱いで、既定 `error`（ジョブ失敗）、`standalone` は `musica render --plugin-fallback standalone` と同じ置き換えを報告付きで行う（#48）。完了後 `result.render` / `result.analysis` / `result.warnings` と `files.mix` / `files.stems` / `files.ir` の URL。`result.warnings` はコンパイラの診断（`{source}` のとき）に続けてレンダラの警告（`result.render.warnings` の各文字列を `code: "render"`, `severity: "warning"` の診断形にしたもの, #147）。Studio の JobPanel は `result.render.warnings` を表示する（#149） |
+| `POST /compose` `{prompt, provider, max_iters, sample_rate, dossier}` | 202 + ジョブ（`agent.loop.compose`）。`dossier` は任意で、ローカル参照ストアにあるドシエの id（`dos-` + 16 桁 hex、パスは不可, #157）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6。結果の `render` は書き出した版のレンダラ報告（render ジョブと同じ形。`render.warnings` もここ, #161） |
 | `GET /jobs?status=&kind=&created_after=&created_before=&limit=&offset=` | 履歴一覧（以前のサーバ実行分も含む、新しい順）。`status` / `kind` は繰り返し指定可、時刻は Unix 秒（after は含む・before は含まない）、`limit` ≤ 100（既定 20）。各要素は id・種別・状態・時刻・`source_hash`・provider・反復回数・解析サマリ・ファイル名（ジョブ相対）・バイト数・エラー要約。結果本体は `GET /jobs/{id}` |
 | `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out/interrupted/expired`、進捗（compose は反復回数）、結果、ファイル URL、履歴項目（`source_hash` など）。再起動後の過去 id も可 |
 | `POST /jobs/{id}/cancel` | ワーカープロセス群を SIGTERM→SIGKILL で停止 |

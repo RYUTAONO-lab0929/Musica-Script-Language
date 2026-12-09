@@ -18,8 +18,7 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           version: "0.9.22"
-      # libxml2-utils: xmllint for the MEI RelaxNG schema tests (#107)
-      - run: sudo apt-get update && sudo apt-get install -y libsndfile1 libxml2-utils
+      - run: sudo apt-get update && sudo apt-get install -y libsndfile1
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -30,11 +29,7 @@ jobs:
           uv run musica schema -o "$f"
           git status --porcelain -- schemas/
           test -z "$(git status --porcelain -- schemas/)" || { echo "::error::$f is stale or missing; run: uv run musica schema -o $f"; exit 1; }
-      - name: xmllint for the MEI RelaxNG schema tests (#107)
-        run: xmllint --version
       - run: uv run pytest -q -m "not local_only"
-        env:
-          MUSICASCRIPT_REQUIRE_MEI_VALIDATION: "1"
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15

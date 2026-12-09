@@ -443,7 +443,8 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 
 ## 7. Tooling
 
-`musica check | compile | render | analyze | fmt | compose` (see `README.md`); `check`, `compile` and `render` take
+`musica check | compile | render | validate | export | analyze | fmt | compose | repair | compose-team` and more (full list in
+`README.md` and `musica --help`); `check`, `compile` and `render` take
 `--seed N`. The formatter is idempotent and semantics-preserving, including v0.2 syntax (tested); it never changes
 `choose` results.
 

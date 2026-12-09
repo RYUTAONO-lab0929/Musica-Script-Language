@@ -21,7 +21,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from musicascript.analysis.evaluate import evaluate, objective_deficit
 from musicascript.assets.loader import AssetError
@@ -38,10 +38,12 @@ from musicascript.runtime.standalone.renderer import (
 from musicascript.theory import TheoryError, validate
 
 from . import context as ctx
+from .dossier import DOSSIER_ROLES, anti_copy_request, check_citations
 from .loop import audio_checks, extract_code, language_guide
 from .providers import Provider, ProviderError, get_provider
 from .roles import (
     MAX_REPLY_CHARS,
+    CodeNotes,
     Critique,
     HistorianBrief,
     OrchestrationPlan,
@@ -53,6 +55,9 @@ from .roles import (
     role_spec,
 )
 from .stopping import TOKEN_ESTIMATE, StopPolicy, StopTracker, est_tokens
+
+if TYPE_CHECKING:
+    from .dossier import DossierContext
 
 REPORT_VERSION = "0.2.0"
 
@@ -120,12 +125,17 @@ class Version:
     audio_problems: list[str] = field(default_factory=list)
     deficit: dict[str, Any] | None = None
     stop_decision: dict[str, Any] | None = None
+    anti_copy: dict[str, Any] | None = None
     ir: MusicIR | None = field(default=None, repr=False)
     result: RenderResult | None = field(default=None, repr=False)
 
     @property
     def rendered(self) -> bool:
         return self.result is not None
+
+    @property
+    def flagged(self) -> bool:
+        return bool(self.anti_copy and self.anti_copy.get("flagged"))
 
     def record(self) -> dict[str, Any]:
         return {
@@ -143,6 +153,7 @@ class Version:
             "audio_problems": self.audio_problems,
             "objective_deficit": self.deficit,
             "stop_decision": self.stop_decision,
+            "anti_copy": self.anti_copy,
         }
 
 
@@ -157,8 +168,15 @@ class TeamRun:
         asset_search: ctx.AssetSearch | None,
         load_asset: AssetLoader | None,
         sr: int,
+        dossier: DossierContext | None = None,
     ) -> None:
         self.request = request
+        self.dossier = dossier
+        self.cited: list[str] = []  # dossier item ids cited and found in the dossier
+        self.rejected_items: list[str] = []
+        self.anti_copy_revision: dict[str, Any] = {"requested": False}
+        self.plans: dict[str, Any] = {}
+        self.ruleset = "generic.ranges"
         self.out = out_dir
         self.prov = provider
         self.budget = budget.clamped()
@@ -239,9 +257,26 @@ class TeamRun:
             return dataclasses.replace(p, timeout=remaining)
         return p
 
+    def prompt_for(self, role: str, data: dict[str, Any]) -> str:
+        """The role's INPUT JSON; the dossier (historian, composer) follows as a separate
+        fenced JSON block, so quoted reference text stays data."""
+        if "reference_dossier" not in data or role not in DOSSIER_ROLES or self.dossier is None:
+            return render_prompt(role, data)
+        rest = {k: v for k, v in data.items() if k != "reference_dossier"}
+        rest["reference_dossier"] = "quoted below as a fenced JSON block"
+        return render_prompt(role, rest) + "\n" + self.dossier.prompt_block()
+
+    def note_citations(self, ids: list[str]) -> dict[str, Any]:
+        chk = check_citations(ids, self.dossier)
+        self.cited += [i for i in chk["accepted"] if i not in self.cited]
+        self.rejected_items += [
+            i for i in chk["rejected_dossier_item_ids"] if i not in self.rejected_items
+        ]
+        return chk
+
     def call(self, role: str, data: dict[str, Any], prompt: str | None = None) -> dict[str, Any]:
         spec = role_spec(role, self.guide)
-        prompt = prompt if prompt is not None else render_prompt(role, data)
+        prompt = prompt if prompt is not None else self.prompt_for(role, data)
         tin = est_tokens(spec.system) + est_tokens(prompt)
         self._precheck(tin)
         entry: dict[str, Any] = {
@@ -298,6 +333,8 @@ class TeamRun:
         v.compiled, v.ir = True, ir
         v.warnings = [w.to_dict() for w in warnings]
         v.theory = run_theory(ir, ruleset)
+        if self.dossier is not None:
+            v.anti_copy = self.dossier.anti_copy(ir)
         try:
             res = render(ir, sr=self.sr, load_asset=self._loader())
         except (RenderError, AssetError) as e:
@@ -320,6 +357,9 @@ class TeamRun:
             if len(self.versions) >= self.budget.max_iterations:
                 raise Stop("max_iterations", f"{len(self.versions)} program versions written")
             entry = self.call(role, data, prompt)
+            notes = entry.get("_parsed")
+            if isinstance(notes, CodeNotes) and (notes.dossier_items_cited or self.dossier):
+                entry["checks"] = self.note_citations(list(notes.dossier_items_cited))
             source = program_text(reply_text(entry))
             v = self.evaluate(role, source, ruleset)
             entry["program_version"] = v.n
@@ -332,7 +372,7 @@ class TeamRun:
             )
             entry["revision_needed"] = problem
             prompt = (
-                render_prompt(role, data)
+                self.prompt_for(role, data)
                 + f"\nYour program:\n```musicascript\n{source}```\n"
                 + "It failed deterministic checks (JSON):\n"
                 + json.dumps(problem, indent=1)
@@ -349,11 +389,38 @@ class TeamRun:
         return self._finish(stop_reason, detail)
 
     def _pipeline(self) -> str:
+        reason, v = self._main()
+        if not v.flagged or self.dossier is None:
+            return reason
+        # One revision request for a final version the anti-copy check flagged (#157),
+        # within the same budget; if the budget is spent, the version stays flagged.
+        ac = v.anti_copy or {}
+        self.anti_copy_revision = {"requested": True, "from_version": v.n}
+        data = self._arranger_input(self.plans, v, None)
+        data["anti_copy"] = {
+            "request": anti_copy_request(ac),
+            "flagged_items": ac.get("flagged_items", []),
+        }
+        try:
+            nv = self.write_code("arranger", data, self.ruleset)
+        except Stop as s:
+            self.anti_copy_revision["stopped"] = s.reason
+            return reason
+        self.anti_copy_revision["to_version"] = nv.n
+        return reason
+
+    def _main(self) -> tuple[str, Version]:
         req = self.request
         knowledge = ctx.knowledge_input(self.profiles)
-        brief, e = self.structured("historian", {"request": req, "knowledge": knowledge})
+        hist_in: dict[str, Any] = {"request": req, "knowledge": knowledge}
+        if self.dossier is not None:
+            hist_in["reference_dossier"] = self.dossier.rendering()
+        brief, e = self.structured("historian", hist_in)
         if isinstance(brief, HistorianBrief):
-            e["checks"] = ctx.check_brief(brief, knowledge)
+            item_ids = self.dossier.item_ids if self.dossier is not None else set()
+            cited = [u.item_id for u in brief.dossier_items_used]
+            e["checks"] = ctx.check_brief(brief, knowledge, item_ids)
+            self.note_citations(cited)
             e["output"] = brief.model_dump(mode="json")
         h = brief.model_dump(mode="json") if brief else None
 
@@ -415,16 +482,20 @@ class TeamRun:
             "sound_design": s,
             "performance": p,
         }
-        v = self.write_code("composer", plans, plan.ruleset)
+        self.plans, self.ruleset = plans, plan.ruleset
+        comp_in = dict(plans)
+        if self.dossier is not None:
+            comp_in["reference_dossier"] = self.dossier.rendering()
+        v = self.write_code("composer", comp_in, plan.ruleset)
         v = self.write_code("arranger", self._arranger_input(plans, v, None), plan.ruleset)
         for _ in range(self.budget.review_rounds):
             if v.stop_decision is not None and v.stop_decision["reason"] == "no_improvement":
-                return "no_improvement"
+                return "no_improvement", v
             crit = self._critique(v)
             if crit is None or crit.verdict == "accept" or not crit.revision_requests:
-                return "critic_accepted" if crit is not None else "completed"
+                return ("critic_accepted" if crit is not None else "completed"), v
             v = self.write_code("arranger", self._arranger_input(plans, v, crit), plan.ruleset)
-        return "completed"
+        return "completed", v
 
     def _arranger_input(
         self, plans: dict[str, Any], v: Version, crit: Critique | None
@@ -460,6 +531,8 @@ class TeamRun:
     # ------------------------------------------------------------------------ report
     def _finish(self, stop_reason: str, detail: str) -> dict[str, Any]:
         rendered = [v for v in self.versions if v.rendered]
+        # prefer versions the anti-copy check did not flag (all of them without a dossier)
+        rendered = [v for v in rendered if not v.flagged] or rendered
         clean = [v for v in rendered if not v.audio_problems]
         final = clean[-1] if clean else _best_by_deficit(rendered)
         final_rec: dict[str, Any] | None = None
@@ -475,6 +548,7 @@ class TeamRun:
                 "analysis": final.analysis,
                 "audio_problems": final.audio_problems,
                 "midi_used": bool(final.render_report and final.render_report.get("midi_used")),
+                "anti_copy_flagged": final.flagged,
             }
         files = sorted(str(p.relative_to(self.out)) for p in self.out.rglob("*") if p.is_file())
         report = {
@@ -482,7 +556,9 @@ class TeamRun:
             "request": self.request,
             "provider": self.prov.name,
             "ai_generated": self.prov.is_ai,
-            "ok": final_rec is not None and not final_rec["audio_problems"],
+            "ok": final_rec is not None
+            and not final_rec["audio_problems"]
+            and not final_rec["anti_copy_flagged"],
             "stop_reason": stop_reason,
             "stop_detail": detail,
             "budget": dataclasses.asdict(self.budget),
@@ -502,10 +578,21 @@ class TeamRun:
             "final": final_rec,
             "files": files + ["report.json"],
         }
+        if self.dossier is not None:
+            report.update(self._dossier_report(final))
         (self.out / "report.json").write_text(
             json.dumps(report, indent=2, ensure_ascii=False, default=float), encoding="utf-8"
         )
         return report
+
+    def _dossier_report(self, final: Version | None) -> dict[str, Any]:
+        from .dossier import result_fields
+
+        assert self.dossier is not None
+        final_ac = final.anti_copy if final is not None else None
+        return result_fields(
+            self.dossier, self.cited, self.rejected_items, final_ac, self.anti_copy_revision
+        )
 
 
 def _best_by_deficit(rendered: list[Version]) -> Version | None:
@@ -559,6 +646,7 @@ def compose_team(
     asset_search: ctx.AssetSearch | None | bool = True,
     sr: int = 48000,
     load_asset: AssetLoader | None = None,
+    dossier: DossierContext | None = None,
 ) -> dict[str, Any]:
     """Run the multi-role agent.
 
@@ -566,7 +654,12 @@ def compose_team(
     explicitly. `asset_search=True` searches the local registry if it exists; pass a callable
     to inject one, or None/False to skip it. With a search, `load_asset` defaults to the
     registry loader (`musicascript.assets.load_asset`, registered ids only, read-only); the
-    render may only load ids that the search returned."""
+    render may only load ids that the search returned.
+
+    `dossier` (#157): the historian and composer receive its bounded rendering, cited item
+    ids are checked against it, every compiled version gets the anti-copy check, and a
+    flagged final version earns one arranger revision within the budget. The report adds
+    `dossier` (provenance), `anti_copy` and `warnings`."""
     prov = get_provider(provider) if isinstance(provider, str) else provider
     out_dir.mkdir(parents=True, exist_ok=True)
     search = ctx.default_asset_search() if asset_search is True else (asset_search or None)
@@ -574,7 +667,15 @@ def compose_team(
     if search is not None:
         loader = load_asset if load_asset is not None else _registry_loader
     return TeamRun(
-        request, out_dir, prov, budget or Budget(), list(profiles or []), search, loader, sr
+        request,
+        out_dir,
+        prov,
+        budget or Budget(),
+        list(profiles or []),
+        search,
+        loader,
+        sr,
+        dossier,
     ).run()
 
 

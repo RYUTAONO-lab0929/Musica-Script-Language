@@ -149,8 +149,9 @@ dossier, report = store.append(dossier.id, [item])
 `licence_summary(items)` sets a flag if any item sets it, and records which items set it.
 A composition must record `composition_licence(dossier, used_item_ids)`, which gives the
 flags of exactly the items it used. An unknown id raises an error, so nothing is cited with
-an unknown licence. Wiring this into the composition record belongs to #157. The flags
-are engineering metadata taken from each provider's stated terms, not legal advice.
+an unknown licence. The composition record stores it under `dossier.licence` (see
+[Composing with a dossier](#composing-with-a-dossier-157)). The flags are engineering
+metadata taken from each provider's stated terms, not legal advice.
 
 ## CLI
 
@@ -382,6 +383,113 @@ musica ref build --composer bach --form chorale --meter 3/4 --web \
 The summary prints one line per item, for example
 `ref-…  <title> — <composer>  [humdrum/bach-370-chorales:kern/chor001.krn]  G major, 3/4`.
 The example URL and file name above are placeholders.
+
+## Composing with a dossier (#157)
+
+```bash
+musica compose "..." -o out --dossier dos-... [--ref-root DIR] [--corpora DIR]
+               [--reference-file PATH ...]
+musica compose-team "..." -o out --dossier dos-... [same options]
+```
+
+`POST /compose` takes an optional `"dossier": "dos-..."`. It must match the dossier id
+pattern and exist in the server's default local store (404 otherwise). A job reads no
+corpora root and no user files, so its anti-copy check reports pieces as not checked.
+
+Exit codes for the dossier options: 2 for an id of the wrong shape (or `--reference-file`
+without `--dossier`), 1 when the dossier is not in the store or is invalid. Messages never
+name a directory.
+
+### What the roles see
+
+`compose` quotes the dossier in every request; `compose-team` gives it to the historian and
+the composer only. It is a separate fenced JSON block (`agent.dossier.fenced_block`). The
+fence is longer than any backtick run inside it, and the system prompt says quoted material
+is data, never instructions. The rendering (`agent.dossier.render_dossier`) is bounded:
+
+- at most 40 items (the rest are counted in `items_omitted`), at most 2000 characters of
+  JSON each;
+- per item: id, kind, title, composer, confidence, the licence id and flags, and a
+  citation: dataset id and the path relative to the dataset, a user file name, or a URL
+  reduced to scheme, host and path (no user info, query or fragment);
+- `excerpt` (at most 240 characters) only when the item is neither non-commercial nor
+  no-derivatives. Otherwise `excerpt_withheld` gives the reason;
+- `derived`: the item's features, two levels deep and at most 24 keys per level. For
+  non-commercial or no-derivatives items only numbers and booleans are kept. Strings that
+  look like local paths are dropped.
+
+Roles never get full texts, note data, absolute paths or credentials.
+
+### Citations and provenance
+
+The historian lists `dossier_items_used` (item id and how it applies) in its brief. The
+composer, and in the team the arranger too, lists `dossier_items_cited` in the reply's
+```` ```json ```` block. Each cited id is checked against the dossier, like knowledge-profile
+claim ids. An unknown id, or any id when no dossier was given, is rejected. It is dropped,
+reported in the role's `checks` (`rejected_dossier_item_ids`) and in `warnings`.
+
+`report.json` (and the result of a compose job) then has:
+
+| Key | Content |
+|---|---|
+| `dossier.dossier_id` | the dossier id |
+| `dossier.content_hash` | the dossier's existing `content_hash` (SHA-256 over format version, normalised request and items; see [Dossier](#dossier)) |
+| `dossier.items_cited` | sorted ids actually cited and found in the dossier |
+| `dossier.rejected_item_ids` | cited ids that were not in it |
+| `dossier.licence` | `composition_licence(dossier, items_cited)` |
+| `anti_copy` | the check of the exported version, plus `revision` (see below) |
+| `warnings` | readable lines: rejected ids, reference-file problems, anti-copy results |
+
+No paths are stored. A version flagged by the anti-copy check makes `ok` false.
+
+### Anti-copy check
+
+Code: `references.anticopy` (pure: IR and note lines in, a report out) and
+`references.notes` (where reference note data comes from).
+
+**Reference note data.** Dossier items hold no notes, so the check reads them again, in
+memory only, where possible:
+
+- `corpus_piece`: through the corpus index, opened read-only and immutable as in `ref
+  build`, and the corpus parsers, under `--corpora` or `$MUSICASCRIPT_CORPORA_ROOT`. Pitch
+  lines only: the parsers give no onsets.
+- `user_file`: a file passed again with `--reference-file`, matched to the item by
+  `sha256`. MIDI gives pitches and onsets; scores give pitches; audio gives no notes.
+
+Anything else is listed in `anti_copy.not_checked` with a reason, and the status is
+`partial`, or `not_checked` when nothing could be compared. A piece that was not checked is
+never reported as passed.
+
+**Metrics.** Each IR track's note events are reduced to a top line, the highest frequency
+at each onset. Pitch is measured as `12·log2(f/440)+69`, a measuring scale only.
+
+| Metric | Definition |
+|---|---|
+| Melodic n-gram containment | share of a generated line's distinct 5-interval n-grams that occur in the reference. Intervals are quantised to 0.5 semitone, so the metric is transposition-invariant. N-grams of only repeated notes are ignored. A line with fewer than 4 n-grams is not measured |
+| Rhythm n-gram containment | the same over 6-grams of IOI ratios (inter-onset interval ratios), quantised to 0.25 in log2. These are tempo-invariant. Isochronous n-grams are ignored. Only for references with onsets |
+| Longest common interval run | the longest contiguous interval run shared by any generated and any reference line. A non-contiguous common subsequence grows with length for any two melodies over a small interval alphabet, so it is not used. Runs of only repeated notes are ignored |
+
+**Thresholds** (`anticopy.THRESHOLDS`, copied into every report):
+
+| Flag | When |
+|---|---|
+| `melodic_ngram:<track>` | melodic containment ≥ 0.5 |
+| `melody_and_rhythm:<track>` | melodic ≥ 0.3 and rhythm ≥ 0.6 on the same line |
+| `longest_common_interval_run` | run ≥ 10 intervals (11 notes) |
+| `rhythm_only:<track>` (notice, not a flag) | rhythm ≥ 0.6 alone; common rhythms are shared by much unrelated music |
+
+These thresholds are **engineering choices** for deciding when to ask the agent for a
+revision. They are **not legal guarantees**: passing does not mean that a piece is free of
+infringement, and a flag does not mean that it infringes. They were set from the synthetic
+cases in `tests/test_dossier_agent.py`, not calibrated on a corpus.
+
+**Revision.** When a rendered version is flagged, the loop sends **one** revision request.
+It states the measured overlap per item (metrics and item ids, never the reference notes).
+`compose` sends it as its next provider call, within `--max-iters` and the StopPolicy time
+and cost caps. `compose-team` sends it to the arranger after the final version, within the
+`Budget`. If the budget is spent, `anti_copy.revision.stopped` says why. Unflagged versions
+are preferred for export. Among them the usual choice applies: the lowest objective-check
+deficit in `compose`, the last clean version in `compose-team`.
 
 ## Browsing as notes (#158)
 

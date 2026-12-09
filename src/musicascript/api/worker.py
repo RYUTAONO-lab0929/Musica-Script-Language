@@ -140,10 +140,18 @@ def render_warning_dicts(report: dict[str, Any]) -> list[dict[str, object]]:
 def _compose(out: Path, payload: dict[str, Any]) -> dict[str, Any]:
     from musicascript.agent.loop import compose
 
+    dossier = None
+    if payload.get("dossier"):
+        # Default local store only; no corpora root and no user files are read for a job,
+        # so the anti-copy check reports pieces without note data as not checked (#157).
+        from musicascript.agent.dossier import load_dossier_context
+
+        dossier = load_dossier_context(str(payload["dossier"]))
     return compose(
         payload["prompt"],
         out,
         provider=payload["provider"],
         max_iters=int(payload["max_iters"]),
         sr=int(payload["sample_rate"]),
+        dossier=dossier,
     )

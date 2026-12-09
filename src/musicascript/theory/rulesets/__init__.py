@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from musicascript.echo import shorten
 from musicascript.theory.core import Ruleset, TheoryError
 from musicascript.theory.rulesets import chorale, common_practice, generic, serial
 
@@ -18,7 +19,9 @@ def get(name: str) -> Ruleset:
     try:
         return _REGISTRY[name]
     except KeyError:
-        raise TheoryError(f"unknown ruleset {name!r}; available: {', '.join(names())}") from None
+        raise TheoryError(
+            f"unknown ruleset {shorten(repr(name))}; available: {', '.join(names())}"
+        ) from None
 
 
 def names() -> list[str]:

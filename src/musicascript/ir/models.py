@@ -28,8 +28,15 @@ ParamValue = float | str | list[float]
 # Device and note parameters keep `ParamValue`; only `MusicIR.meta` widens.
 # #124: the list items are strict, so a list never mixes numbers and strings even in loaded
 # JSON: lax union matching would turn `[1.5, "2"]` into `[1.5, 2.0]` and `[true]` into
-# `[1.0]`. Strict numbers still accept integers; the JSON schema is unchanged.
-MetaValue = float | str | list[Annotated[float, Strict()]] | list[Annotated[str, Strict()]]
+# `[1.0]`. #130: scalars are strict too, so `{"x": true}` is rejected instead of becoming
+# 1.0 (and `"2"` stays a string). Strict numbers still accept integers; the JSON schema is
+# unchanged.
+MetaValue = (
+    Annotated[float, Strict()]
+    | Annotated[str, Strict()]
+    | list[Annotated[float, Strict()]]
+    | list[Annotated[str, Strict()]]
+)
 
 
 class _Strict(BaseModel):

@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Sequence
 
+from musicascript.echo import shorten
 from musicascript.theory.core import TheoryError
 from musicascript.theory.pcset import PCSet, as_pc
 
@@ -71,7 +72,9 @@ def row_form(row: Iterable[object], label: str, modulus: int = 12) -> PCSet:
             if prefix == "R":
                 return _p(r, n, modulus)[::-1]
             return _i(r, n, modulus)[::-1]
-    raise TheoryError(f"bad row-form label {label!r}; expected P<n>, I<n>, R<n> or RI<n>")
+    raise TheoryError(
+        f"bad row-form label {shorten(repr(label))}; expected P<n>, I<n>, R<n> or RI<n>"
+    )
 
 
 def row_forms(row: Iterable[object], modulus: int = 12) -> dict[str, PCSet]:

@@ -267,7 +267,7 @@ def forte_prime_form(name: str) -> PCSet:
     for n, pf in FORTE_PRIME_FORMS.items():
         if n.replace("Z", "") == key.replace("Z", ""):
             return pf
-    raise TheoryError(f"unknown Forte set-class name {name!r}")
+    raise TheoryError(f"unknown Forte set-class name {shorten(repr(name))}")
 
 
 def z_partner(pcs: Iterable[object]) -> str | None:

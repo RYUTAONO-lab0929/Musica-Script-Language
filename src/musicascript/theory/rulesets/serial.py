@@ -61,15 +61,14 @@ _PC_TOKENS = {"t": 10, "a": 10, "e": 11, "b": 11}
 
 
 def parse_row(value: object) -> tuple[int, ...]:
-    """Row from `meta.row` (list of numbers or whitespace/comma separated string)."""
+    """Row from `meta.row` (list of numbers or whitespace/comma separated string). The string
+    items of a list (`["0", "t", "e"]`, IR 0.6.0) are read like the tokens of a string row
+    (#130), so a bad one is reported with the `meta.row:` prefix."""
     items: list[object]
     if isinstance(value, list):
-        items = list(value)
+        items = [_pc_token(x) if isinstance(x, str) else x for x in value]
     elif isinstance(value, str):
-        items = []
-        for tok in value.replace(",", " ").split():
-            low = tok.lower()
-            items.append(_PC_TOKENS[low] if low in _PC_TOKENS else _int_token(tok))
+        items = [_pc_token(tok) for tok in value.replace(",", " ").split()]
     else:
         raise TheoryError("serial rules need meta.row: a list of 12 pitch classes")
     try:
@@ -78,9 +77,14 @@ def parse_row(value: object) -> tuple[int, ...]:
         raise TheoryError(f"meta.row: {e}") from None
 
 
-def _int_token(tok: str) -> int:
+def _pc_token(tok: str) -> int:
+    """One pitch-class token: an integer, or t/a (10) and e/b (11), case-insensitive;
+    surrounding whitespace is ignored, but a bad token is echoed as written."""
+    low = tok.strip().lower()
+    if low in _PC_TOKENS:
+        return _PC_TOKENS[low]
     try:
-        return int(tok)
+        return int(low)
     except ValueError:
         raise TheoryError(f"meta.row: bad pitch-class token {shorten(repr(tok))}") from None
 

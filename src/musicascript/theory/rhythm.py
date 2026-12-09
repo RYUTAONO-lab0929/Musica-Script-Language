@@ -57,6 +57,7 @@ from fractions import Fraction
 from math import lcm
 from typing import Any, Literal, TypeVar
 
+from musicascript.echo import shorten
 from musicascript.theory.core import TheoryError
 
 T = TypeVar("T")
@@ -70,7 +71,7 @@ _EARLIER_TALEA_SECTIONS = 3  # the limit before #59; searched first (see talea_p
 
 def as_duration(value: object) -> Fraction:
     if isinstance(value, bool):
-        raise TheoryError(f"not a duration: {value!r}")
+        raise TheoryError(f"not a duration: {shorten(repr(value))}")
     if isinstance(value, Fraction):
         d = value
     elif isinstance(value, numbers.Integral):
@@ -80,7 +81,7 @@ def as_duration(value: object) -> Fraction:
     elif isinstance(value, str):
         d = Fraction(value.strip())
     else:
-        raise TheoryError(f"not a duration: {value!r}")
+        raise TheoryError(f"not a duration: {shorten(repr(value))}")
     if d <= 0:
         raise TheoryError(f"durations must be positive, got {d}")
     return d

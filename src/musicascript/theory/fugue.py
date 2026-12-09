@@ -193,12 +193,13 @@ def check_scope(style: object = "baroque", tuning: str = "edo12") -> None:
     """Raise `RulesetScopeError` unless `style` is a common-practice tag and `tuning` 12-EDO."""
     if tuning != "edo12":
         raise RulesetScopeError(
-            f"fugue/canon construction is scoped to 12-EDO tonal music; got tuning {tuning!r}"
+            "fugue/canon construction is scoped to 12-EDO tonal music; "
+            f"got tuning {shorten(repr(tuning))}"
         )
     if not style_in_scope(style, COMMON_PRACTICE_STYLES):
         raise RulesetScopeError(
             f"fugue/canon construction is scoped to styles {sorted(COMMON_PRACTICE_STYLES)}, "
-            f"but style {style!r} was requested{style_scope_hint(style)}"
+            f"but style {shorten(repr(style))} was requested{style_scope_hint(style)}"
         )
 
 
@@ -403,14 +404,15 @@ def subject_from_track(ir: MusicIR, track: str) -> Line:
     view.require_reference()
     notes = view.track(track).melodic_line()
     if not notes:
-        raise TheoryError(f"track {track!r} has no notes")
+        raise TheoryError(f"track {shorten(repr(track))} has no notes")
 
     def grid(seconds: float, what: str) -> Fraction:
         beats = seconds * bpm / 60
         q = Fraction(round(beats * MAX_TICKS_PER_BEAT), MAX_TICKS_PER_BEAT)
         if abs(float(q) - beats) > 1e-6:
             raise TheoryError(
-                f"{what} of {track!r} ({beats:.6g} beats) is not on a 1/{MAX_TICKS_PER_BEAT}-"
+                f"{what} of {shorten(repr(track))} ({beats:.6g} beats) is not on a "
+                f"1/{MAX_TICKS_PER_BEAT}-"
                 "beat grid; not rounded"
             )
         return q
@@ -418,7 +420,9 @@ def subject_from_track(ir: MusicIR, track: str) -> Line:
     out: list[tuple[int | None, object]] = []
     for i, n in enumerate(notes):
         if not n.on_12edo_grid:
-            raise TheoryError(f"note {i} of {track!r} is off the 12-EDO grid; not rounded")
+            raise TheoryError(
+                f"note {i} of {shorten(repr(track))} is off the 12-EDO grid; not rounded"
+            )
         start = grid(n.start, f"onset of note {i}")
         end = grid(min(n.end, notes[i + 1].start) if i + 1 < len(notes) else n.end, f"note {i}")
         if i == 0 and start > 0:

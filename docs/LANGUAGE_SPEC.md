@@ -441,11 +441,14 @@ packed into lines if every item is flat, else one per line and wrapped the same 
 stay separate statements). A statement with a comment inside keeps its
 line breaks and is only re-indented. Only whitespace the grammar ignores is changed, never inside a string or token;
 tests check idempotence and an identical Music IR before and after formatting for every `.msc` in the repository,
-also at narrower widths. Comments are never wrapped.
+also at narrower widths. Comments are never wrapped. A statement nested deeper than 200 brackets, or one whose
+wrapping would cost too much (`WRAP_BUDGET`), stays on one line. Only `\n` ends a line (with an optional `\r`
+before it), as in the parser: `\f`, `\v`, `\x85`, U+2028 and other characters Python also treats as line breaks
+stay inside their line, comment or string.
 
 **Editor support.** [`editors/textmate/musicascript.tmLanguage.json`](../editors/textmate/musicascript.tmLanguage.json)
 is a TextMate grammar (scope `source.musicascript`, file type `.msc`). It covers comments, strings with the JSON
-escapes of §2 (other escapes are marked invalid), keywords, numbers and quantities with every unit, note names with
+escapes of §2 (other escapes and unpaired surrogate escapes are marked invalid), keywords, numbers and quantities with every unit, note names with
 cents, scale degrees, operators, devices (`synth.*`, `sampler`, `fx.*`, `plugin.*`), built-in functions, tunings,
 track controls, speaker layouts and curve interpolations. `editors/textmate/package.json` makes the folder a VS Code
 extension that associates `.msc` with it: copy or symlink the folder into `~/.vscode/extensions/` (or use

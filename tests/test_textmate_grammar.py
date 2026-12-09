@@ -21,16 +21,19 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from functools import cache, lru_cache
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from lark import Lark, Token
 
-from musicascript.ir.models import SPEAKER_PRESETS
+from musicascript.ir.models import SPEAKER_PRESETS, ControlCurve
 from musicascript.lang.compiler import BUILTIN_FUNCTIONS, check_source
+from musicascript.lang.diagnostics import MusicaError
+from musicascript.lang.parser import parse
 from musicascript.lang.stdlib import DEVICES, FUNCTIONS, TRACK_CONTROLS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -280,6 +283,8 @@ def test_grammar_metadata_and_file_association() -> None:
     assert gram["scopeName"] == g["scopeName"] and gram["language"] == lang["id"]
     assert (GRAMMAR_PATH.parent / gram["path"]).resolve() == GRAMMAR_PATH.resolve()
     assert "dependencies" not in pkg and "devDependencies" not in pkg
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert pkg["version"] == project["version"]
 
 
 def test_every_regex_compiles() -> None:
@@ -356,10 +361,46 @@ def test_interpolations_are_the_ones_the_compiler_accepts() -> None:
     m = re.search(r"\(linear[^)]*\)", rx)
     assert m is not None
     names = m.group(0)[1:-1].split("|")
+    # both directions: the IR's interpolation type lists exactly these names ...
+    assert set(names) == set(get_args(ControlCurve.model_fields["interp"].annotation))
+    # ... and the compiler accepts each of them, and rejects others (MS281)
     for name in [*names, "no_such_interp"]:
         src = f'piece "i" {{ instrument s = synth.sine() part p on s {{ pan: curve(0s: 0, 1s: 1) interp {name} }} }}'
         codes = {d.code for d in check_source(src)}
         assert ("MS281" in codes) == (name == "no_such_interp"), (name, codes)
+
+
+ESCAPES = [
+    *(f"\\{c}" for c in '"\\/bfnrt'),
+    "\\u00e9",
+    "\\uFFFF",
+    "\\ud834\\udd1e",  # a high+low surrogate pair: one character
+    "\\uD834\\uDD1E",
+    "\\ud800",  # lone high surrogate
+    "\\udc00",  # lone low surrogate
+    "\\udbff\\u0041",  # high surrogate not followed by a low one
+    "\\udc00\\ud800",  # low then high
+    "\\u12",
+    "\\x41",
+    "\\q",
+    "\\0",
+    "\\u00e9\\ud800x",
+]
+
+
+@pytest.mark.parametrize("body", ESCAPES)
+def test_invalid_escape_scope_matches_the_parser(body: str) -> None:
+    # a string gets an invalid-escape scope exactly when the parser rejects it (MS003)
+    src = f'piece "{body}" {{ }}'
+    try:
+        parse(src)
+        rejected = False
+    except MusicaError as e:
+        assert {d.code for d in e.diagnostics} == {"MS003"}, e.diagnostics
+        rejected = True
+    (spans,) = tokenize(src)
+    marked = any(s.startswith("invalid") for _, _, s in spans)
+    assert marked == rejected, (body, spans)
 
 
 def test_every_operator_and_punctuation_is_scoped() -> None:

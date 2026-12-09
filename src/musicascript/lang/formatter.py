@@ -24,10 +24,19 @@ import re
 
 INDENT = "  "
 WIDTH = 100
+# A statement nested deeper than this, or whose wrapping would scan more than WRAP_BUDGET
+# characters, is left on one line: wrapping recurses once per nesting level and rescans each
+# level, so pathological input must not hit Python's recursion limit or take seconds.
+# (The compiler rejects expressions nested deeper than 400 anyway, MS903.)
+MAX_WRAP_NESTING = 200
+WRAP_BUDGET = 4_000_000
 _STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 _OPEN = "([{"
 _CLOSE = ")]}"
 _PAIR = {")": "(", "]": "[", "}": "{"}
+# Lark's whitespace (common.WS). Other characters Python counts as whitespace or line breaks
+# (`\v`, `\x85`, U+2028, ...) are not whitespace to the parser, so they are never removed.
+_WS = " \t\f\r"
 
 
 def _split_code_comment(line: str) -> tuple[str, str]:
@@ -62,22 +71,22 @@ def _norm_code(code: str) -> str:
     if _has_stray_nul(code):
         # #120: a NUL outside a string (never valid source) would be mistaken for a string
         # placeholder below (IndexError, or int() past Python's digit limit): leave the line
-        return code.strip()
-    s = re.sub(r"[ \t]+", " ", s.strip())
-    s = re.sub(r"\s*,\s*", ", ", s)
-    s = re.sub(r"\s*\|\s*", " | ", s)
-    s = re.sub(r"\s*->\s*", " -> ", s)
+        return code.strip(_WS)
+    s = re.sub(r"[ \t\f\r]+", " ", s.strip(_WS))
+    s = re.sub(r"[ \t\f\r]*,[ \t\f\r]*", ", ", s)
+    s = re.sub(r"[ \t\f\r]*\|[ \t\f\r]*", " | ", s)
+    s = re.sub(r"[ \t\f\r]*->[ \t\f\r]*", " -> ", s)
     # a lone `=` (let/def/instrument/bus), never part of the v0.2 comparisons <= >= == !=
-    s = re.sub(r"(?<![<>=!])\s*(?<![<>=!])=(?!=)\s*", " = ", s)
-    s = re.sub(r"\[\s+", "[", s)
-    s = re.sub(r"\s+\]", "]", s)
-    s = re.sub(r"\(\s+", "(", s)
-    s = re.sub(r"\s+\)", ")", s)
-    s = re.sub(r"\s*\{\s*$", " {", s)
+    s = re.sub(r"(?<![<>=!])[ \t\f\r]*(?<![<>=!])=(?!=)[ \t\f\r]*", " = ", s)
+    s = re.sub(r"\[[ \t\f\r]+", "[", s)
+    s = re.sub(r"[ \t\f\r]+\]", "]", s)
+    s = re.sub(r"\([ \t\f\r]+", "(", s)
+    s = re.sub(r"[ \t\f\r]+\)", ")", s)
+    s = re.sub(r"[ \t\f\r]*\{[ \t\f\r]*$", " {", s)
     s = s.replace(", ]", "]")
     s = re.sub(r"\x00(\d+)\x00", lambda m: strings[int(m.group(1))], s)
     # a line that is only a `|` continuation or ends with `,` has no trailing space
-    return s.strip()
+    return s.strip(_WS)
 
 
 def _masked(code: str) -> str:
@@ -155,10 +164,10 @@ def _split_top(text: str, sep: str) -> list[str]:
         elif ch in _CLOSE:
             depth = max(depth - 1, 0)
         elif ch == sep and depth == 0:
-            parts.append(text[start:i].strip())
+            parts.append(text[start:i].strip(_WS))
             start = i + 1
         i += 1
-    parts.append(text[start:].strip())
+    parts.append(text[start:].strip(_WS))
     return parts
 
 
@@ -171,40 +180,75 @@ def _fits(text: str, level: int) -> bool:
     return len(INDENT) * level + len(text) <= WIDTH
 
 
-def _wrap(text: str, level: int) -> list[str]:
+class _GiveUp(Exception):
+    """Wrapping a statement would exceed WRAP_BUDGET."""
+
+
+def _nesting(text: str) -> int:
+    depth = deepest = 0
+    for ch in _masked(text):
+        if ch in _OPEN:
+            depth += 1
+            deepest = max(deepest, depth)
+        elif ch in _CLOSE:
+            depth = max(depth - 1, 0)
+    return deepest
+
+
+def _wrap_statement(text: str, level: int) -> list[str]:
+    """`_wrap`, or the statement unwrapped on one line when it is too deep or too costly."""
+    if _fits(text, level) or _nesting(text) > MAX_WRAP_NESTING:
+        return [INDENT * level + text]
+    try:
+        return _wrap(text, level, [WRAP_BUDGET])
+    except (_GiveUp, RecursionError):
+        return [INDENT * level + text]
+
+
+def _spend(budget: list[int], n: int) -> None:
+    budget[0] -= n
+    if budget[0] < 0:
+        raise _GiveUp
+
+
+def _wrap(text: str, level: int, budget: list[int]) -> list[str]:
     """`text` (one normalised statement or a piece of one) as indented lines of at most WIDTH
     columns where a break is possible. Joining the lines with spaces and normalising gives
     `text` back, up to spaces next to a broken `{`/`}` (whitespace the grammar ignores)."""
     ind = INDENT * level
     if _fits(text, level):
         return [ind + text]
+    _spend(budget, 4 * len(text))  # _scan, _split_top and the group search each read it
     groups = _scan(text)
     if groups is None:
         return [ind + text]
     pipes = _split_top(text, "|")
     if len(pipes) > 1 and all(pipes):
-        out = _wrap(pipes[0], level)
+        out = _wrap(pipes[0], level, budget)
         for p in pipes[1:]:
-            out += _wrap("| " + p, level + 1)
+            out += _wrap("| " + p, level + 1, budget)
         return out
     best: tuple[int, int] | None = None
     best_len = 0
     for o, c in groups:
-        inner = text[o + 1 : c].strip()
+        inner = text[o + 1 : c].strip(_WS)
         # the stripped length, so a re-joined `{ ... }` (spaces added) picks the same group
         if inner and len(inner) > best_len and all(_split_top(inner, ",")):
             best, best_len = (o, c), len(inner)
     if best is None:
         return [ind + text]
     o, c = best
-    head, tail = text[: o + 1].rstrip(), text[c:]
+    head, tail = text[: o + 1].rstrip(_WS), text[c:]
     items = _split_top(text[o + 1 : c], ",")
-    return _wrap(head, level) + _layout(items, level + 1) + _wrap(tail, level)
+    return (
+        _wrap(head, level, budget) + _layout(items, level + 1, budget) + _wrap(tail, level, budget)
+    )
 
 
-def _layout(items: list[str], level: int) -> list[str]:
+def _layout(items: list[str], level: int, budget: list[int]) -> list[str]:
     ind = INDENT * level
     one = ", ".join(items)
+    _spend(budget, 2 * len(one))
     if _fits(one, level):
         return [ind + one]
     last = len(items) - 1
@@ -223,7 +267,7 @@ def _layout(items: list[str], level: int) -> list[str]:
         return lines
     out: list[str] = []
     for k, it in enumerate(items):
-        out += _wrap(it + ("," if k < last else ""), level)
+        out += _wrap(it + ("," if k < last else ""), level, budget)
     return out
 
 
@@ -245,9 +289,9 @@ def _statement_end(codes: list[str], start: int) -> tuple[int, bool]:
             continue
         # a following `| fx(...)` line continues a bus chain (blank/comment lines may intervene)
         k = j
-        while k < n and not codes[k].strip():
+        while k < n and not codes[k].strip(_WS):
             k += 1
-        if k < n and codes[k].lstrip().startswith("|"):
+        if k < n and codes[k].lstrip(_WS).startswith("|"):
             depth = max(_net(codes[k], "([", ")]"), 0)
             j = k + 1
             continue
@@ -273,7 +317,7 @@ class _Formatter:
     def line(self, raw_code: str, comment: str) -> None:
         """One physical line formatted on its own (as the formatter always did)."""
         code = _norm_code(raw_code)
-        comment = comment.strip()
+        comment = comment.strip(_WS)
         if not code and not comment:
             self.blank += 1
             return
@@ -288,16 +332,16 @@ class _Formatter:
         if len(raws) == 1 and _has_stray_nul(raws[0]):
             self.line(raws[0], comments[0])
             return
-        inner_comment = any(c.strip() for c in comments[:-1])
+        inner_comment = any(c.strip(_WS) for c in comments[:-1])
         if inner_comment or any(_has_stray_nul(r) for r in raws):
             self._physical(raws, comments)
             return
-        text = _norm_code(" ".join(r.strip() for r in raws))
-        comment = comments[-1].strip()
+        text = _norm_code(" ".join(r.strip(_WS) for r in raws))
+        comment = comments[-1].strip(_WS)
         self._emit_blank(text)
         stripped = _masked(text)
         d = max(self.depth - _lead(stripped, "}"), 0)
-        lines = _wrap(text, d)  # a statement starts with a code line, so text is not empty
+        lines = _wrap_statement(text, d)  # not empty: a statement starts with code
         if comment:
             lines[-1] += " " + comment
         self.out += lines
@@ -313,7 +357,7 @@ class _Formatter:
         braces = 0
         for k, (raw, com) in enumerate(zip(raws, comments, strict=True)):
             code = _norm_code(raw)
-            com = com.strip()
+            com = com.strip(_WS)
             braces += _net(code, "{", "}")
             if k == 0:
                 level = base
@@ -334,14 +378,17 @@ class _Formatter:
 def format_source(src: str) -> str:
     codes: list[str] = []
     comments: list[str] = []
-    for raw in src.splitlines():
+    # only `\n` ends a line for the parser (str.splitlines would also split at `\r`, `\x85`,
+    # U+2028, ..., turning the rest of a comment into code); a CRLF line loses its `\r`
+    for raw in src.split("\n"):
+        raw = raw.removesuffix("\r")
         code, comment = _split_code_comment(raw)
         codes.append(code)
         comments.append(comment)
     f = _Formatter()
     i, n = 0, len(codes)
     while i < n:
-        if not codes[i].strip():
+        if not codes[i].strip(_WS):
             f.line(codes[i], comments[i])
             i += 1
             continue
@@ -353,4 +400,4 @@ def format_source(src: str) -> str:
             break
         f.statement(codes[i:j], comments[i:j])
         i = j
-    return "\n".join(f.out).rstrip() + "\n"
+    return "\n".join(f.out).rstrip(_WS + "\n") + "\n"

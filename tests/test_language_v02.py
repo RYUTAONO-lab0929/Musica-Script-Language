@@ -17,7 +17,6 @@ from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, migrate
 from musicascript.ir.models import MusicIR, NoteEvent, SectionSpan, SynthEvent
 from musicascript.lang import ast as A
 from musicascript.lang import compiler as C
-from musicascript.lang import formatter
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
 from musicascript.lang.formatter import format_source
@@ -601,15 +600,12 @@ def test_v02_examples_render_non_silent(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", V02_EXAMPLES, ids=lambda p: p.stem)
-def test_formatter_round_trips_v02_syntax(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_formatter_round_trips_v02_syntax(path: Path) -> None:
     src = path.read_text(encoding="utf-8")
     messy = "\n\n".join("   " + line.strip() + "   " for line in src.splitlines())
     f1 = format_source(messy)
     assert format_source(f1) == f1
-    # examples are committed formatted; since #5 the formatter also wraps lines past
-    # formatter.WIDTH, which these examples predate, so they are compared without wrapping
-    monkeypatch.setattr(formatter, "WIDTH", 10**9)
-    assert format_source(src) == src
+    assert format_source(src) == src  # examples are committed formatted
 
     def strip(s: str) -> dict[str, Any]:
         d = compile_source(s)[0].model_dump(exclude={"provenance"})

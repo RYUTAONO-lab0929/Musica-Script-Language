@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import random
+import time
 from pathlib import Path
 from typing import Any
 
@@ -233,4 +234,58 @@ def test_nul_outside_a_string_keeps_its_line_inside_a_wrapped_list() -> None:
     src = f'piece "x" {{\n  let m = seq [\n{nul_line}\n  E4:1b]\n}}\n'
     out = format_source(src)
     assert nul_line.strip() in out
+    assert format_source(out) == out
+
+
+# Python's str.splitlines also breaks lines at these characters; the parser only at "\n"
+LINE_LIKE = ["\r", "\f", "\v", "\x1c", "\x1d", "\x1e", "\x85", " ", " "]
+
+
+@pytest.mark.parametrize("ch", LINE_LIKE, ids=lambda c: f"U+{ord(c):04X}")
+def test_only_newline_ends_a_line(ch: str) -> None:
+    comment = f"// hi{ch}    at 1s: seq [D4:1s, E4:1s]"
+    src = (
+        f'piece "a{ch}b" {{\n  instrument s = synth.sine()\n  part p on s {{\n'
+        f"    at 0s: seq [C4:1s]\n    {comment}\n  }}\n}}\n"
+    )
+    out = format_source(src)
+    assert f'piece "a{ch}b" {{' in out
+    assert f"\n    {comment}\n" in out  # still one comment line
+    assert format_source(out) == out
+    ir = _ir(out)
+    assert ir == _ir(src)
+    assert len(ir["tracks"][0]["events"]) == 1  # the commented-out `at` stays a comment
+
+
+def test_crlf_line_endings_format_like_lf() -> None:
+    for path in SOURCES:
+        src = path.read_text(encoding="utf-8")
+        assert format_source(src.replace("\n", "\r\n")) == format_source(src), path
+
+
+def _deep(levels: int, notes: int) -> str:
+    inner = "seq [" + ", ".join(["C4:1b"] * notes) + "]"
+    call = "transpose(" * levels + inner + ", 1st)" * levels
+    return f'piece "x" {{\n  instrument s = synth.sine()\n  let m = {call}\n}}\n'
+
+
+@pytest.mark.parametrize(
+    ("levels", "notes"),
+    [(fmt.MAX_WRAP_NESTING, 5), (600, 5), (5000, 1), (190, 200), (10, 4000), (1, 30000)],
+)
+def test_deep_or_huge_statements_are_fast_and_never_crash(levels: int, notes: int) -> None:
+    # past MAX_WRAP_NESTING or WRAP_BUDGET a statement stays on one line, instead of hitting
+    # Python's recursion limit or rescanning a huge text once per nesting level
+    src = _deep(levels, notes)
+    start = time.perf_counter()
+    out = format_source(src)
+    assert format_source(out) == out
+    assert time.perf_counter() - start < 5.0
+    if levels + 1 > fmt.MAX_WRAP_NESTING:  # `seq [` is one more level
+        assert len(out.splitlines()) == 4
+
+
+def test_nesting_below_the_limit_still_wraps() -> None:
+    out = format_source(_deep(fmt.MAX_WRAP_NESTING - 2, 1))
+    assert len(out.splitlines()) > 4
     assert format_source(out) == out

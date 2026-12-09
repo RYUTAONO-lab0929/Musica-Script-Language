@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
+from musicascript import safexml
 from musicascript.ir.models import MusicIR
 
 from .result import FormatResult
@@ -140,7 +141,9 @@ def check_mei(data: bytes) -> list[str]:
     MEI this writer uses is nested, numbered and attributed the way the writer intends.
     """
     try:
-        root = ET.fromstring(data)
+        root = safexml.fromstring(data)
+    except safexml.UnsafeXML as e:
+        return [str(e)]
     except ET.ParseError as e:
         return [f"not well-formed XML: {e}"]
     errs: list[str] = []

@@ -10,7 +10,10 @@ Example config::
     label = "samples"
     path = "~/Music/Samples"
 
-Only directories listed here are ever scanned or read by the asset loader.
+Only directories listed here are ever scanned or read by the asset loader. A top-level
+`system_plugins = true` adds the standard macOS AU/VST3 folders that exist on this machine
+(see `discovery.STANDARD_PLUGIN_DIRS`; labels `plugins-au`, `plugins-au-user`,
+`plugins-vst3`, `plugins-vst3-user`) unless a `[[roots]]` entry already uses that label.
 """
 
 from __future__ import annotations
@@ -85,4 +88,11 @@ def load_roots() -> list[Root]:
             raise AssetConfigError(f"root '{label}' must not contain the MusicaScript home")
         seen.add(label)
         roots.append(Root(label=label, path=resolved))
+    sp = data.get("system_plugins", False)
+    if not isinstance(sp, bool):
+        raise AssetConfigError("'system_plugins' must be true or false")
+    if sp:
+        from .discovery import standard_plugin_roots
+
+        roots += [r for r in standard_plugin_roots() if r.label not in seen]
     return roots

@@ -153,6 +153,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("id", help="registry id of a vst3/au asset")
     s.add_argument("--component", help="AU component / VST3 sub-plugin name")
     s.add_argument("--role", choices=("instrument", "effect"), default="effect")
+    s = psub.add_parser(
+        "discover",
+        help="list installed AU/VST3 plugins (standard macOS folders + configured roots): "
+        "name, format, vendor and registry id only",
+    )
+    s.add_argument("--json", action="store_true")
 
     c = sub.add_parser("serve", help="run the local HTTP API for the UI (loopback only)")
     c.add_argument("--host", default="127.0.0.1", help="loopback address (default 127.0.0.1)")
@@ -547,7 +553,39 @@ def _uses_plugins(ir: MusicIR) -> bool:
     return any(d.kind.startswith("plugin.") for d in devices)
 
 
+def _discover(a: argparse.Namespace) -> int:
+    from musicascript import assets
+    from musicascript.assets.discovery import discover_plugins, standard_plugin_roots
+
+    try:
+        configured = assets.load_roots()
+    except assets.AssetConfigError as e:
+        print(f"asset config error: {e}", file=sys.stderr)
+        return 2
+    roots = list(configured)
+    paths = {r.path for r in roots}
+    labels = {r.label for r in roots}
+    roots += [r for r in standard_plugin_roots() if r.path not in paths and r.label not in labels]
+    found = discover_plugins(roots)
+    if a.json:
+        print(json.dumps(found, indent=2, ensure_ascii=False))
+        return 0
+    for p in found:
+        vendor = p["vendor"] or "?"
+        kind = f" [{p['type']}]" if p.get("type") else ""
+        print(f"{p['name']}\t{p['format']}{kind}\t{vendor}\t{p['id']}")
+    if not any(r.label.startswith("plugins-") for r in configured):
+        print(
+            "note: add `system_plugins = true` to config.toml and run `musica assets scan` "
+            "to use these as plugin.<id>",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def _plugins(a: argparse.Namespace) -> int:
+    if a.plugins_cmd == "discover":
+        return _discover(a)
     from musicascript.runtime.plugin import PluginError, SubprocessExecutor
     from musicascript.runtime.plugin.executor import Job
     from musicascript.runtime.plugin.resolve import record_parameters, resolve_spec

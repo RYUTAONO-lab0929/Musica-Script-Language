@@ -62,6 +62,9 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 MAX_RESULT_JSON_BYTES = 16 * 1024 * 1024
 ENV_PASSTHROUGH = ("LANG", "LC_ALL", "LC_CTYPE")
 CONFINEMENT_PROBE_TIMEOUT_S = 10.0
+CFPREFSD_SERVICES = (
+    '(global-name "com.apple.cfprefsd.daemon") (global-name "com.apple.cfprefsd.agent")'
+)
 # Seconds the worker may outlive its job timeout before SIGALRM ends it (the parent normally
 # kills it at the timeout; this only matters when the parent is gone).
 WORKER_ALARM_GRACE_S = 30
@@ -261,12 +264,17 @@ def _sb_quote(p: str) -> str:
 
 
 def sandbox_profile(job_dir: str) -> str:
-    """macOS sandbox profile: writes only inside the job directory, no outbound IP."""
+    """macOS sandbox profile: writes only inside the job directory, no outbound IP, and no
+    connection to the preferences daemons. `CFPreferences` / `NSUserDefaults` writes are
+    performed by `cfprefsd` on the caller's behalf, outside this profile; a plugin was seen
+    creating its preferences file in the user's real Library that way (#48). Without the
+    daemons a plugin's preference reads find nothing and its writes are dropped."""
     real = os.path.realpath(job_dir)
     return (
         "(version 1)\n(allow default)\n(deny file-write*)\n"
         f'(allow file-write* (subpath {_sb_quote(real)}) (literal "/dev/null"))\n'
         "(deny network-outbound (remote ip))\n"
+        f"(deny mach-lookup {CFPREFSD_SERVICES})\n"
     )
 
 
@@ -358,7 +366,10 @@ class SubprocessExecutor:
     @property
     def isolation(self) -> str:
         if self.confine:
-            return "worker process; sandbox-exec: writes only in a temp job dir, no outbound IP"
+            return (
+                "worker process; sandbox-exec: writes only in a temp job dir, no outbound IP, "
+                "no preferences daemon"
+            )
         return "worker process; no write confinement on this platform"
 
     def _env(self, d: Path) -> dict[str, str]:

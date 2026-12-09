@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T07:46:25+00:00",
+  "updated_at": "2026-12-09T11:25:58+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,35 +10,27 @@
   },
   "locks": [
     {
-      "issue": "#48 plugin discovery + cfprefsd deny (PR #186)",
+      "issue": "#190 SEC-M3 sandbox hardening (PR #206)",
       "worker": "subagent",
-      "branch": "feat/48-plugin-discovery",
-      "started_at": "2026-12-09T07:46:25+00:00",
-      "heartbeat": "2026-12-09T07:46:25+00:00",
-      "state": "fixing review blocker: commercial smoke test must be opt-in"
+      "branch": "fix/190-sandbox-hardening",
+      "started_at": "2026-12-09T11:25:58+00:00",
+      "heartbeat": "2026-12-09T11:25:58+00:00",
+      "state": "in review"
     },
     {
-      "issue": "#167 REF-1 follow-ups (PR #185)",
+      "issue": "#198 IR id follow-ups (PR #204)",
       "worker": "subagent",
-      "branch": "fix/167-ref-followups",
-      "started_at": "2026-12-09T07:46:25+00:00",
-      "heartbeat": "2026-12-09T07:46:25+00:00",
-      "state": "fixing review blocker: default-ignorable marks join words"
+      "branch": "fix/198-ir-id-followups",
+      "started_at": "2026-12-09T11:25:58+00:00",
+      "heartbeat": "2026-12-09T11:25:58+00:00",
+      "state": "fixing review blocker: reserved-name check must apply to track ids only"
     },
     {
-      "issue": "#187 SEC-H1 IR id path traversal",
+      "issue": "#205 plan_midi same-frame stealing + MPE master channel",
       "worker": "subagent",
-      "branch": "fix/187-ir-id-path-traversal",
-      "started_at": "2026-12-09T07:46:25+00:00",
-      "heartbeat": "2026-12-09T07:46:25+00:00",
-      "state": "in progress"
-    },
-    {
-      "issue": "#157 dossier-grounded agent + anti-copy",
-      "worker": "subagent",
-      "branch": "feat/157-dossier-agent",
-      "started_at": "2026-12-09T07:46:25+00:00",
-      "heartbeat": "2026-12-09T07:46:25+00:00",
+      "branch": "fix/205-midi-stealing",
+      "started_at": "2026-12-09T11:25:58+00:00",
+      "heartbeat": "2026-12-09T11:25:58+00:00",
       "state": "in progress"
     }
   ],
@@ -112,7 +104,15 @@
       "#156 dossier builder (PR #175)",
       "#181 (PR #182)",
       "#48 part: plugin IR via API, confinement probe, MPE warning (PR #183; #48 stays open)",
-      "DoD 10 real-LLM repair evidence (PR #184)"
+      "DoD 10 real-LLM repair evidence (PR #184)",
+      "#187 SEC-H1 IR id path traversal (PR #195)",
+      "#167 REF-1 follow-ups (PR #185)",
+      "#48 part: plugins discover, cfprefsd deny, untrusted host results (PR #186; #48 stays open)",
+      "#189 SEC-M2 engraver confinement (PR #200)",
+      "#191 SEC-M4 starlette CVE-2025-62727 bump (PR #201)",
+      "#188 SEC-M1 render memory budget (PR #199)",
+      "#193 MPE master-channel bend (PR #203)",
+      "#157 agent part: dossier grounding, provenance, anti-copy (PR #197; UI in #196)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -169,6 +169,6 @@
   "definition_of_done": "see docs/DEFINITION_OF_DONE.md",
   "flags": [
     "IMSLP incident: 74 accidental /images/ requests during development (robots.txt gzip parse bug), fixed and documented in PR #47",
-    "Host disk ~2 GiB free (2026-12-09): new agents paused until the user frees space"
+    "Host disk ~17 GiB free (2026-12-09)"
   ]
 }

@@ -38,12 +38,11 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #48 plugins: PR #183 merged (plugin IR via HTTP API, worker watchdog, sandbox-exec confinement probe, MPE warning, ADR-0005 §8). PR #186 (`musica plugins discover`, cfprefsd deny, smoke evidence) is fixing a review blocker: the commercial-plugin smoke test must run only with an explicit env opt-in. It also covers temp-dir cleanup on kill, a host_info allow-list and control-character stripping in names. Still open on #48: a third-party AU via an App Sandbox helper, and a licensed full render.
-- #167 REF-1 follow-ups: PR #185, fixing a blocker (default-ignorable combining marks join words in `quote_words`), plus narrowing the instruction patterns and `&` in wikilink aliases.
-- #187 SEC-H1 (IR track id path traversal writes .wav outside the job dir): fix in progress.
-- #157 dossier-grounded agent, provenance, anti-copy check: in progress.
-- DoD 24 security review done on main 3654c2b: H1 #187; M1-M4 #188-#191; low-severity items in #192. MPE channel-1 bend bug #193.
-- Recently merged: #169, #175, #177, #179, #180, #182, #183, #184 (DoD 10 real-LLM repair evidence). Main CI green.
+- #190 SEC-M3 sandbox hardening: PR #206 is in independent review. It denies pasteboard, nsurlsessiond, securityd and mDNSResponder, and adds a fail-closed mach-lookup probe. LaunchServices and an exec allow-list were not denied, and are documented as still reachable. Before merging, check that the securityd deny does not break the user's licensed plugins.
+- #198 IR id follow-ups: PR #204 is fixing a review blocker. The Windows reserved-name check must apply only to track ids, stems and part names, because `bus aux` is a normal program. It also adds COM0/LPT0 and redacts dict-key `loc` entries in the 422 detail.
+- #205: plan_midi same-frame voice stealing leaves notes hanging (a pre-existing bug), and all notes should move off the MPE master channel in multichannel plans. In progress.
+- Recently merged since update 22: #195 (#187), #185 (#167), #186 (#48 part), #200 (#189), #201 (#191), #199 (#188), #203 (#193), #197 (#157 agent part). Main CI green.
+- Follow-ups filed: #202 (starlette 1.x advisories, no current exposure), #205, #207 (FastAPI body-422 input echo; `-` on other CLI outputs). #157 stays open for the dossier UI (#196).
 - The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Open it only read-only with `mode=ro&immutable=1`. A plain `mode=ro` once created empty -wal/-shm files; `musica corpus query` still opens it read-write (#192 L5).
 
 ## Obsidian vault (user request, 2026-12-09)
@@ -57,7 +56,7 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Under discussion with the user: a reference-retrieval design (local corpus index + cached, cited web research + user-supplied files) instead of model training.
 
 ## Host disk
-- ~22 GiB free after the user freed space on 2026-12-09; low-disk rules lifted (lockfile installs OK, clean up node_modules after).
+- ~17 GiB free (2026-12-09); low-disk rules lifted (lockfile installs OK, clean up node_modules after).
 
 ## IMSLP dataset (user request)
 - Data lives only on the external SSD `MusicaScript-Datasets/IMSLP/` (`imslp_state.sqlite3`); nothing from it goes into git.
@@ -70,10 +69,9 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#188-#191 security fixes, #193, #107 item 1, #33 release, DoD 25-30, DoD 15 (needs the user's empty Live 12 Set).
+#192 SEC-L items, #196 dossier UI, #202, #207, #107 item 1, #33 release, DoD 25-30, DoD 15 (needs the user's empty Live 12 Set).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.
 - Never load third-party plugins outside a temp HOME and sandbox. A VST3 load once wrote a settings file under ~/Documents, and FM8 VST3 wrote ~/Library/Preferences/com.native-instruments.FM8.plist via cfprefsd (deleted with the user's OK on 2026-12-09; PR #186 denies cfprefsd). The user's plugins are in /Library/Audio/Plug-Ins; Komplete content is on the SSD. Testing with them is allowed, but no licence bypass.
 - Grammar does not accept fractions like `9/8` as values; ratio tunings use decimals.
-- `musica render x.json` still uses `MusicIR.from_json` (could switch to `load_ir`).

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -146,7 +147,9 @@ def test_cli_custom_validator_and_migration_wording(
     assert main(["export", str(ir_file), "-o", str(tmp_path / "exp")]) == 2
     err = capsys.readouterr().err
     _assert_clean(err)
-    assert "duplicate track id: tracks[1].id repeats tracks[0].id" in err
+    assert err.strip() == (  # #228: no `value: Value error, ` before a model validator's reason
+        "export error: invalid Music IR: duplicate track id: tracks[1].id repeats tracks[0].id"
+    )
 
     data = _ir()
     _schema_version(data)
@@ -225,6 +228,71 @@ def test_cli_unreported_validation_error_is_reduced(
             f"{argv[0]} error: invalid data: tracks.0.id: String should match pattern "
             "'^[A-Za-z_][A-Za-z0-9_]{0,63}$'"
         )
+
+
+def test_cli_whole_ir_validator_error_has_no_value_prefix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#228: `value: Value error, tracks[0].bus: unknown bus` reads as the reason alone."""
+    data = _ir()
+    data["tracks"][0]["bus"] = "SECRET_bus"  # a valid id naming no bus
+    ir_file = tmp_path / "bus.ir.json"
+    ir_file.write_text(json.dumps(data), encoding="utf-8")
+    assert main(["validate", str(ir_file), "--ruleset", "generic.ranges"]) == 2
+    err = capsys.readouterr().err
+    _assert_clean(err)
+    assert err.strip() == "validate error: invalid Music IR: tracks[0].bus: unknown bus"
+
+
+def _unreported_validation_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """argv of a `compile` whose IR build raises a `ValidationError` no command reports."""
+
+    def boom(_source: str, seed: int | None = None) -> Any:
+        data = _ir()
+        _track_id(data)
+        return MusicIR.model_validate(data), []
+
+    monkeypatch.setattr(cli, "compile_source", boom)
+    msc = tmp_path / "p.msc"
+    msc.write_text(SRC, encoding="utf-8")
+    return ["compile", str(msc)]
+
+
+def test_cli_debug_env_reraises_an_unreported_validation_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#228: with `MUSICASCRIPT_DEBUG=1` the catch-all in `main` re-raises, so a programming
+    bug keeps its traceback; any other value keeps the one-line report."""
+    from pydantic import ValidationError
+
+    argv = _unreported_validation_error(monkeypatch, tmp_path)
+    monkeypatch.setenv("MUSICASCRIPT_DEBUG", "1")
+    with pytest.raises(ValidationError):
+        main(argv)
+    monkeypatch.setenv("MUSICASCRIPT_DEBUG", "0")
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    _assert_clean(err)
+    assert err.startswith("compile error: invalid data: tracks.0.id: ")
+
+
+def test_cli_unreported_validation_error_traceback_is_logged_at_debug_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    argv = _unreported_validation_error(monkeypatch, tmp_path)
+    monkeypatch.delenv("MUSICASCRIPT_DEBUG", raising=False)
+    with caplog.at_level(logging.INFO, logger="musicascript.cli"):
+        assert main(argv) == 2
+    assert caplog.records == []  # nothing above DEBUG: the input is not logged by default
+    with caplog.at_level(logging.DEBUG, logger="musicascript.cli"):
+        assert main(argv) == 2
+    (rec,) = caplog.records
+    assert rec.levelno == logging.DEBUG and rec.exc_info is not None
+    assert isinstance(rec.exc_info[1], ValueError)
+    _assert_clean(capsys.readouterr().err)
 
 
 def test_msc_compile_diagnostics_are_unchanged(

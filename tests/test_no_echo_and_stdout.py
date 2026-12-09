@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from musicascript.api import Settings, create_app
 from musicascript.cli import main
 from musicascript.ir import MigrationError, MusicIR, migrate
-from musicascript.ir.models import validation_text
+from musicascript.ir.models import safe_errors, validation_text
 from musicascript.lang.compiler import compile_source
 
 SECRET = "sk-live-SECRETKEY"
@@ -92,7 +92,33 @@ def test_meta_string_list_migration_error_does_not_repeat_the_key() -> None:
     assert SECRET not in str(ei.value)
 
 
+def test_validation_text_whole_ir_validator_is_the_reason_alone() -> None:
+    """#228: a whole-IR (model) validator's error has an empty `loc`; it reads as its
+    reason, without the `value: ` placeholder and pydantic's `Value error, ` prefix."""
+    data = _ir()
+    data["tracks"][0]["bus"] = "SECRET_bus"  # a valid id naming no bus
+    assert _validation_text_of(data) == "tracks[0].bus: unknown bus"  # the id is not repeated
+
+
+def test_safe_errors_strips_the_value_error_prefix_only_for_value_errors() -> None:
+    errors = [
+        {"type": "value_error", "loc": ("body",), "msg": "Value error, x: bad", "input": SECRET},
+        {"type": "string_type", "loc": ("body", "a"), "msg": "Value error, kept"},
+    ]
+    assert safe_errors(errors) == [(["body"], "x: bad"), (["body", "a"], "Value error, kept")]
+
+
 # ---------------------------------------------------------------- API 422 bodies
+def test_api_whole_ir_validator_error_reads_as_the_reason(client: TestClient) -> None:
+    data = _ir()
+    data["title"] = SECRET  # pydantic's report would repeat it in a repr of the IR
+    data["tracks"][0]["bus"] = "SECRET_bus"  # a valid id naming no bus
+    r = client.post("/render", json={"ir": data})
+    assert r.status_code == 422
+    _assert_clean(r.text, "SECRET_bus", "Value error", "value: ")
+    assert r.json()["detail"] == "invalid Music IR: tracks[0].bus: unknown bus"
+
+
 def test_api_extra_key_in_ir_top_level(client: TestClient) -> None:
     r = client.post("/render", json={"ir": {**_ir(), SECRET: 1}})
     assert r.status_code == 422

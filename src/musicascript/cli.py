@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,10 @@ from musicascript.runtime.standalone.renderer import (
 )
 
 SEED_HELP = "seed for choose(...); overrides meta { seed: n } (same seed = same IR)"
+log = logging.getLogger(__name__)
+# #228: `MUSICASCRIPT_DEBUG=1` re-raises a validation error `main` would otherwise reduce to
+# one line, so a programming bug that surfaces as a `ValidationError` keeps its traceback.
+DEBUG_ENV = "MUSICASCRIPT_DEBUG"
 # An output path of `-` means stdout (#207): the command then prints only that JSON document
 # there. A file named `-` is never created.
 STDOUT = "-"
@@ -100,8 +106,6 @@ def _dossier_args(c: argparse.ArgumentParser) -> None:
 
 def _load_dossier(a: argparse.Namespace) -> tuple[Any, int]:
     """(DossierContext or None, exit code). 2 for a malformed id, 1 for a missing dossier."""
-    import os
-
     if a.dossier is None:
         if a.reference_file:
             print("error: --reference-file needs --dossier", file=sys.stderr)
@@ -595,7 +599,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except ValidationError as e:
         # #222: a validation failure no path above reports gets the same location-and-reason
-        # text, never pydantic's report (`input_value`, documentation URL, model repr)
+        # text, never pydantic's report (`input_value`, documentation URL, model repr).
+        # #228: the full traceback (which does hold the input) is only for an explicit debug
+        # run: a DEBUG-level log handler, or `MUSICASCRIPT_DEBUG=1` to re-raise.
+        log.debug("%s: validation error not handled by the command", a.cmd, exc_info=True)
+        if os.environ.get(DEBUG_ENV) == "1":
+            raise
         print(f"{a.cmd} error: invalid data: {validation_text(e)}", file=sys.stderr)
         return 2
     return 0

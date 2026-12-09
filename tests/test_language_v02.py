@@ -488,8 +488,8 @@ def test_overflowing_literals_are_diagnostics_not_validation_errors(src: str) ->
         compile_source(src)
 
 
-def test_hz_literals_share_the_ir_frequency_bound() -> None:
-    """M2: Hz literals and computed pitches use one bound, 0 < f < 24000 Hz (IR `freq`)."""
+def test_hz_literals_share_the_frequency_bound() -> None:
+    """M2/#144: Hz literals and computed pitches use one bound, 0.001 <= f < 24000 Hz."""
     low = notes(comp("at 0b: seq [0.5hz:1b]"))
     assert low[0].freq == 0.5
     via_transpose = notes(comp("at 0b: transpose(seq [C0:1b], -6000c)"))
@@ -499,12 +499,46 @@ def test_hz_literals_share_the_ir_frequency_bound() -> None:
     assert codes("at 0b: seq [23999hz:1b]") == []
 
 
+def test_hz_lower_bound_is_inclusive_at_one_millihertz() -> None:
+    """#144: the floor is C.MIN_HZ = 0.001 Hz, inclusive; anything below is MS240."""
+    assert C.MIN_HZ == 1e-3
+    assert notes(comp("at 0b: seq [0.001hz:1b]"))[0].freq == 0.001
+    for hz in ("0.000999", "0." + "0" * 320 + "5", "0." + "0" * 309 + "1"):
+        assert codes(f"at 0b: seq [{hz}hz:1b]")[0] == "MS240", hz
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "at 0b: chord [0.0005hz, C4]:1b",
+        "at 0b: tone 1b at 0.0001hz",
+        # computed pitches: each written pitch is valid, the result is below 0.001 Hz
+        "at 0b: transpose(seq [1hz:1b], -12000c)",
+        "at 0b: transpose(seq [C0:1b], -18000c)",
+        "at 0b: seq [^-250:1b]",
+    ],
+)
+def test_sub_millihertz_pitches_are_ms240(body: str) -> None:
+    got = codes(body)
+    assert got and set(got) <= {"MS240", "MS302"} and got[0] == "MS240"
+
+
+def test_hz_device_arguments_are_not_pitch_bounded() -> None:
+    """#144 only bounds sounding pitches; an `hz` device argument keeps its own range (MS226)."""
+    d = check_source(
+        BASE.format(decl="bus b = fx.lowpass(cutoff: 0.0005hz)", body="at 0b: seq [C4:1b]")
+    )
+    assert [x.code for x in d] == ["MS226"]
+
+
 @pytest.mark.parametrize(
     ("body", "fragment"),
     [
-        ("at 0b: seq [0hz:1b]", "frequency 0 Hz must be > 0 and < 24000 Hz"),
-        ("at 0b: seq [24000hz:1b]", "frequency 24000 Hz must be > 0 and < 24000 Hz"),
-        ("at 0b: transpose(seq [C4:1b], 200st)", "Hz must be > 0 and < 24000 Hz"),
+        ("at 0b: seq [0hz:1b]", "frequency 0 Hz must be >= 0.001 and < 24000 Hz"),
+        ("at 0b: seq [0.0001hz:1b]", "frequency 0.0001 Hz must be >= 0.001 and < 24000 Hz"),
+        ("at 0b: seq [24000hz:1b]", "frequency 24000 Hz must be >= 0.001 and < 24000 Hz"),
+        ("at 0b: transpose(seq [C4:1b], 200st)", "Hz must be >= 0.001 and < 24000 Hz"),
+        ("at 0b: transpose(seq [1hz:1b], -12000c)", "Hz must be >= 0.001 and < 24000 Hz"),
     ],
 )
 def test_ms240_names_the_open_bounds(body: str, fragment: str) -> None:
@@ -543,13 +577,19 @@ def test_overflowing_pitch_arithmetic_is_a_diagnostic(decl: str, body: str, expe
 @pytest.mark.parametrize(
     "kind", ["sine", "additive", "subtractive", "fm", "noise", "granular", "pluck"]
 )
-@pytest.mark.parametrize("hz", ["0." + "0" * 309 + "1", "0.5"], ids=["1e-310hz", "0.5hz"])
-def test_sub_audio_hz_pitches_render_finite(kind: str, hz: str) -> None:
-    """Any 0 < f the IR accepts renders (pluck's period is bounded by the note length)."""
+@pytest.mark.parametrize("hz", [1e-310, 0.001, 0.5], ids=["1e-310hz", "0.001hz", "0.5hz"])
+def test_sub_audio_hz_pitches_render_finite(kind: str, hz: float) -> None:
+    """Any 0 < f the IR accepts renders (pluck's period is bounded by the note length). Since
+    #144 the language stops below 0.001 Hz, but the IR keeps `freq > 0`, so a denormal pitch
+    can still arrive from hand-written IR and is set on the event directly."""
     ir, _ = compile_source(
         f'piece "t" {{ tempo 240 instrument s = synth.{kind}() '
-        f"part p on s {{ at 0b: seq [{hz}hz:1b] }} }}"
+        f"part p on s {{ at 0b: seq [0.5hz:1b] }} }}"
     )
+    tr = ir.tracks[0]
+    ev = tr.events[0].model_copy(update={"freq": hz})
+    ir = ir.model_copy(update={"tracks": [tr.model_copy(update={"events": [ev]})]})
+    MusicIR.model_validate(ir.model_dump())  # still valid IR
     res = render(ir, sr=22050)
     assert np.all(np.isfinite(res.mix))
 

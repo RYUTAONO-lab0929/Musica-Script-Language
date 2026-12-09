@@ -78,6 +78,15 @@ end_beat}`. Every adapter reads it by the same rule, implemented once in
   runtime currently uses none, so `params` do not change its audio (tested).
 - `synth`: `start, dur, freq?, velocity, params, source` — sound without note semantics (noise, textures, drones);
   notes played on an unpitched instrument become `synth` events and carry their per-note `params` here
+- `freq` (on `note` and `synth`) must satisfy `0 < freq < 24000` Hz. The language compiler is stricter: since #144 it
+  rejects sounding pitches below 0.001 Hz (MS240, see LANGUAGE_SPEC "Pitch and tuning"), so compiled IR never has
+  `freq < 0.001`. The schema deliberately does not follow: raising its lower bound would make some valid 0.6.0
+  documents invalid, a semantic change that the Versioning rules below allow only with a version bump and a migration
+  that could only reject them; and the IR is the contract for other producers too. Consumers must therefore handle any
+  positive finite `freq`; the standalone runtime renders such values finitely (tested down to 1e-310 Hz in
+  `tests/test_language_v02.py`). Known gap: for the smallest subnormals (measured with 5e-324 Hz) the MIDI, MusicXML
+  and MEI exporters stop with an "unexpected error ... math domain error" message (exit code 2) instead of a
+  dedicated diagnostic; 1e-310 Hz exports (MIDI skips the note as outside the key range).
 - `audio`: `start, dur, asset, offset, rate, velocity, source` — playback of a registered asset; 0.4.0 adds
   `length, slice, reverse, loop, loop_xfade, stretch, pitch, gain_db, fade_in, fade_out, fade_shape`
   (see Audio material)

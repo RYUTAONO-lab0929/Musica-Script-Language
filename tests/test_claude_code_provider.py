@@ -9,13 +9,17 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from musicascript.agent.providers import CLAUDE_CLI_ENV, ClaudeCodeProvider
+from musicascript.agent import providers
+from musicascript.agent.providers import CLAUDE_CLI_ENV, ClaudeCodeProvider, ProviderError
 
 FAKE = """#!{python}
 import json, os, sys
@@ -127,3 +131,55 @@ def test_path_keeps_only_absolute_entries(
     )
     env = _run(fake_claude)["env"]
     assert env["PATH"].split(os.pathsep) == [bin_dir, "/usr/bin", "/bin"]
+
+
+RELATIVE_ONLY = os.pathsep.join(["bin", "", "./x"])
+
+
+def test_relative_only_path_is_left_out_not_emptied(
+    fake_claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#223: with no absolute entry left, PATH is not passed at all. PATH="" would be read as
+    the current directory by execvp and env(1); an unset PATH means their built-in default."""
+    exe = str(tmp_path / "bin" / "claude")
+    monkeypatch.setattr(providers, "which_absolute", lambda name: exe)
+    monkeypatch.setenv("PATH", RELATIVE_ONLY)
+    assert "PATH" not in providers.claude_cli_env()
+    env = _run(fake_claude)["env"]
+    assert env.get("PATH") != ""
+    assert all(os.path.isabs(d) for d in env.get("PATH", "/").split(os.pathsep))
+
+
+@pytest.mark.skipif(not os.access("/usr/bin/env", os.X_OK), reason="needs /usr/bin/env")
+def test_env_node_shebang_never_runs_node_from_the_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#223: a CLI starting with `#!/usr/bin/env node`, a fake `node` in the CLI's cwd and a
+    relative-only PATH: the fake `node` is never run."""
+    marker = tmp_path / "cwd-node-ran"
+    cwd = tmp_path / "cli-cwd"
+    cwd.mkdir()
+    node = cwd / "node"
+    node.write_text(f'#!/bin/sh\n: > "{marker}"\n')
+    node.chmod(node.stat().st_mode | stat.S_IXUSR)
+    exe = tmp_path / "claude"
+    exe.write_text("#!/usr/bin/env node\n")
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+
+    # control: this setup does run the fake `node` when PATH is "" (so the test can fail)
+    subprocess.run([str(exe)], cwd=cwd, env={"PATH": ""}, capture_output=True, check=False)
+    assert marker.exists(), "PATH='' did not resolve through the cwd here; test is moot"
+    marker.unlink()
+
+    @contextmanager
+    def prepared_cwd(prefix: str = "") -> Iterator[str]:
+        yield str(cwd)
+
+    monkeypatch.setattr(providers.tempfile, "TemporaryDirectory", prepared_cwd)
+    monkeypatch.setattr(providers, "which_absolute", lambda name: str(exe))
+    monkeypatch.setenv("PATH", RELATIVE_ONLY)
+    try:
+        ClaudeCodeProvider(model=None, timeout=30).complete("SYSTEM", "PROMPT")
+    except ProviderError:
+        pass  # no real `node` on the default PATH: the CLI fails, which is fine here
+    assert not marker.exists()

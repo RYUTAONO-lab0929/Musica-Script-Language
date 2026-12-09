@@ -34,7 +34,11 @@ class Provider(Protocol):
 # environment (other providers' keys, MUSICASCRIPT_*, NODE_OPTIONS, editor/IDE and other
 # CLAUDE_CODE_* variables) is dropped.
 # - PATH: the CLI is a Node script that starts `node` from PATH; only its absolute entries
-#   are passed, so `node` never resolves against the CLI's cwd (#223, #192 L8).
+#   are passed, so `node` never resolves against the CLI's cwd (#223, #192 L8). If no
+#   absolute entry is left, PATH is left out entirely, never set to "": execvp, env(1) and
+#   glibc read an empty PATH as the current directory, while an unset PATH makes them use
+#   their built-in default (/usr/bin:/bin). os.defpath is not used as a fallback because
+#   some Python builds start it with an empty entry.
 # - HOME: where the CLI finds its login and config (~/.claude.json, ~/.claude/).
 # - USER: the account name; the CLI's macOS Keychain lookup of its login may use it.
 # - LANG: text encoding of stdin/stdout.
@@ -63,7 +67,11 @@ CLAUDE_CLI_ENV = (
 def claude_cli_env() -> dict[str, str]:
     env = {k: v for k in CLAUDE_CLI_ENV if (v := os.environ.get(k)) is not None}
     if "PATH" in env:
-        env["PATH"] = absolute_path(env["PATH"])
+        path = absolute_path(env["PATH"])
+        if path:
+            env["PATH"] = path
+        else:
+            del env["PATH"]
     return env
 
 

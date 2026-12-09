@@ -50,6 +50,13 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    - **Environment:** only `LANG`/`LC_*` are passed through; `PATH=/usr/bin:/bin`; `HOME`,
      `TMPDIR` and `XDG_{CONFIG,CACHE,DATA,STATE}_HOME` point into the job directory.
      Secrets in the parent environment are not inherited.
+   - **This is accident protection, not a security boundary (#190).** The confinement
+     stops a well-meaning plugin from saving settings into the user's Library, phoning
+     home, or touching the clipboard or keychain by accident. It does **not** contain a
+     malicious plugin: the plugin is native code in the worker process, reads are not
+     confined, and the services listed under "still reachable" below let it act outside
+     the sandbox. **Install only plugins you trust**; loading a plugin means trusting it
+     roughly like any other application you run.
    - **macOS write confinement:** the worker runs under `/usr/bin/sandbox-exec` with a
      profile that denies every file write except inside the job directory (and
      `/dev/null`) and denies outbound IP networking. A plugin that tries to save settings
@@ -77,8 +84,39 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
        file in the user's real `~/Library/Preferences` that way. The profile now also denies
        `mach-lookup` of `com.apple.cfprefsd.daemon` / `com.apple.cfprefsd.agent`: a plugin's
        preference reads find nothing and its writes are dropped (re-run: no change in the
-       real Preferences folder; `test_sandbox_blocks_preference_writes`). Other Mach services
-       (e.g. a licensing daemon) are still reachable.
+       real Preferences folder; `test_sandbox_blocks_preference_writes`).
+     - *Mach services and sockets (#190).* The profile is `(allow default)` plus denies, so
+       everything not denied is reachable. One list, `confine.DENIED_MACH_SERVICES`, is
+       used by the plugin worker and the PDF engravers. A denied lookup fails with
+       `BOOTSTRAP_NOT_PRIVILEGED` (1100); `tests/test_sandbox_hardening.py` checks each one
+       with `bootstrap_look_up` inside the real sandbox (a lookup sends no message, so the
+       test never touches the clipboard, keychain or DNS).
+
+       | Denied | Why | Evidence |
+       |---|---|---|
+       | `com.apple.cfprefsd.daemon` / `.agent` | preferences written into the real Library (#48) | probe, lookup test, `test_sandbox_blocks_preference_writes` |
+       | `com.apple.pasteboard.*` (prefix: `.1`, `.find`, …) | clipboard read/write | lookup test |
+       | `com.apple.nsurlsessiond` | networking done by the daemon, outside the IP deny | lookup test |
+       | `com.apple.SecurityServer` (securityd) | keychain items written for the real user | lookup test |
+       | `com.apple.dnssd.service` and the `/private/var/run/mDNSResponder` socket | DNS is a channel out even with IP denied | lookup test, socket-connect test |
+       | all outbound IP (plugins); all outbound network incl. Unix sockets (engravers) | network | profile tests |
+
+       Still reachable, on purpose or because denying it broke things:
+
+       | Reachable | Why it stays | Consequence |
+       |---|---|---|
+       | LaunchServices (`com.apple.lsd.*`, `com.apple.coreservices.launchservicesd`) | With it denied, the real MuseScore 4 wrote no PDF at all (2026-12-09, Darwin 25.6); AppKit-based plugins likely depend on it the same way (not tested with real plugins). | A plugin can ask LaunchServices to open a URL or an app, which then runs **outside** the sandbox. |
+       | `distnoted` and other system services (audio, window server, licensing daemons, …) | Needed by AU/VST3 hosts and frameworks; not enumerated. | A plugin can talk to them; what they do on its behalf is not confined. |
+       | Unix-domain sockets (plugins only) | `(remote ip)` does not cover them; hosts and frameworks use them for local IPC. Only the mDNSResponder socket is denied. | Local services listening on a Unix socket are reachable. |
+       | Process execution | A `process-exec` allow-list was evaluated and not added: the engravers start wrapper scripts and helpers that depend on the install (Homebrew's `mscore` is a bash wrapper, LilyPond runs `musicxml2ly` with Python and Ghostscript), and for plugins it would not close the LaunchServices route above, which works in-process. Children inherit the sandbox. | A plugin or engraver can start other programs; they stay under the same profile. |
+       | File reads | The engravers need their installations; plugins need their bundles, presets and licences. | A plugin can read anything the user can; IP is denied, but LaunchServices (opening a URL) or a reachable local service could still carry it out. |
+       | Process-group escape | Vendor code can `setsid`, double-fork or reset the alarm (predates #183). | A determined plugin can outlive its timeout. |
+
+       The securityd deny was checked with the engraver tests, the fake-host plugin tests,
+       the real MuseScore 4 and Apple's own AUs (`auval -v aufx dely appl`,
+       `auval -v aumu dls  appl`) under the new profile. It was **not** checked against
+       commercial plugins, some of which keep licence data in the keychain: run the opt-in
+       real-plugin smoke test (`tests/test_plugin_smoke_local.py`) before relying on it.
      - *AUv2 components marked `sandboxSafe = false`.* In a process under `sandbox-exec`,
        AudioToolbox does not offer AU components that do not declare themselves sandbox-safe;
        instantiating one fails with OSStatus -3000 (invalid component). Many commercial AUv2
@@ -132,7 +170,11 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    runs a probe through `sandbox-exec` with the same profile shape for a scratch job dir: the
    probe touches one file inside and one outside the job dir. Confinement is accepted only if
    the inside file exists (the confined command really ran) **and** the outside file does not
-   (the write rule is enforced). Missing binary, non-zero failure, a hang (> 10 s), or a
+   (the write rule is enforced). Since #190 it then runs `/usr/bin/defaults write` for a
+   throwaway plist *inside* the scratch dir, with a temporary HOME: the sandboxed process may
+   write there, so only cfprefsd (outside the sandbox) can create that file, and only if the
+   `mach-lookup` deny is ignored. If the file appears, or `defaults` is missing, the probe
+   fails. `~/Library` is never touched. Missing binary, non-zero failure, a hang (> 10 s), or a
    profile that is silently ignored all raise `ConfinementUnavailableError` (a
    `PluginUnavailableError`) with the reason; the probe result is cached per process. The
    plugin worker is then never started. With the default `fallback="error"` the render fails

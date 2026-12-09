@@ -83,6 +83,9 @@ def test_fallback_is_reported_in_result_and_warnings(
     assert warnings[0].startswith("plugin instrument 'keys' unavailable, replaced by synth.sine")
     assert warnings[1].startswith("plugin effect 'amp' unavailable, bypassed")
     assert all("(fallback)" in w for w in warnings)
+    # also as diagnostics in the job's top-level warnings, like every renderer warning (#147)
+    top = [w for w in job["result"]["warnings"] if w["code"] == "render"]
+    assert [w["message"] for w in top] == warnings
 
 
 def test_mpe_requirement_reaches_the_job_warnings(
@@ -100,6 +103,7 @@ def test_mpe_requirement_reaches_the_job_warnings(
     assert inst["requires"] == "multitimbral or MPE-capable instrument"
     (w,) = rep["warnings"]
     assert "1 overlapping microtonal note(s)" in w and "MPE-capable" in w
+    assert [d["message"] for d in job["result"]["warnings"] if d["code"] == "render"] == [w]
 
 
 def test_plugin_fallback_value_is_validated(

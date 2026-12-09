@@ -38,13 +38,12 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #196 dossier UI: PR #226 is in review. It adds the Studio dossier input, the anti-copy result panel, and read-only `GET /dossiers` and `GET /dossiers/{id}`. Merging it lets #157 close.
-- #223 exec-path follow-ups: PR #227 is in review.
-- #228 CLI polish (value_error prefix, debug traceback, exit-code doc): in progress.
-- #211 plugin cold-open hang with licensed AUs: **blocked**. Running the user's real plugins was refused by the Claude Code auto-mode safety classifier, so the user must confirm the scope again. It blocks #48 (licensed full render) and the securityd deny verification.
-- Recently merged since update 23: #204, #206, #209, #213, #214, #215, #216, #219, #220, #221, #224, #225. #192 is closed. #107 has only item 1 (MEI RelaxNG) left. Main CI green.
-- The claude-code provider now runs in an empty temp cwd with an env allow-list. It no longer receives ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, so it cannot silently switch to API billing (#219).
-- The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Read-only queries use `mode=ro&immutable=1` and refuse to run while a `-wal` or `-shm` file is present (#214, #219).
+- #211: PR #238 is in review. Root cause found: inside `sandbox-exec`, opening an AU that does not declare `sandboxSafe` blocks on a synchronous XPC call to `com.apple.audio.SandboxHelper`. Sandbox-safe AUs, including a licensed one, open fine. The PR adds a probe positive control and the ADR-0005 findings. Next: #48 / DoD 13-14 with a sandbox-safe licensed effect and instrument.
+- #236 evidence API attributing DoD-row reports to issues: in progress.
+- #235 user guide (`docs/USER_GUIDE.md`): in progress. After it merges, add the README link.
+- Merged since update 24: #226, #227, #231, #232, #233, #234, #237. Closed: #157, #107, #223, #228, #230. Main CI is green.
+- #202 task 3 (starlette 1.x) is deferred. Every compatible fastapi adds at least one new package (`typing-inspection`). Decide at the #33 release.
+- DoD: 8 and 24-26, 28 are now done, with evidence in `docs/evidence/24-28-*.md`. 27 is partial (#235). 13-15, 29 and 30 remain.
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -66,12 +65,11 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - A pre-existing `catalog.sqlite3` from an unknown earlier run sits next to it; left untouched.
 
 ## Blocked / needs user
-- #211: confirm that Claude may run the user's own licensed AUs (inside sandbox-exec with a temp HOME, auval only, no licence bypass) to bisect the cold-open hang.
 - #24/#25: open Ableton Live 12 with a new, empty Set reserved for MusicaScript tests.
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#196/#227/#228 reviews, #211 (needs the user), #202, #107 item 1, #48, #33 release, DoD 25-30, DoD 15 (needs the user's empty Live 12 Set).
+Reviews for #238/#236/#235. Then #48 (DoD 13-14) using sandbox-safe licensed AUs, DoD 29 final review, #33 release, and DoD 15 (needs the user's empty Live 12 Set).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

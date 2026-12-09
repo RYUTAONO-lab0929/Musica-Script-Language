@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T12:28:37+00:00",
+  "updated_at": "2026-12-09T13:11:50+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,27 +10,27 @@
   },
   "locks": [
     {
-      "issue": "#196 dossier UI + read-only /dossiers (PR #226)",
+      "issue": "#211 plugin cold-open root cause (PR #238)",
       "worker": "subagent",
-      "branch": "feat/196-dossier-ui",
-      "started_at": "2026-12-09T12:28:37+00:00",
-      "heartbeat": "2026-12-09T12:28:37+00:00",
+      "branch": "fix/211-plugin-cold-open",
+      "started_at": "2026-12-09T13:11:50+00:00",
+      "heartbeat": "2026-12-09T13:11:50+00:00",
       "state": "in review"
     },
     {
-      "issue": "#223 exec-path follow-ups (PR #227)",
+      "issue": "#236 evidence API DoD rows",
       "worker": "subagent",
-      "branch": "fix/223-exec-path-followups",
-      "started_at": "2026-12-09T12:28:37+00:00",
-      "heartbeat": "2026-12-09T12:28:37+00:00",
-      "state": "in review"
+      "branch": "fix/236-evidence-dod-rows",
+      "started_at": "2026-12-09T13:11:50+00:00",
+      "heartbeat": "2026-12-09T13:11:50+00:00",
+      "state": "in progress"
     },
     {
-      "issue": "#228 CLI polish",
+      "issue": "#235 user guide",
       "worker": "subagent",
-      "branch": "fix/228-cli-polish",
-      "started_at": "2026-12-09T12:28:37+00:00",
-      "heartbeat": "2026-12-09T12:28:37+00:00",
+      "branch": "docs/235-user-guide",
+      "started_at": "2026-12-09T13:11:50+00:00",
+      "heartbeat": "2026-12-09T13:11:50+00:00",
       "state": "in progress"
     }
   ],
@@ -124,7 +124,14 @@
       "#217 CLI dash + validator wording (PR #220)",
       "#218 + #192 L8-L10 engraver hardening (PR #221)",
       "#222 CLI IR error redaction (PR #224)",
-      "#107 item 3 tempo order (PR #225; items 2,4-6 already done in #116)"
+      "#107 item 3 tempo order (PR #225; items 2,4-6 already done in #116)",
+      "#196 dossier UI + read-only /dossiers (PR #226; #157 closed)",
+      "#223 exec-path follow-ups (PR #227)",
+      "#228 CLI polish (PR #231)",
+      "#230 dossier follow-ups (PR #232)",
+      "#202 tasks 1-2 Host guard + scan (PR #233; task 3 starlette upgrade deferred: needs a new dependency)",
+      "#107 item 1 MEI 5.0 RelaxNG validation (PR #234; #107 closed)",
+      "DoD 24-28 evidence + docs (PR #237)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

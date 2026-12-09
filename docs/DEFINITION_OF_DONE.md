@@ -20,7 +20,7 @@
 | 5 | WAV generation without MIDI | done (standalone runtime, test_no_midi_sound_art_granular) |
 | 6 | Theory validation works | done (common-practice, post-tonal, canon/fugue, rāg/tāl checkers with style/tuning scopes; PR #37, #50, #55, #79, #84) |
 | 7 | Six knowledge profiles | done (Machaut, Bach, Stockhausen, Takemitsu, Sakamoto, Hindustani; PR #65, #79, #83) |
-| 8 | Sources and analysis evidence viewable | partial (`musica profiles` CLI + docs/DATA_PROVENANCE.md + docs/evidence/; UI view pending in #30) |
+| 8 | Sources and analysis evidence viewable | done (`musica profiles` CLI + docs/DATA_PROVENANCE.md + docs/evidence/; UI composer library with sources, derived data and evidence reports, PR #140 (#30); dossier items and anti-copy result of a compose job, PR #226 (#196)) |
 | 9 | AI generates MusicaScript | done (real `claude-code` provider runs recorded; PR #39, #77) |
 | 10 | AI fixes compile errors | done (`musica repair` from a hand-seeded broken draft: real `claude-code` run fixed MS202/MS203 in 1 call, compiles and renders — docs/evidence/10-real-llm-repair.md; multi-call repair path covered by scripted tests. Scope: only name errors (MS202/MS203), one real run) |
 | 11 | Local sample libraries usable | done (local asset registry, sample analysis/search, sampler + F2 processing; PR #35, #53, #64) |
@@ -29,9 +29,15 @@
 | 14 | ≥1 owned audio effect on real machine | not done (see #13 row) |
 | 15 | Ableton link verified on real machine | blocked (#24/#25 need a dedicated empty Live 12 test Set from the user) |
 | 16 | Audio analysis + iterative revision | done (BS.1770 loudness, structure, stop criteria; PR #87) |
-| 17–19 | UI: compose, listen, edit & re-render | done (Nuxt Composition Studio with e2e; PR #76; follow-ups #81, remaining screens #30) |
+| 17–19 | UI: compose, listen, edit & re-render | done (Nuxt Composition Studio with e2e; PR #76; follow-ups #81 (PR #126); further screens #30 (PR #140)) |
 | 20 | WAV and stems export | done |
 | 21 | Score export where applicable | done (MIDI, MusicXML 4.0, MEI 5.0, PDF via engraver; PR #71) |
 | 22 | All 13 demo works generated | done (demos/01–13: source, IR, validation, 48 kHz analysis; PR #96, #98) |
 | 23 | Automated tests pass | yes (CI python/ui/ui-e2e green on main) |
-| 24–30 | Security review, no critical bugs, reproducible install, docs, Issue consistency, final review, Release | not started |
+| 24 | Security review | done (review of main 3654c2b; all high/medium findings fixed and merged; open: #202 task 3 deferred, no current exposure, and #211 — [evidence](evidence/24-security-review.md)) |
+| 25 | No critical bugs | done (0 open `bug` issues at P0/P1; the only open `bug` is #211, P2 — [evidence](evidence/25-no-critical-bugs.md)) |
+| 26 | Reproducible install | done (fresh clone 2026-12-09: `uv sync`, `musica check`/`render`, `pytest` 3323 passed, `musica serve`, UI `pnpm install`/`pnpm build` all pass — [evidence](evidence/26-reproducible-install.md)) |
+| 27 | README and user docs | partial (README, ARCHITECTURE, LANGUAGE_SPEC, MUSIC_IR_SPEC match the code after fixes; user guide missing, #235 — [evidence](evidence/27-docs-review.md)) |
+| 28 | Issue consistency | done (status labels, follow-up references, ROADMAP checked and fixed — [evidence](evidence/28-issue-consistency.md)) |
+| 29 | Independent final review | not started |
+| 30 | GitHub Release v1.0.0 | not started (#33) |

@@ -743,6 +743,8 @@ def test_path_detector_accepts_pronunciations_ratios_and_urls(text: str) -> None
         ("word️" * 16, 16),  # VS16
         ("word\U000e01ef" * 16, 16),  # VS256
         ("word᠋" * 16, 16),  # Mongolian free variation selector
+        ("word\u17b4" * 16, 16),  # Khmer vowel inherent AQ
+        ("word\u17b5" * 16, 16),  # Khmer vowel inherent AA
     ],
 )
 def test_quote_words_with_combining_marks(text: str, words: int) -> None:
@@ -751,7 +753,7 @@ def test_quote_words_with_combining_marks(text: str, words: int) -> None:
     assert quote_words(text) == words
 
 
-@pytest.mark.parametrize("mark", ["͏", "️", "\U000e01ef"])
+@pytest.mark.parametrize("mark", ["\u034f", "\ufe0f", "\U000e01ef", "\u180b", "\u17b4", "\u17b5"])
 def test_invisible_marks_cannot_bypass_the_word_limit(mark: str) -> None:
     with pytest.raises(ValueError, match="15 words"):
         ReferenceItem.create(**web(("word" + mark) * 16))

@@ -149,11 +149,14 @@ _CJK_RE = re.compile(
 _WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 # Thai, Lao, Myanmar and Khmer are written without spaces between words: there a combining
 # mark still separates, so a quote in those scripts is over-counted rather than one "word".
-_NO_SPACE_SCRIPT_RE = re.compile("[฀-໿က-႟ក-៿]")
+_NO_SPACE_SCRIPT_RE = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]")
 _MARKS = frozenset({"Mn", "Mc", "Me"})
-# Default-ignorable marks (invisible: CGJ, variation selectors, Mongolian free variation
-# selectors) never join: they still separate words, so they cannot hide word boundaries.
-_IGNORABLE_MARK_RE = re.compile("[͏᠋-᠍᠏︀-️\U000e0100-\U000e01ef]")
+# Default-ignorable marks (invisible: CGJ, Khmer inherent vowels, Mongolian free variation
+# selectors, variation selectors) never join: they still separate words, so they cannot
+# hide word boundaries.
+_IGNORABLE_MARK_RE = re.compile(
+    "[\u034f\u17b4\u17b5\u180b-\u180d\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]"
+)
 
 
 def _join_marks(text: str) -> str:

@@ -132,7 +132,8 @@ A `web_fact` quote has at most 120 characters and at most 15 words, counted like
 - a word is a run of letters and digits; an inner apostrophe joins (`don't` is one word),
   and visible combining marks belong to the letter before them (Devanagari vowel signs,
   accents without a precomposed form). Invisible ones (CGJ U+034F, variation selectors
-  U+FE00–FE0F and U+E0100–E01EF, Mongolian U+180B–180F) still separate words;
+  U+FE00–FE0F and U+E0100–E01EF, Mongolian U+180B–180F, Khmer U+17B4–17B5) still
+  separate words;
 - hyphens, slashes, punctuation, zero-width and other invisible characters separate words,
   so `a-b-c` is three words and words joined by U+200B still count separately;
 - Han, kana and hangul characters count one word per two characters, rounded up, so a

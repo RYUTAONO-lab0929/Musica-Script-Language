@@ -623,6 +623,50 @@ def test_dcml_symlinks_and_dotdot_are_not_followed(corpora: Path, tmp_path: Path
     assert "SECRET" not in dump and "outside" not in dump
 
 
+def test_dcml_row_with_missing_score_is_recorded_as_skipped(corpora: Path) -> None:
+    dcml = corpora / "dcml/suite"
+    meta = DCML_META
+    meta += "gone\t1: 2/4\t\t2\t4.0\t5\t3\tc\tX\tGone\t\tMS3/gone.mscx\tPiano\t\n"
+    meta += "deep\t1: 2/4\t\t2\t4.0\t5\t3\tc\tX\tDeep\t\tnope/dir/deep.mscx\tPiano\t\n"
+    (dcml / "metadata.tsv").write_text(meta, encoding="utf-8")
+    rep = index_corpora(corpora).datasets
+    suite = next(d for d in rep if d.name == "dcml/suite")
+    assert suite.pieces_skipped == 2 and suite.error is None
+    con = _db(corpora)
+    rows = con.execute(
+        "SELECT relpath, status, error, files FROM pieces WHERE dataset='dcml/suite' ORDER BY 1"
+    ).fetchall()
+    got = {r["relpath"]: (r["status"], r["error"], r["files"]) for r in rows}
+    assert got["MS3/gone.mscx"] == ("skipped", "score file not found", "[]")
+    assert got["nope/dir/deep.mscx"][:2] == ("skipped", "score file not found")
+    assert got["MS3/p01.mscx"][0] == "ok"
+    assert all(str(corpora) not in "".join(map(str, r)) for r in rows)
+    assert "Gone" not in {r["title"] for r in query(con, dataset="dcml")}  # only `ok` is listed
+    con.close()
+    # stable on a re-run; picked up once the file appears
+    assert next(d for d in index_corpora(corpora).datasets if d.name == "dcml/suite").parsed == 0
+    (dcml / "MS3/gone.mscx").write_text(MSCX, encoding="utf-8")
+    index_corpora(corpora)
+    con = _db(corpora)
+    row = con.execute("SELECT status FROM pieces WHERE relpath='MS3/gone.mscx'").fetchone()
+    assert row["status"] == "ok"
+    con.close()
+    compute_features(corpora)
+
+
+def test_dcml_unsafe_rows_are_still_dropped_not_recorded(corpora: Path, tmp_path: Path) -> None:
+    dcml = corpora / "dcml/suite"
+    row = "p9\t1: 2/4\t\t2\t4.0\t5\t3\tc\tX\tEsc\t\t../../nowhere/missing.mscx\tPiano\t\n"
+    (dcml / "metadata.tsv").write_text(DCML_META + row, encoding="utf-8")
+    index_corpora(corpora)
+    con = _db(corpora)
+    paths = [
+        r["relpath"] for r in con.execute("SELECT relpath FROM pieces WHERE dataset='dcml/suite'")
+    ]
+    assert paths == ["MS3/p01.mscx"]
+    con.close()
+
+
 def test_dcml_piece_names_with_ellipsis_are_kept(corpora: Path) -> None:
     dcml = corpora / "dcml/suite"
     name = "090 Hast du denn, Jesu, dein..."

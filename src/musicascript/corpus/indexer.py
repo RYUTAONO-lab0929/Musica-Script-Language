@@ -336,9 +336,12 @@ def _index_dataset(
             return rep  # limit reached; the rest is picked up by the next run
         status, error, infos = "ok", None, []
         try:
-            if fp.startswith("unreadable:"):
+            if cand.skip_reason:
+                status, error = "skipped", cand.skip_reason
+            elif fp.startswith("unreadable:"):
                 raise OSError(fp.removeprefix("unreadable:"))
-            infos = _parse_candidate(cand, ds_dir, spec)
+            else:
+                infos = _parse_candidate(cand, ds_dir, spec)
         except NotAScore as e:
             status, error = "skipped", _safe_message(e, ds_dir)
         except (Exception, RecursionError) as e:  # recorded, never re-raised

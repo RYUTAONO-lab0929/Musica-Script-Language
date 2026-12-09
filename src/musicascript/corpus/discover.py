@@ -12,6 +12,9 @@ share a fingerprint. Two layouts are recognised:
   is attached to the score with the same stem, or to the only score in its directory;
   otherwise it is a piece on its own.
 
+A DCML row whose score file does not exist is kept as a candidate with `skip_reason` set, so
+the indexer records it as `skipped` ("score file not found"); unsafe paths are still dropped.
+
 Hidden directories (`.git`, ...) and symlinks are skipped in both layouts (DCML paths from
 the TSV are checked by `safe_file`), so nothing outside the dataset is read.
 """
@@ -45,6 +48,7 @@ class Candidate:
     layout: str  # dcml | generic
     context: str = ""  # extra fingerprint input (the DCML metadata row)
     metadata: dict[str, str] = field(default_factory=dict)
+    skip_reason: str | None = None  # set: not parsed, recorded as `skipped` with this reason
 
     @property
     def formats(self) -> list[str]:
@@ -93,6 +97,25 @@ def safe_file(ds_dir: Path, rel: str) -> bool:
     return cur.is_file()
 
 
+def _score_is_missing(ds_dir: Path, rel: str) -> bool:
+    """True if `rel` is a well-formed relative path that simply does not exist in `ds_dir`.
+
+    Unsafe paths (`..`, absolute, symlinked, not a regular file) are *not* "missing": they stay
+    dropped, so nothing about them (not even a name) is recorded.
+    """
+    pp = PurePosixPath(rel)
+    if not rel or pp.is_absolute() or "\\" in rel or any(p in ("", ".", "..") for p in pp.parts):
+        return False
+    cur = ds_dir
+    for part in pp.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return False
+        if not cur.exists():
+            return True
+    return False
+
+
 def _dcml_candidates(ds_dir: Path) -> list[Candidate] | None:
     meta = ds_dir / "metadata.tsv"
     if not meta.is_file() or not safe_file(ds_dir, "metadata.tsv"):
@@ -109,6 +132,18 @@ def _dcml_candidates(ds_dir: Path) -> list[Candidate] | None:
         if not piece or not rel or "/" in piece or "\\" in piece or piece in (".", ".."):
             continue
         if not safe_file(ds_dir, rel):
+            if _score_is_missing(ds_dir, rel):
+                out.append(
+                    Candidate(
+                        relpath=rel,
+                        format="unknown",
+                        files=[],
+                        layout="dcml",
+                        context=json.dumps(row, sort_keys=True, ensure_ascii=False),
+                        metadata=row,
+                        skip_reason="score file not found",
+                    )
+                )
             continue
         fmt = SCORE_EXTENSIONS.get(PurePosixPath(rel).suffix.lower(), "")
         files = [FileRef(rel, "score", fmt or "unknown")]

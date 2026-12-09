@@ -131,9 +131,9 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
        `AudioComponentInstanceNew` → `ACSandboxHelper::askToOpenComponent` blocked in
        `xpc_connection_send_message_with_reply_sync` to `com.apple.audio.SandboxHelper` (an
        AudioToolbox XPC service launchd spawns per client). The plugin binary is never even
-       mapped into the process (0.02 s CPU, no plugin image in `lsof`). AudioToolbox takes this
-       path for every component that does not declare `sandboxSafe = true` whenever the host
-       process is sandboxed at all; the helper never answered a `sandbox-exec` client here.
+       mapped into the process (0.02 s CPU, no plugin image in `lsof`). Observed (7 AUs
+       tested): AudioToolbox takes this path for every component that does not declare
+       `sandboxSafe = true` whenever the host process is sandboxed at all; the helper never answered a `sandbox-exec` client here.
        Best explanation (inferred, not proven): the helper's binary references the
        `com.apple.security.temporary-exception.audio-unit-host` entitlement, which a
        `sandbox-exec` process cannot have. `auval` opens synchronously and waits forever; our
@@ -162,10 +162,12 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
        items into the real `~/Library` through cfprefsd/securityd (#48), so a "no sandbox"
        baseline cannot be made read-only.
 
-       Consequences: no profile allowance can fix this (a license daemon lookup, read access
-       to a vendor folder or the keychain would not help: the request never reaches the
-       plugin), and none was added. With `sandbox-exec`, the AU backend can render exactly
-       the components that declare `sandboxSafe = true`. Options for the others (#48):
+       Consequences: none of the tested profile variants fixed it, and since the request
+       never reaches the plugin, no plugin-side allowance can (a license daemon lookup, read
+       access to a vendor folder or the keychain); none was added. With `sandbox-exec`, the
+       components that declare `sandboxSafe = true` are expected to render (auval passes
+       under the main profile; a render through our AVFoundation host is still pending the
+       `au`-extra smoke run, tracked in #48). Options for the others (#48):
        their VST3 version; or an App Sandbox helper that carries the `audio-unit-host`
        entitlement (decision 8, follow-up). Out-of-process loading
        (`kAudioComponentInstantiation_LoadOutOfProcess`) would run the plugin in Apple's

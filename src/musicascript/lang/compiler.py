@@ -24,6 +24,15 @@ from .stdlib import DEVICES, EFFECT_KINDS, INSTRUMENT_KINDS, TRACK_CONTROLS, Par
 COMPILER_ID = "musicascript-compiler/0.2.0"
 MAX_EVENTS = 50_000
 MAX_DURATION_S = 1200.0
+# Sounding pitches must lie in [MIN_HZ, MAX_HZ) (#144). MIN_HZ is an engineering floor, not a
+# perceptual claim: one period of MIN_HZ (1000 s) still fits in the longest piece the compiler
+# produces (MAX_DURATION_S), whereas below 1 / MAX_DURATION_S (~0.00083 Hz) no piece can hold
+# even one cycle. It also keeps subnormal floats (e.g. 5e-321 Hz) out of the IR and so out of
+# the exporters' octave arithmetic. MAX_HZ is the exclusive upper bound of IR `freq`. The IR
+# itself keeps `0 < freq` (see MUSIC_IR_SPEC "Events").
+MIN_HZ = 1e-3
+MAX_HZ = 24000.0
+_HZ_RANGE = f"must be >= {MIN_HZ:g} and < {MAX_HZ:g} Hz"
 MAX_REPEAT = 2_000
 MAX_LET_DEPTH = 32  # chain of let references (catches recursive lets)
 # v0.2 evaluation limits. All are counts, never wall-clock time, so a program either always
@@ -800,9 +809,9 @@ def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]
             label = p.name + (f"{p.cents:+g}c" if p.cents else "")
             return T.frequency(p.name, p.cents, ctx.tuning), label
         if isinstance(p, A.HzPitch):
-            # the same bound as every other sounding pitch (_in_ir_range, IR `freq`)
-            if not 0 < p.hz < 24000:
-                ctx.err("MS240", f"frequency {p.hz:g} Hz must be > 0 and < 24000 Hz", p.span)
+            # the same bound as every other sounding pitch (_in_ir_range)
+            if not MIN_HZ <= p.hz < MAX_HZ:
+                ctx.err("MS240", f"frequency {p.hz:g} Hz {_HZ_RANGE}", p.span)
                 return None, None
             return p.hz, None
         if isinstance(p, A.DegreePitch):
@@ -1364,14 +1373,15 @@ def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None
 
 
 def _in_ir_range(f: float, ctx: _Ctx, span: A.Span) -> bool:
-    """Sounding frequencies must fit the IR (0 < f < 24000 Hz). Transforms (transpose,
-    invert) and high degrees can leave that range even when every written pitch is valid;
-    report it as a diagnostic instead of failing IR validation."""
-    if math.isfinite(f) and 0 < f < 24000:
+    """Sounding frequencies must lie in [MIN_HZ, MAX_HZ), which is inside the IR's
+    0 < f < 24000 Hz. Transforms (transpose, invert) and extreme degrees can leave that range
+    even when every written pitch is valid; report it as a diagnostic instead of failing IR
+    validation."""
+    if math.isfinite(f) and MIN_HZ <= f < MAX_HZ:
         return True
     ctx.err(
         "MS240",
-        f"resulting frequency {f:g} Hz must be > 0 and < 24000 Hz",
+        f"resulting frequency {f:g} Hz {_HZ_RANGE}",
         span,
         "a transpose/invert or scale degree moved this pitch out of range",
     )

@@ -303,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
             return 0 if result.get("ok") else 1
         if a.cmd == "repair":
-            from musicascript.agent.loop import REPAIR_PROMPT, repair
+            from musicascript.agent.loop import REPAIR_PROMPT, RepairRefused, repair
 
             try:
                 result = repair(
@@ -313,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
                     max_iters=a.max_iters,
                     prompt=a.prompt or REPAIR_PROMPT,
                 )
-            except ValueError as e:
+            except RepairRefused as e:
                 print(f"musica repair: {e}", file=sys.stderr)
                 return 2
             print(json.dumps(result, indent=2, ensure_ascii=False, default=float))

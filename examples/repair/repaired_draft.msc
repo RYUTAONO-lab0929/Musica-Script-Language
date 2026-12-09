@@ -1,6 +1,7 @@
 // AI-repaired by `musica repair --provider claude-code` (model claude-sonnet-5-5), 1 provider call,
-// from the deliberately broken seed examples/repair/broken_draft.msc.txt (the model dropped the
-// seed's header comment). Diagnostics before/after and analysis: docs/evidence/10-real-llm-repair.md
+// from the deliberately broken seed examples/repair/broken_draft.msc.txt. The seed's header comment
+// is absent because extract_code() drops all text before `piece`; the raw reply was not kept.
+// Diagnostics before/after and analysis: docs/evidence/10-real-llm-repair.md
 piece "Broken draft" {
   meta { seed: 10, profile: "none" }
   tempo 96

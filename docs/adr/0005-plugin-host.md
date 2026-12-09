@@ -113,3 +113,14 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
   migration rewrites such 0.2.0 controls to that form instead of rejecting them, and plugin parameter keys are
   unchanged (only `gain`, `pan`, `azimuth`, `component` are reserved, for instruments and effects alike), so
   `Bus.controls` on a plugin effect's `distance` keep working.
+- **Compile-time behaviour change (MS-023, #57):** a plugin bus effect in a piece with more than 2
+  channels is now compile error MS208, whether or not the piece declares `speakers`. Before, such a
+  source compiled (so `musica check` and non-render exports accepted it) and failed only when the
+  plugin runtime rendered the bus (`RenderError` "supports 1- or 2-channel pieces only"). The render
+  outcome is unchanged; only the point of failure moved earlier. A hand-written IR still reaches the
+  runtime check. Mono and stereo pieces are not affected.
+- `<instrument>.gain|pan|azimuth` is compile error MS280 (#57): those names are mixer controls,
+  never forwarded to a plugin, so the qualified form used to compile to a device-qualified mixer
+  control that skipped the layout checks (`pan` with `speakers`, MS206) and whose `pan` /
+  `azimuth` the layout path silently ignored. A plugin parameter whose reported name maps to one
+  of these keys gets a suffix (`gain_2`, see `unique_keys`) and stays addressable.

@@ -160,9 +160,14 @@ IR but does not change the standalone render.
 
 `<instrument>.<param>: ...` (the part's own instrument name, a dot, a parameter) always addresses the instrument
 parameter. It is how a plugin parameter keyed `distance` or `elevation` is automated, since the bare names mean the
-trajectory; for other parameters it is equivalent to the bare name.
+trajectory; for other parameters it is equivalent to the bare name. The mixer controls `gain`, `pan` and `azimuth`
+are not instrument parameters, so `<instrument>.gain|pan|azimuth` is error MS280 (write the bare name); a plugin
+parameter that reports one of these names is keyed with a suffix (`gain_2`), which the dotted form does address.
 
-Plugin bus effects accept 1- or 2-channel pieces only (MS208 for more channels). Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and for `channels > 2` an `azimuth`
+Plugin bus effects are rejected (MS208) in any piece with more than 2 channels, also without `speakers`: before
+Music IR 0.3.0 such a piece compiled and failed only at render time.
+
+Plugin bus effects accept 1- or 2-channel pieces only (MS208 for more channels, see above). Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and for `channels > 2` an `azimuth`
 crossfade over `channels` equally spaced speakers.
 
 ```

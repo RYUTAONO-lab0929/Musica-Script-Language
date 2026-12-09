@@ -811,16 +811,27 @@ def store_file(
     return outcome
 
 
+class SourceUnreadable(CorruptFile):
+    """The file to be stored could not be read (it vanished, I/O error, permissions).
+
+    `import-file` rejects the given file (exit 1); `collect` wrote the download itself, so
+    there it is a storage problem and stops the run. The message names only the file name.
+    """
+
+    def __init__(self, src: Path, exc: OSError) -> None:
+        super().__init__(f"cannot read {src.name}: {exc.strerror or type(exc).__name__}")
+
+
 def _stage(src: Path, staged: Path, sha256: str) -> None:
     """Copy `src` to a new `staged` file (store's volume), flush it and check the copy's hash.
 
-    Errors reading `src` (e.g. it vanished after hashing) reject the file (CorruptFile);
-    errors writing `staged` are OSErrors, i.e. the storage side.
+    Errors reading `src` (e.g. it vanished after hashing) raise SourceUnreadable; errors
+    writing `staged` are OSErrors, i.e. the storage side.
     """
     try:
         inp = src.open("rb")
     except OSError as exc:
-        raise CorruptFile(f"cannot read {src}: {exc}") from exc
+        raise SourceUnreadable(src, exc) from exc
     with inp:
         staged.parent.mkdir(parents=True, exist_ok=True)
         with staged.open("xb") as out:  # never reuse an existing file
@@ -828,7 +839,7 @@ def _stage(src: Path, staged: Path, sha256: str) -> None:
                 try:
                     chunk = inp.read(1 << 20)
                 except OSError as exc:
-                    raise CorruptFile(f"cannot read {src}: {exc}") from exc
+                    raise SourceUnreadable(src, exc) from exc
                 if not chunk:
                     break
                 out.write(chunk)
@@ -966,11 +977,18 @@ def _downloads(
                 tmp.write_bytes(body)
             except OSError as exc:  # the store, not the file: stop, keep the row retryable
                 raise CollectorStopped(f"cannot write to the store: {exc}") from exc
-            store_file(guard, con, r["id"], tmp, "downloaded")
+            try:
+                store_file(guard, con, r["id"], tmp, "downloaded")
+            except (SourceUnreadable, OSError) as exc:
+                # we wrote `tmp` ourselves: failing to read it back is the store's problem
+                raise CollectorStopped(f"cannot read back from the store: {exc}") from exc
         except RobotsDisallowed:
             con.execute("UPDATE files SET status='blocked_robots' WHERE id=?", (r["id"],))
-        except (FetchError, CorruptFile, OSError) as exc:
-            con.execute("UPDATE files SET status='failed', error=? WHERE id=?", (str(exc), r["id"]))
+        except (FetchError, CorruptFile) as exc:
+            con.execute(
+                "UPDATE files SET status='failed', error=? WHERE id=?",
+                (_row_error(exc, guard.root), r["id"]),
+            )
             con.commit()
             if isinstance(exc, FetchError):
                 if exc.status in STOP_STATUSES:
@@ -982,6 +1000,14 @@ def _downloads(
                 tmp.unlink(missing_ok=True)
         con.commit()
     con.commit()
+
+
+def _row_error(exc: BaseException, root: Path) -> str:
+    """Error text for a file row's `error` column, without the storage root's absolute path."""
+    text = str(exc)
+    for prefix in {str(root), os.path.realpath(root)}:
+        text = text.replace(prefix + os.sep, "").replace(prefix, "<root>")
+    return text
 
 
 def _skip_space(con: sqlite3.Connection, file_id: int, size: int | None) -> None:

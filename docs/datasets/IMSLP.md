@@ -170,8 +170,12 @@ and `verify` also exit 3 if the store lock stays busy for `--lock-wait` seconds,
 the lock). A file given to `import-file` that cannot be read (also if it vanishes or becomes
 unreadable while it is being copied) or fails verification is `rejected: ...` with status 1;
 `verify` exits 1 when it finds problems. In `collect --allow-downloads`, failing to write a
-downloaded body or its blob to the store stops the run safely (the row stays `metadata` and is
-tried again next run); download errors from the server are recorded on the row as before.
+downloaded body or its blob to the store, or to read the downloaded body back (the collector
+wrote it itself, so that is a storage fault too), stops the run safely: the row stays
+`metadata` with no error and is tried again next run. Download errors from the server and
+bodies that fail verification are recorded on the row (`failed`) as before; the `error` column
+never contains the storage root's absolute path (paths are shown relative to the root or by
+file name).
 
 `import-file` rejects the file unless its size and SHA-1 match IMSLP's metadata and it passes a
 format check (PDF header and `%%EOF`, MIDI `MThd`, audio decodable to the last block via

@@ -1537,6 +1537,70 @@ def test_download_temp_write_error_stops_and_keeps_row_retryable(
     assert not list((tmp_path / "incoming").iterdir())
 
 
+def _download_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: bytes, **row: object
+) -> tuple[StorageGuard, sqlite3.Connection, int, PoliteClient, CollectorConfig]:
+    g, con, fid, _ = _file_row(tmp_path)
+    con.execute("UPDATE files SET remote_url='https://imslp.org/x.pdf' WHERE id=?", (fid,))
+    for col, value in row.items():
+        con.execute(f"UPDATE files SET {col}=? WHERE id=?", (value, fid))
+    con.commit()
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    monkeypatch.setattr(client, "allowed", lambda url: True)  # no robots.txt, no network
+    monkeypatch.setattr(client, "get", lambda url: body)  # stubbed body
+    return g, con, fid, client, CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+
+
+@pytest.mark.parametrize("where", ["hash", "stage"])
+def test_download_read_back_error_stops_and_keeps_row_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    g, con, fid, client, cfg = _download_setup(tmp_path, monkeypatch, PDF)
+    eio = OSError(errno.EIO, "Input/output error", str(tmp_path / "incoming" / "dl-1.pdf"))
+    if where == "hash":  # store_file's first read of the downloaded file
+        real_hashes = collector_mod.hashes
+
+        def hashes(p: Path) -> tuple[str, str]:
+            if p.name.startswith("dl-"):
+                raise eio
+            return real_hashes(p)
+
+        monkeypatch.setattr(collector_mod, "hashes", hashes)
+    else:  # the copy into the staging file
+
+        def stage(src: Path, staged: Path, sha: str) -> None:
+            raise collector_mod.SourceUnreadable(src, eio)
+
+        monkeypatch.setattr(collector_mod, "_stage", stage)
+    with pytest.raises(CollectorStopped, match="cannot read back from the store"):
+        collector_mod._downloads(client, g, con, cfg)
+    row = con.execute("SELECT status, error FROM files WHERE id=?", (fid,)).fetchone()
+    assert (row["status"], row["error"]) == ("metadata", None)  # tried again next run
+
+
+def test_failed_download_error_column_has_no_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, client, cfg = _download_setup(
+        tmp_path,
+        monkeypatch,
+        b"RIFF\x00\x00garbage-not-a-wave",
+        format="wav",
+        size_bytes=None,
+        sha1_remote=None,
+    )
+    collector_mod._downloads(client, g, con, cfg)  # a corrupt body: this row fails, run goes on
+    row = con.execute("SELECT status, error FROM files WHERE id=?", (fid,)).fetchone()
+    assert row["status"] == "failed" and row["error"].startswith("audio unreadable")
+    assert str(tmp_path) not in row["error"] and os.path.realpath(tmp_path) not in row["error"]
+
+
+def test_row_error_strips_the_storage_root(tmp_path: Path) -> None:
+    exc = OSError(errno.EIO, "I/O error", str(tmp_path / "incoming" / "dl-1.pdf"))
+    text = collector_mod._row_error(exc, tmp_path)
+    assert "incoming/dl-1.pdf" in text and str(tmp_path) not in text
+
+
 def test_source_read_error_while_staging_is_rejected_not_storage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

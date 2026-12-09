@@ -266,6 +266,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(js)
             return 0
         if a.cmd == "render":
+            if a.out == "-":  # #198: never a file named `-`; streaming to stdout is unsupported
+                print(
+                    "render error: '-o -' (write to stdout) is not supported; "
+                    "give a file path, e.g. -o out.wav",
+                    file=sys.stderr,
+                )
+                return 2
             if a.file.endswith(".json"):
                 from musicascript.ir import MigrationError, load_ir
 

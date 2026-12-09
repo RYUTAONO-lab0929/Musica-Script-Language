@@ -17,7 +17,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, Strict, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    Strict,
+    ValidationError,
+    model_validator,
+)
 
 from ..echo import shorten
 
@@ -97,7 +105,37 @@ NAME_ID_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 # a device id is a NAME with an optional numeric suffix. Instrument ids are plain NAMEs
 # (checked by `MusicIR`; `DeviceDef` serves both).
 DEVICE_ID_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}(\.[0-9]{1,4})?$"
-NameId = Annotated[str, Field(pattern=NAME_ID_PATTERN)]
+# #198: device names Windows reserves in every directory, in any case and with any extension
+# (`CON`, `con.wav`, `Com1.txt`): a track id names its stem file, so none of them is an id.
+WINDOWS_RESERVED_NAMES = frozenset(
+    ["con", "prn", "aux", "nul"] + [f"{p}{i}" for p in ("com", "lpt") for i in range(1, 10)]
+)
+
+
+def is_reserved_name(name: str) -> bool:
+    """True if `name`, up to its first `.`, is a Windows reserved device name (any case)."""
+    return name.split(".", 1)[0].casefold() in WINDOWS_RESERVED_NAMES
+
+
+def _not_reserved(name: str) -> str:
+    if is_reserved_name(name):
+        raise ValueError(f"'{shorten(name)}' is a reserved file name on Windows")
+    return name
+
+
+NameId = Annotated[str, Field(pattern=NAME_ID_PATTERN), AfterValidator(_not_reserved)]
+DeviceId = Annotated[str, Field(pattern=DEVICE_ID_PATTERN), AfterValidator(_not_reserved)]
+
+
+def validation_text(e: ValueError) -> str:
+    """A one-line message for `e`: pydantic's `ValidationError` report (model name, the raw
+    `input_value` and a documentation URL) is reduced to `field: reason` items, so the
+    caller's input is never echoed back; any other `ValueError` keeps its own message."""
+    if isinstance(e, ValidationError):
+        return "; ".join(
+            f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors()
+        )
+    return str(e)
 
 
 class AudioSlice(_Strict):
@@ -222,7 +260,7 @@ class DeviceDef(_Strict):
     registry has reported those parameter names from the real plugin.
     """
 
-    id: str = Field(pattern=DEVICE_ID_PATTERN)
+    id: DeviceId
     kind: str
     params: dict[str, ParamValue] = {}
 
@@ -368,6 +406,20 @@ class Provenance(_Strict):
     notes: list[str] = []
 
 
+def _check_unique(kind: str, ids: list[str]) -> None:
+    """Raise if two of `ids` are equal, or equal after casefolding (#198)."""
+    seen: dict[str, str] = {}
+    for x in ids:
+        first = seen.get(x.casefold())
+        if first == x:
+            raise ValueError(f"duplicate {kind} id {shorten(x)}")
+        if first is not None:
+            raise ValueError(
+                f"{kind} ids '{shorten(first)}' and '{shorten(x)}' differ only in case"
+            )
+        seen[x.casefold()] = x
+
+
 class MusicIR(_Strict):
     schema_version: str = SCHEMA_VERSION
     title: str
@@ -424,7 +476,9 @@ class MusicIR(_Strict):
 
     def _check_ids(self) -> None:
         """#187: ids are unique within their kind (a track id names its stem file, so two
-        tracks must not share one), and an instrument id is a plain NAME, not `<bus>.<n>`."""
+        tracks must not share one), and an instrument id is a plain NAME, not `<bus>.<n>`.
+        #198: also after casefolding, so `Lead` and `lead` fail here and not when their
+        stems are written (one file on a case-insensitive filesystem)."""
         for i in self.instruments:
             if "." in i.id:
                 raise ValueError(f"instrument {shorten(i.id)}: id must be a NAME (no '.')")
@@ -433,15 +487,12 @@ class MusicIR(_Strict):
             ("bus", [b.id for b in self.buses]),
             ("track", [t.id for t in self.tracks]),
         ):
-            seen: set[str] = set()
-            for x in ids:
-                if x in seen:
-                    raise ValueError(f"duplicate {kind} id {shorten(x)}")
-                seen.add(x)
+            _check_unique(kind, ids)
         for b in self.buses:
             fx = [e.id for e in b.effects]
             if len(fx) != len(set(fx)):
                 raise ValueError(f"bus {shorten(b.id)}: duplicate effect ids")
+            _check_unique(f"bus {shorten(b.id)}: effect", fx)
 
     def _check_spatial(self, t: Track) -> None:
         ctrl = {c.target: c for c in t.controls if c.device is None}

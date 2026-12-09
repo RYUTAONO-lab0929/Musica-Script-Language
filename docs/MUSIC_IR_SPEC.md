@@ -38,9 +38,12 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 Ids (#187): `Track.id`, `Track.instrument`, `Track.bus`, `Bus.id` and every instrument id match
 `^[A-Za-z_][A-Za-z0-9_]{0,63}$` (the source grammar's NAME, at most 64 characters); a bus effect id may add one
 numeric suffix, `<NAME>.<index>` (the compiler names effects `<bus>.0`, `<bus>.1`, ...). Track, instrument and bus
-ids are unique within their kind, and effect ids within their bus. A track id is the file name of its stem
+ids are unique within their kind, and effect ids within their bus, also after casefolding (`Lead` and `lead` are
+rejected when the IR is validated, not when their stems are written, #198). No id, and no effect id before its
+`.<index>`, is a Windows reserved file name in any case (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`,
+#198; this check is not part of the JSON schema pattern). A track id is the file name of its stem
 (`<stems dir>/<id>.wav`), so these rules keep an id from naming a path: no separators, no `.` / `..`, never empty.
-`runtime.standalone.export` checks every stem name again before writing anything, refuses names that differ only in
+`runtime.standalone.export` checks every stem name again before writing anything, refuses reserved names and names that differ only in
 case (one file on a case-insensitive filesystem) and writes each WAV atomically without following a symlink. Before
 #187 the 0.6.0 schema had no id pattern; the patterns were added to 0.6.0 without a version bump, because every IR
 the compiler has emitted already conforms (the grammar only produces NAMEs) and no migration could make an unsafe id

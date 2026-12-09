@@ -402,6 +402,8 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 | MS213 | per-note parameter name longer than 64 characters |
 | MS214 | `meta` list mixes numbers and strings (e.g. `style: ["baroque", 3]`), or holds an item that is not a number, string or name — a nested list, an expression such as `1+2`, a note value such as `C4`, a call — which the IR cannot hold (#124; such items used to be dropped silently). A scalar value of such a kind (`key: C4`, `x: 1+2`) is MS214 too (#130); `seed` reports MS212 instead. The message names the item kind, shortened, and the hint fits it: quote a note value (`key: "C4"`), flatten a nested list, write an expression's result as a number. A list of strings or names is kept as strings (Music IR 0.6.0), a list of numbers as numbers |
 | MS215 | `meter` count or unit is not a whole number in 1..255 (e.g. `meter 0/4`, `-3/4`, `3.5/4`, `256/4`; #137). The unit need not be a power of two (§3) |
+| MS216 | two part, instrument or bus names differ only in case (`Lead` / `lead`, #198): they become IR ids, and a part's stem `<name>.wav` would be one file on a case-insensitive filesystem. An exact repeat is MS201 |
+| MS217 | a part, instrument or bus name is a Windows reserved file name, in any case: `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9` (#198) |
 | MS220–226 | device kind / parameter / type / range errors (MS222 also: a parameter given twice) |
 | MS230–231 | time unit errors |
 | MS232 | event would start before 0s (`at`, `repeat ... from`/`every`, also via a section), or a position / curve-point time that is not a finite time |

@@ -124,6 +124,55 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
        way), so they cannot be rendered by the AU backend under this confinement; their VST3
        version, if installed, loads through the VST3 backend. Removing the sandbox to load
        them is not an option.
+
+       *Why licensed AUs "hang at TESTING OPEN TIMES: COLD" (#211, measured 2026-12-09,
+       Darwin 25.6, arm64).* It is the sandbox itself, not the temporary HOME, not licensing
+       and not any single rule. A stack sample of the hung `auval` shows
+       `AudioComponentInstanceNew` → `ACSandboxHelper::askToOpenComponent` blocked in
+       `xpc_connection_send_message_with_reply_sync` to `com.apple.audio.SandboxHelper` (an
+       AudioToolbox XPC service launchd spawns per client). The plugin binary is never even
+       mapped into the process (0.02 s CPU, no plugin image in `lsof`). AudioToolbox takes this
+       path for every component that does not declare `sandboxSafe = true` whenever the host
+       process is sandboxed at all; the helper never answered a `sandbox-exec` client here.
+       Best explanation (inferred, not proven): the helper's binary references the
+       `com.apple.security.temporary-exception.audio-unit-host` entitlement, which a
+       `sandbox-exec` process cannot have. `auval` opens synchronously and waits forever; our
+       AVFoundation host instantiates asynchronously and gets an error or hits its 20 s
+       `INSTANTIATE_TIMEOUT_S` instead, so render jobs fail rather than hang.
+
+       `auval -v` with a 90 s cap (process group killed), each under `sandbox-exec`.
+       "main" is the plugin profile (`executor.sandbox_profile`); real HOME is read-only
+       under it (file writes outside the job dir and cfprefsd are denied).
+
+       | AU (`sandboxSafe`) | main, temp HOME | main, real HOME | main minus #206 denies, temp HOME | other variants, temp HOME |
+       |---|---|---|---|---|
+       | Apple delay effect (true) | pass, 0.4 s | pass | pass | — |
+       | Audio Damage effect, commercial, licensed (true) | pass, 0.4 s | pass | pass | — |
+       | iZotope effect (true) | pass, 0.7 s | — | — | — |
+       | UAD effect (key absent) | hang at COLD | hang | hang | hang with IP allowed; with `/private/var/folders` + `/Users/Shared` writable; with only file-write confinement + cfprefsd deny; with writes allowed everywhere except the real home |
+       | NI effect (false) | hang at COLD | — | — | — |
+       | Arturia instrument (key absent) | hang at COLD | — | — | — |
+       | Freeware effect, no licensing (key absent) | hang at COLD | — | — | — |
+
+       No `deny(1)` line was logged for any run: on this macOS the kernel does not report
+       denials of `sandbox-exec` processes (a denied `touch` is not reported either), so the
+       bisection was done by profile variants and a stack sample instead. Not run: `auval`
+       without any sandbox. The user's rule is that plugins run only under `sandbox-exec`, and
+       an unsandboxed process with a temporary HOME still writes preferences and keychain
+       items into the real `~/Library` through cfprefsd/securityd (#48), so a "no sandbox"
+       baseline cannot be made read-only.
+
+       Consequences: no profile allowance can fix this (a license daemon lookup, read access
+       to a vendor folder or the keychain would not help: the request never reaches the
+       plugin), and none was added. With `sandbox-exec`, the AU backend can render exactly
+       the components that declare `sandboxSafe = true`. Options for the others (#48):
+       their VST3 version; or an App Sandbox helper that carries the `audio-unit-host`
+       entitlement (decision 8, follow-up). Out-of-process loading
+       (`kAudioComponentInstantiation_LoadOutOfProcess`) would run the plugin in Apple's
+       hosting service, **outside** our sandbox, so it is not an option either. The
+       SecurityServer deny (#206) did not affect either sandbox-safe commercial or Apple AU
+       above; the opt-in smoke test (`tests/test_plugin_smoke_local.py`) still needs a venv
+       with the `au` extra to be run against a licensed plugin.
    - **Other platforms:** no write confinement (only the environment/HOME redirection
      above); the report's `plugin_isolation` field says which mode was used.
    - **Data path:** audio crosses the process boundary as float32 `.npy` files in the job
@@ -211,7 +260,10 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    throwaway plist *inside* the scratch dir, with a temporary HOME: the sandboxed process may
    write there, so only cfprefsd (outside the sandbox) can create that file, and only if the
    `mach-lookup` deny is ignored. If the file appears, or `defaults` is missing, the probe
-   fails. `~/Library` is never touched. Missing binary, non-zero failure, a hang (> 10 s), or a
+   fails. Because `defaults` exits 0 under the deny too, a missing file alone cannot tell
+   "denied" from "the writer silently did nothing", so since #211 the probe also runs a
+   positive control: the same write under the profile minus its `mach-lookup` rule must
+   create its plist (still inside the scratch dir), or the probe fails closed. `~/Library` is never touched. Missing binary, non-zero failure, a hang (> 10 s), or a
    profile that is silently ignored all raise `ConfinementUnavailableError` (a
    `PluginUnavailableError`) with the reason; the probe result is cached per process. The
    plugin worker is then never started. With the default `fallback="error"` the render fails

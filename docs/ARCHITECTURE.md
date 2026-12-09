@@ -249,10 +249,12 @@ DB の行自体は削除しない（1 ジョブ 1 行、期限切れ後は結果
 詳細は MUSIC_IR_SPEC「Resource limits」。
 
 安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、
-CSRF 対策として Origin がローカル開発オリジン以外のリクエストと `Sec-Fetch-Site: cross-site` を 403、
+CSRF 対策として Origin が許可オリジン以外のリクエストと `Sec-Fetch-Site: cross-site` を 403、
 本文付き POST は `application/json` 必須（415。ブラウザはプリフライト無しでこの型を送れない）、
-CORS は `http://localhost|127.0.0.1|[::1]:<port>` のみ（**任意のポート**を許すので、同じマシンの他のローカル
-Web アプリからは呼べる）、リクエスト本文上限 `8 × MAX_SOURCE_BYTES`
+CORS と Origin 検査は Studio UI の完全一致オリジン `http://127.0.0.1:3000` / `http://localhost:3000` のみ
+（#192 L1。同じマシンの別ポートのローカル Web アプリは 403。UI を別ポートで配信するときはサーバ運用者が
+`musica serve --allow-origin http://127.0.0.1:<port>` で完全一致のループバックオリジンを追加する。
+ワイルドカード・パス・ループバック以外のホストは拒否）、リクエスト本文上限 `8 × MAX_SOURCE_BYTES`
 （ストリーミング本文も計数）と `source` 単体の `MAX_SOURCE_BYTES` 上限（413）、未知フィールドは 422
 （API キー等を受け取る欄は存在しない。422 の各項目は `loc` と `msg` だけで、入力値・`ctx`・URL は返さず、
 未知キーは `<key>`、不正な判別タグや未知の `schema_version` は繰り返さず、パスは置換する #207）、ファイル配信はジョブ id/ファイル名の正規表現・`..` 拒否・

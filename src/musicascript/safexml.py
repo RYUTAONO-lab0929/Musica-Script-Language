@@ -20,7 +20,8 @@ import xml.parsers.expat
 
 
 class UnsafeXML(ValueError):
-    """The document declares entities or has an internal DTD subset."""
+    """The document declares entities, has an internal DTD subset, or declares an encoding
+    that expat cannot read (a multi-byte one such as Shift_JIS), so it cannot be checked."""
 
 
 class _RootReached(Exception):
@@ -51,6 +52,14 @@ def check_prolog(data: bytes) -> None:
         parser.Parse(data, True)
     except (_RootReached, xml.parsers.expat.ExpatError):
         return
+    except UnsafeXML:
+        raise
+    except ValueError as e:
+        # pyexpat raises a plain ValueError ("multi-byte encodings are not supported") for a
+        # declared encoding such as Shift_JIS or EUC-JP (#192 N2). The prolog could not be
+        # checked, so the document is refused (fail closed) as UnsafeXML, which every caller
+        # already reports (FormatError in the corpus readers, a problem in check_mei).
+        raise UnsafeXML(f"XML in an unsupported encoding is not accepted ({e})") from None
 
 
 def fromstring(data: bytes) -> ET.Element:

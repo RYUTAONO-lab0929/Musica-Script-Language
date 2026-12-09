@@ -113,6 +113,11 @@ class SchemaError(RuntimeError):
     """The database was written by an incompatible schema version."""
 
 
+class IndexBusyError(SchemaError):
+    """A read-only open found `-wal`/`-shm` files: the index is being written or a writer
+    crashed (#192 N1). A SchemaError subclass so the corpus CLI reports it as one line."""
+
+
 def default_db_path(root: Path) -> Path:
     return root / "_index" / DB_FILENAME
 
@@ -125,11 +130,28 @@ def connect(db_path: Path, *, create: bool = True, read_only: bool = False) -> s
     file, so nothing appears next to the index on the corpora volume. An immutable reader
     does not see a WAL that a running `corpus index` has not checkpointed yet; the indexer
     checkpoints and removes its WAL when it closes. Writers keep the read-write WAL mode.
+
+    Because of that, a read-only open refuses (`IndexBusyError`) while a `-wal` or `-shm`
+    file sits next to the index (#192 N1): either an indexer is writing right now, and an
+    immutable reader could see a half-written state, or one crashed and its committed rows
+    are still only in the WAL, where an immutable reader silently misses them. Refusing is
+    preferred over a warning because a query answer would otherwise look complete while it
+    is not; re-running `musica corpus index` (or waiting for the running one) checkpoints
+    the WAL into the index and removes both files.
     """
     if read_only and create:
         raise ValueError("a read-only connection cannot create the index")
     if not create and not db_path.is_file():
         raise FileNotFoundError("corpus index not found; run `musica corpus index` first")
+    if read_only:
+        side = [s for s in ("-wal", "-shm") if db_path.with_name(db_path.name + s).exists()]
+        if side:
+            raise IndexBusyError(
+                f"the corpus index has a {' and '.join(side)} file next to it: an indexer is "
+                "running or did not finish, so a read-only query could miss or misread data; "
+                "wait for the running `musica corpus index`, or run it again (it checkpoints "
+                "the WAL into the index)"
+            )
     if create:
         db_path.parent.mkdir(parents=True, exist_ok=True)
     if read_only:

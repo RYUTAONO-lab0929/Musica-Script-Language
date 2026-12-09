@@ -273,6 +273,14 @@ def main(argv: list[str] | None = None) -> int:
         help="enable an LLM provider for /compose (repeatable; default: rule-based only)",
     )
     c.add_argument(
+        "--allow-origin",
+        action="append",
+        default=[],
+        metavar="ORIGIN",
+        help="also allow this exact loopback browser origin, e.g. http://127.0.0.1:3123 "
+        "(repeatable; default: the Studio UI on port 3000 only)",
+    )
+    c.add_argument(
         "--max-jobs-gib",
         type=float,
         default=4.0,
@@ -532,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
             import math
 
             from musicascript.api.jobs import JobHomeLockedError
+            from musicascript.api.settings import OriginError
 
             if not all(math.isfinite(v) and v >= 0 for v in (a.max_jobs_gib, a.job_ttl_days)):
                 print(
@@ -547,7 +556,11 @@ def main(argv: list[str] | None = None) -> int:
                     a.max_jobs_gib,
                     a.job_ttl_days,
                     max_render_bytes=a.max_render_gib,
+                    allow_origins=tuple(a.allow_origin),
                 )
+            except OriginError as e:
+                print(f"--allow-origin: {e}", file=sys.stderr)
+                return 2
             except JobHomeLockedError as e:
                 print(f"error: {e}", file=sys.stderr)
                 return 2

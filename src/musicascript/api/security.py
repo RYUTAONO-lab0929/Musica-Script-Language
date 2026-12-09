@@ -95,15 +95,16 @@ async def _send_json(send: Send, status: int, detail: str) -> None:
 class LocalRequestGuard:
     """CSRF / cross-site protection, independent of CORS (which only hides responses).
 
-    - a request carrying an `Origin` that is not a local dev origin is refused (403);
+    - a request carrying an `Origin` that is not one of the exact allowed origins (the Studio
+      UI, plus operator opt-ins; #192 L1) is refused (403);
     - a browser-declared `Sec-Fetch-Site: cross-site` request is refused (403);
     - non-empty POST bodies must be `application/json` (415). Browsers cannot send that content type
-      cross-origin without a CORS preflight, which only local origins pass.
+      cross-origin without a CORS preflight, which only allowed origins pass.
     """
 
-    def __init__(self, app: ASGIApp, origin_regex: str) -> None:
+    def __init__(self, app: ASGIApp, origins: tuple[str, ...]) -> None:
         self.app = app
-        self.origin_re = re.compile(origin_regex)
+        self.origins = frozenset(o.encode("latin-1") for o in origins)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -111,7 +112,7 @@ class LocalRequestGuard:
             return
         headers = {k.lower(): v for k, v in (scope.get("headers") or [])}
         origin = headers.get(b"origin")
-        if origin is not None and not self.origin_re.match(origin.decode("latin-1")):
+        if origin is not None and origin not in self.origins:
             await _send_json(send, 403, "cross-origin request refused")
             return
         if headers.get(b"sec-fetch-site", b"").lower() == b"cross-site":

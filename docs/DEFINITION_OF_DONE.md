@@ -25,8 +25,8 @@
 | 10 | AI fixes compile errors | done (`musica repair` from a hand-seeded broken draft: real `claude-code` run fixed MS202/MS203 in 1 call, compiles and renders — docs/evidence/10-real-llm-repair.md; multi-call repair path covered by scripted tests. Scope: only name errors (MS202/MS203), one real run) |
 | 11 | Local sample libraries usable | done (local asset registry, sample analysis/search, sampler + F2 processing; PR #35, #53, #64) |
 | 12 | Free/own-DSP standalone runtime | done (v0.1) |
-| 13 | ≥1 owned commercial instrument on real machine | not done (plugin runtime verified with system AU only; PR #46, follow-up #48) |
-| 14 | ≥1 owned audio effect on real machine | not done (see #13 row) |
+| 13 | ≥1 owned commercial instrument on real machine | not done (no installed AU instrument declares `sandboxSafe = true`, and AudioToolbox will not open the others under `sandbox-exec` (ADR-0005, #211); options: VST3 path, App Sandbox helper, Komplete SSD — docs/evidence/13-14-licensed-plugins.md; #48) |
+| 14 | ≥1 owned audio effect on real machine | done (licensed Audio Damage reverb AU rendered an 8 s MusicaScript piece through the sandboxed plugin worker, no fallbacks; differs from the bypass render by −19.7 dBFS RMS and adds a stereo side signal (−24.3 dBFS) to a mono source; the SecurityServer deny (#211 item 2) did not affect it — docs/evidence/13-14-licensed-plugins.md. Licensed vs. demo state not observable from the sandbox) |
 | 15 | Ableton link verified on real machine | blocked (#24/#25 need a dedicated empty Live 12 test Set from the user) |
 | 16 | Audio analysis + iterative revision | done (BS.1770 loudness, structure, stop criteria; PR #87) |
 | 17–19 | UI: compose, listen, edit & re-render | done (Nuxt Composition Studio with e2e; PR #76; follow-ups #81 (PR #126); further screens #30 (PR #140)) |

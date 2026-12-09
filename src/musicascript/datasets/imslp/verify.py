@@ -65,7 +65,8 @@ def check_file(path: Path, fmt: str) -> None:
         except (RuntimeError, TypeError, ValueError) as exc:  # LibsndfileError is RuntimeError
             if isinstance(exc, CorruptFile):
                 raise
-            raise CorruptFile(f"audio unreadable: {exc}") from exc
+            detail = str(exc).replace(str(path), path.name)  # libsndfile quotes the full path
+            raise CorruptFile(f"audio unreadable: {detail}") from exc
     elif fmt == "mp3":
         frame_sync = len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0
         if not (head.startswith(b"ID3") or frame_sync):

@@ -11,8 +11,10 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import signal
+import socket
 import sqlite3
 import sys
 import time
@@ -538,28 +540,49 @@ _UNSUPPORTED = (
 )
 
 
-def _publish(tmp: Path, dest: Path) -> bool:
-    """Move the complete, fsynced `tmp` to `dest` without overwriting; True if we created it.
+def _publish(tmp: Path, dest: Path) -> str | None:
+    """Move the complete, fsynced `tmp` to `dest` without overwriting (store lock held).
 
-    Order: atomic exclusive rename, then hard link, then (volumes with neither) an O_EXCL copy.
-    Only the last can leave a partial `dest` after a crash; such a blob is not referenced by
-    any row, `verify` reports it and the next store of that content quarantines it.
+    Returns "moved" if `dest` is now `tmp`'s file (same content), "copied" if its bytes were
+    copied (the caller must re-verify them), or None if `dest` already existed.
+
+    Order: atomic exclusive rename, then hard link, then (volumes with neither, e.g. exFAT) a
+    plain rename once `dest` is confirmed absent — safe because every writer publishes only
+    while holding the store lock — and, only if even that fails because `tmp` is on another
+    device, an O_EXCL copy. Only that last path can leave a partial `dest` after a crash; such
+    a blob is not referenced by any row, `verify` reports it and the next store of that
+    content quarantines it.
     """
     try:
         if _rename_excl(tmp, dest):
             _fsync_path(dest.parent, directory=True)
-            return True
+            return "moved"
         try:
             os.link(tmp, dest)
+            how = "moved"
         except OSError as exc:
             if isinstance(exc, FileExistsError) or exc.errno not in _UNSUPPORTED:
                 raise
-            log.info("no exclusive rename or hard links here (%s); using exclusive copy", exc)
-            _copy_exclusive(tmp, dest)
+            log.info("no exclusive rename or hard links here (%s); renaming under the lock", exc)
+            how = _rename_locked(tmp, dest)
     except FileExistsError:
-        return False
+        return None
     _fsync_path(dest.parent, directory=True)
-    return True
+    return how
+
+
+def _rename_locked(tmp: Path, dest: Path) -> str:
+    """Plain rename after checking `dest` is absent; the store lock keeps other writers out."""
+    if os.path.lexists(dest):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dest))
+    try:
+        os.rename(tmp, dest)
+        return "moved"
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    _copy_exclusive(tmp, dest)
+    return "copied"
 
 
 STORE_LOCK = "store.lock"  # flock()ed while a blob is published or quarantined
@@ -573,21 +596,26 @@ _NO_FLOCK = (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOLCK, errno.EINVAL, errno.
 def _store_lock(
     root: Path,
     *,
+    shared: bool = False,
     wait_s: float | None = None,
     poll_s: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Iterator[None]:
-    """Hold the storage root's exclusive blob lock (all processes sharing `root`).
+    """Hold the storage root's blob lock (all processes sharing `root`).
 
     Store and quarantine judge a blob by its content and then act on its *name*; without the
     lock, a writer still copying into a blob (the O_EXCL-copy fallback) could see another
     writer's in-progress copy as "bad, unreferenced" and quarantine it, or move aside a good
-    blob published after it looked. The lock is `flock()` on `<root>/store.lock`, which the
-    kernel releases if the process dies. Where the volume does not support `flock()`, an
-    `O_CREAT|O_EXCL` marker `<root>/store.lock.excl` is used instead; a crash can leave that
-    marker behind, and it then has to be removed by hand (the error says so and shows the pid
-    and time recorded in it). Waits up to `wait_s` (default STORE_LOCK_WAIT_S), or until a stop
-    signal is requested, then raises CollectorStopped.
+    blob published after it looked. Writers take the lock exclusively; `verify` takes it
+    `shared`, so it never sees a half-published blob or a blob whose file row is not committed
+    yet, and several `verify` runs may overlap. The lock is `flock()` on `<root>/store.lock`,
+    which the kernel releases if the process dies. Where the volume does not support `flock()`,
+    an `O_CREAT|O_EXCL` marker `<root>/store.lock.excl` is used instead (always exclusive, also
+    when `shared`); a crash can leave that marker behind, and it then has to be removed by hand
+    (the error shows the pid, time and host recorded in it and, on the same host, whether that
+    process is still running). Waits up to `wait_s` (default STORE_LOCK_WAIT_S), or until a
+    stop signal is requested, then raises CollectorStopped; a marker whose process is known to
+    be gone ends the wait at once.
 
     Not re-entrant: a second `_store_lock` on the same root inside the first one (even in the
     same process or thread) waits for the first and then raises CollectorStopped.
@@ -596,7 +624,8 @@ def _store_lock(
     poll_s = STORE_LOCK_POLL_S if poll_s is None else poll_s
     fd = os.open(root / STORE_LOCK, os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        flocked = _acquire_flock(fd, deadline, poll_s, sleep, root / STORE_LOCK)
+        op = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+        flocked = _acquire_flock(fd, op, deadline, poll_s, sleep, root / STORE_LOCK)
     except BaseException:
         os.close(fd)
         raise
@@ -616,12 +645,12 @@ def _store_lock(
 
 
 def _acquire_flock(
-    fd: int, deadline: float, poll_s: float, sleep: Callable[[float], None], path: Path
+    fd: int, op: int, deadline: float, poll_s: float, sleep: Callable[[float], None], path: Path
 ) -> bool:
     """True once locked; False if this filesystem has no flock(); CollectorStopped on timeout."""
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, op | fcntl.LOCK_NB)
             return True
         except BlockingIOError:
             pass  # held by another process (or another open file in this one)
@@ -631,7 +660,9 @@ def _acquire_flock(
                 return False
             raise
         if _Stop.requested or time.monotonic() >= deadline:
-            raise CollectorStopped(f"another process is writing to the store ({path} is locked)")
+            raise CollectorStopped(
+                f"another process is writing to or verifying the store ({path} is locked)"
+            )
         sleep(poll_s)
 
 
@@ -642,30 +673,69 @@ def _acquire_marker(
         try:
             fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:
-            if _Stop.requested or time.monotonic() >= deadline:
+            owner, stale = _marker_owner(marker)
+            if stale or _Stop.requested or time.monotonic() >= deadline:
                 raise CollectorStopped(
-                    f"store lock {marker} is held ({_marker_owner(marker)}); if no other "
-                    "collector or import is running (e.g. after a crash), remove that file "
-                    "and retry"
+                    f"store lock {marker} is held ({owner}); if no other collector, import or "
+                    "verify is running (e.g. after a crash), remove that file and retry"
                 ) from None
             sleep(poll_s)
             continue
         try:
             with os.fdopen(fd, "w") as f:
-                f.write(f"pid {os.getpid()} at {now_iso()}\n")
+                f.write(f"pid {os.getpid()} at {now_iso()} host {socket.gethostname()}\n")
         except BaseException:
             marker.unlink(missing_ok=True)  # ours (O_EXCL succeeded): never leave it behind
             raise
         return
 
 
-def _marker_owner(marker: Path) -> str:
-    """Who wrote the lock marker, as recorded in it (for the error message)."""
+_MARKER_PID = re.compile(r"\bpid (\d+)\b")
+_MARKER_HOST = re.compile(r"\bhost (\S+)")
+
+
+def _pid_alive(pid: int) -> bool | None:
+    """True/False if process `pid` on this host is running or not; None if it cannot be told."""
+    if pid <= 0:  # os.kill(0, ...) would address our own process group
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists, owned by another user
+    except OSError:
+        return None
+    return True
+
+
+def _marker_owner(marker: Path) -> tuple[str, bool]:
+    """Who wrote the lock marker (as recorded in it) and whether it is surely stale.
+
+    Only a marker written on this host whose pid is not running counts as stale. Pid reuse can
+    make a stale marker look alive, never the other way round.
+    """
     try:
         text = marker.read_text(encoding="utf-8", errors="replace")[:200].strip()
     except OSError as exc:
-        return f"owner unknown: {exc.strerror or exc}"
-    return f"written by {text}" if text else "empty marker"
+        return f"owner unknown: {exc.strerror or exc}", False
+    if not text:
+        return "empty marker", False
+    owner = f"written by {text}"
+    pid_m, host_m = _MARKER_PID.search(text), _MARKER_HOST.search(text)
+    if pid_m is None:
+        return owner, False
+    pid = int(pid_m.group(1))
+    if host_m is None:
+        return f"{owner}; no host recorded, so pid {pid} cannot be checked", False
+    if host_m.group(1) != socket.gethostname():
+        return f"{owner}; written on another host, so pid {pid} cannot be checked here", False
+    alive = _pid_alive(pid)
+    if alive is False:
+        return f"{owner}; process {pid} is not running on this host, the marker is stale", True
+    if alive:
+        return f"{owner}; process {pid} is still running on this host", False
+    return f"{owner}; could not check whether process {pid} is running", False
 
 
 def _quarantine(root: Path, blob: Path) -> Path:
@@ -699,7 +769,15 @@ def _quarantine(root: Path, blob: Path) -> Path:
 def store_file(
     guard: StorageGuard, con: sqlite3.Connection, file_id: int, src: Path, status: str
 ) -> str:
-    """Verify `src` against the file row and store it content-addressed. Never overwrites."""
+    """Verify `src` against the file row and store it content-addressed. Never overwrites.
+
+    The slow part (hashing `src`, copying it to a staging file under ``incoming/`` on the
+    same volume and re-hashing that copy) happens before the store lock is taken. Under the
+    lock only an already existing blob is checked, the staged copy is published (normally a
+    rename) and the file row is committed. CorruptFile rejects `src`; storage that cannot be
+    written (an OSError on the storage side, store lock busy, stop requested) raises
+    CollectorStopped.
+    """
     row = con.execute("SELECT * FROM files WHERE id=?", (file_id,)).fetchone()
     if row is None:
         raise KeyError(file_id)
@@ -712,42 +790,90 @@ def store_file(
         raise CorruptFile(f"size {size} does not match IMSLP's {row['size_bytes']}")
     check_file(src, row["format"])
     rel = Path("files") / sha256[:2] / f"{sha256}.{row['format']}"
-    with _store_lock(guard.root):
-        outcome = _store_blob(guard.root, con, rel, src, sha256)
-    con.execute(
-        "UPDATE files SET status=?, sha256=?, local_path=?, retrieved_at=?, error=NULL WHERE id=?",
-        (status, sha256, str(rel), now_iso(), file_id),
-    )
-    con.commit()
+    # pid plus a random token: unique even across hosts sharing a marker-only volume
+    staged = guard.root / "incoming" / f"{rel.name}.part-{os.getpid()}-{secrets.token_hex(8)}"
+    try:
+        try:
+            _stage(src, staged, sha256)
+            _checkpoint(guard)
+            with _store_lock(guard.root, wait_s=guard.lock_wait_s):
+                outcome = _store_blob(guard.root, con, rel, staged, sha256)
+                con.execute(
+                    "UPDATE files SET status=?, sha256=?, local_path=?, retrieved_at=?,"
+                    " error=NULL WHERE id=?",
+                    (status, sha256, str(rel), now_iso(), file_id),
+                )
+                con.commit()  # before the lock is released, so `verify` sees no orphan
+        finally:
+            staged.unlink(missing_ok=True)
+    except OSError as exc:  # `_stage` turns errors reading `src` into CorruptFile
+        raise CollectorStopped(f"cannot write to the store: {exc}") from exc
     return outcome
 
 
-def _store_blob(root: Path, con: sqlite3.Connection, rel: Path, src: Path, sha256: str) -> str:
-    """Publish `src` as blob `rel` (store lock held); "stored" if created, else "duplicate"."""
+class SourceUnreadable(CorruptFile):
+    """The file to be stored could not be read (it vanished, I/O error, permissions).
+
+    `import-file` rejects the given file (exit 1); `collect` wrote the download itself, so
+    there it is a storage problem and stops the run. The message names only the file name.
+    """
+
+    def __init__(self, src: Path, exc: OSError) -> None:
+        super().__init__(f"cannot read {src.name}: {exc.strerror or type(exc).__name__}")
+
+
+def _stage(src: Path, staged: Path, sha256: str) -> None:
+    """Copy `src` to a new `staged` file (store's volume), flush it and check the copy's hash.
+
+    Errors reading `src` (e.g. it vanished after hashing) raise SourceUnreadable; errors
+    writing `staged` are OSErrors, i.e. the storage side.
+    """
+    try:
+        inp = src.open("rb")
+    except OSError as exc:
+        raise SourceUnreadable(src, exc) from exc
+    with inp:
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        with staged.open("xb") as out:  # never reuse an existing file
+            while True:
+                try:
+                    chunk = inp.read(1 << 20)
+                except OSError as exc:
+                    raise SourceUnreadable(src, exc) from exc
+                if not chunk:
+                    break
+                out.write(chunk)
+            out.flush()
+            _fsync_fd(out.fileno())
+    if hashes(staged)[1] != sha256:
+        raise CorruptFile("staged copy does not match the source (changed while copying?)")
+
+
+def _store_blob(root: Path, con: sqlite3.Connection, rel: Path, staged: Path, sha256: str) -> str:
+    """Publish the verified `staged` copy as blob `rel` (store lock held).
+
+    Returns "stored" if this call created the blob, else "duplicate".
+    """
     dest = root / rel
-    if dest.exists() and hashes(dest)[1] != sha256:
+    if dest.exists():
+        if hashes(dest)[1] == sha256:
+            return "duplicate"
         if _referenced(con, rel):
             raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
         # e.g. a partial copy left by a crash: nothing points at it, so move it aside
         moved = _quarantine(root, dest)
         log.warning("quarantined unreferenced bad blob %s -> %s", rel, moved)
         log_event(con, "warning", "quarantined bad blob", json.dumps({"blob": str(rel)}))
-    created = False
-    if not dest.exists():
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + f".part-{os.getpid()}")
-        try:
-            shutil.copyfile(src, tmp)
-            _fsync_path(tmp)
-            created = _publish(tmp, dest)  # False: another writer created it meanwhile
-        finally:
-            tmp.unlink(missing_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    how = _publish(staged, dest)  # None: created meanwhile by something outside the lock
+    if how == "moved":
+        return "stored"  # the very file whose hash _stage checked
     if hashes(dest)[1] != sha256:
-        if created:  # only ever remove the blob this call just created
+        if how == "copied":  # only ever remove the blob this call just created
             dest.unlink(missing_ok=True)
             raise CorruptFile("copy verification failed; removed the new blob")
         raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
-    return "stored" if created else "duplicate"
+    return "stored" if how == "copied" else "duplicate"
 
 
 def _referenced(con: sqlite3.Connection, rel: Path) -> bool:
@@ -760,13 +886,23 @@ def _referenced(con: sqlite3.Connection, rel: Path) -> bool:
 _BLOB_NAME = re.compile(r"^[0-9a-f]{64}\.[A-Za-z0-9]+$")
 
 
-def verify_store(con: sqlite3.Connection, root: Path) -> list[str]:
+def verify_store(con: sqlite3.Connection, root: Path, *, wait_s: float | None = None) -> list[str]:
     """Re-check stored files; return problems (empty list = all good).
 
     Checks every referenced blob (SHA-256 and format), and every file under ``files/``:
     unreferenced blobs (orphans, e.g. left by a crash), leftover ``.part-*`` temp files and
     blobs whose content hash does not match their name.
+
+    Runs under the store lock in shared mode (see `_store_lock`): it waits up to `wait_s` for
+    a writer that is publishing a blob, and writers wait for it. So a blob being published,
+    or one whose file row is not committed yet, is never reported as ORPHAN or BAD. Staging
+    copies under ``incoming/`` are not looked at.
     """
+    with _store_lock(root, shared=True, wait_s=wait_s):
+        return _verify_locked(con, root)
+
+
+def _verify_locked(con: sqlite3.Connection, root: Path) -> list[str]:
     problems: list[str] = []
     digests: dict[str, str] = {}
 
@@ -837,12 +973,22 @@ def _downloads(
             if len(body) > guard.headroom():
                 _skip_space(con, r["id"], len(body))
                 continue
-            tmp.write_bytes(body)
-            store_file(guard, con, r["id"], tmp, "downloaded")
+            try:
+                tmp.write_bytes(body)
+            except OSError as exc:  # the store, not the file: stop, keep the row retryable
+                raise CollectorStopped(f"cannot write to the store: {exc}") from exc
+            try:
+                store_file(guard, con, r["id"], tmp, "downloaded")
+            except (SourceUnreadable, OSError) as exc:
+                # we wrote `tmp` ourselves: failing to read it back is the store's problem
+                raise CollectorStopped(f"cannot read back from the store: {exc}") from exc
         except RobotsDisallowed:
             con.execute("UPDATE files SET status='blocked_robots' WHERE id=?", (r["id"],))
-        except (FetchError, CorruptFile, OSError) as exc:
-            con.execute("UPDATE files SET status='failed', error=? WHERE id=?", (str(exc), r["id"]))
+        except (FetchError, CorruptFile) as exc:
+            con.execute(
+                "UPDATE files SET status='failed', error=? WHERE id=?",
+                (_row_error(exc, guard.root), r["id"]),
+            )
             con.commit()
             if isinstance(exc, FetchError):
                 if exc.status in STOP_STATUSES:
@@ -854,6 +1000,14 @@ def _downloads(
                 tmp.unlink(missing_ok=True)
         con.commit()
     con.commit()
+
+
+def _row_error(exc: BaseException, root: Path) -> str:
+    """Error text for a file row's `error` column, without the storage root's absolute path."""
+    text = str(exc)
+    for prefix in {str(root), os.path.realpath(root)}:
+        text = text.replace(prefix + os.sep, "").replace(prefix, "<root>")
+    return text
 
 
 def _skip_space(con: sqlite3.Connection, file_id: int, size: int | None) -> None:

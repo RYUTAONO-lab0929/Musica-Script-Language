@@ -760,6 +760,8 @@ def test_store_file_removes_only_its_own_bad_blob(
     g, con, fid, src = _file_row(tmp_path)
     _no_rename_excl(monkeypatch)
     monkeypatch.setattr(os, "link", lambda a, b: (_ for _ in ()).throw(OSError(errno.ENOTSUP, "")))
+    # the copy fallback is only reached when even a plain rename crosses devices
+    monkeypatch.setattr(os, "rename", lambda a, b: (_ for _ in ()).throw(OSError(errno.EXDEV, "")))
     monkeypatch.setattr(collector_mod, "_copy_exclusive", lambda a, b: b.write_bytes(b"bad"))
     with pytest.raises(CorruptFile, match="removed the new blob"):
         store_file(g, con, fid, src, "imported")
@@ -1240,3 +1242,400 @@ def test_cli_import_installs_stop_signal_handler(
     assert signal.getsignal(signal.SIGTERM) is before  # restored afterwards
     assert not (tmp_path / collector_mod.STORE_LOCK_MARKER).exists()
     assert not _blob(tmp_path).exists()
+
+
+# --- issue #112: remaining traceback paths, verify vs. writers, lock hold, stale markers ----
+
+
+def _read_only(path: Path) -> None:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root ignores directory permissions")
+    path.chmod(0o500)
+
+
+@pytest.mark.parametrize("cmd", [["status"], ["verify"], ["collect", "--composer", "X"]])
+def test_cli_read_only_root_is_one_line_exit_3(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cmd: list[str],
+) -> None:
+    root = tmp_path / "ro"
+    root.mkdir()
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda r: guard(root))
+    _read_only(root)
+    try:
+        assert imslp_cli.main(["--root", "/Volumes/X/IMSLP", *cmd]) == imslp_cli.EXIT_STORAGE
+    finally:
+        root.chmod(0o700)
+    err = capsys.readouterr().err
+    assert err.startswith("error: storage root /Volumes/X/IMSLP is not usable:")
+    assert err.count("\n") == 1 and "Traceback" not in err
+
+
+@pytest.mark.parametrize("step", ["ensure_dirs", "setup_logging", "open_db"])
+def test_cli_collect_setup_errors_are_exit_3(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    step: str,
+) -> None:
+    g = guard(tmp_path)
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda r: g)
+    monkeypatch.setattr(collector_mod.log, "handlers", [])  # so setup_logging runs
+
+    def fail(*a: object, **k: object) -> None:
+        if step == "open_db":
+            raise sqlite3.OperationalError("unable to open database file")
+        raise PermissionError(errno.EACCES, "Permission denied", str(tmp_path / "logs"))
+
+    if step == "ensure_dirs":
+        monkeypatch.setattr(g, "ensure_dirs", fail)
+    else:
+        monkeypatch.setattr(collector_mod, step, fail)
+    rc = imslp_cli.main(["--root", "/Volumes/X/IMSLP", "collect", "--composer", "X"])
+    assert rc == imslp_cli.EXIT_STORAGE
+    err = capsys.readouterr().err
+    assert ("unable to open database" in err) == (step == "open_db")
+    assert err.count("\n") == 1 and "Traceback" not in err
+
+
+@pytest.mark.parametrize("cmd", [["status"], ["verify"]])
+def test_cli_status_verify_db_errors_are_exit_3(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cmd: list[str],
+) -> None:
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda r: guard(tmp_path))
+
+    def locked(root: Path) -> sqlite3.Connection:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(imslp_cli, "open_db", locked)
+    assert imslp_cli.main(["--root", "/Volumes/X/IMSLP", *cmd]) == imslp_cli.EXIT_STORAGE
+    assert "is not usable: database is locked" in capsys.readouterr().err
+
+
+def test_cli_import_storage_write_error_is_exit_3_bad_input_is_exit_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, argv = _cli_import_setup(tmp_path, monkeypatch)
+    missing = [*argv[:3], str(tmp_path / "no-such.pdf"), *argv[4:]]
+    assert imslp_cli.main(missing) == 1  # the given file: rejected input
+    assert capsys.readouterr().err.startswith("rejected: ")
+
+    def no_space(*a: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(collector_mod, "_stage", no_space)
+    assert imslp_cli.main(argv) == imslp_cli.EXIT_STORAGE  # the store: not the file's fault
+    err = capsys.readouterr().err
+    assert "cannot write to the store" in err and "rejected" not in err
+
+
+def test_verify_waits_for_a_writer_and_never_sees_its_blob_half_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    seen: list[object] = []
+    real_store_blob = collector_mod._store_blob
+
+    def store_blob(root: Path, *a: object) -> str:
+        out = real_store_blob(root, *a)  # type: ignore[arg-type]
+        # the blob exists but its row is not committed yet: verify must not run now
+        try:
+            seen.append(collector_mod.verify_store(open_db(tmp_path), tmp_path, wait_s=0.0))
+        except CollectorStopped as exc:
+            seen.append(exc)
+        return out
+
+    monkeypatch.setattr(collector_mod, "_store_blob", store_blob)
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert len(seen) == 1 and isinstance(seen[0], CollectorStopped)
+    assert "writing to or verifying" in str(seen[0])
+    (tmp_path / "incoming" / "in-progress.pdf.part-999").write_bytes(b"x")  # staging: ignored
+    assert collector_mod.verify_store(open_db(tmp_path), tmp_path, wait_s=0.0) == []
+
+
+def test_verify_lock_is_shared_between_readers_and_excludes_writers(tmp_path: Path) -> None:
+    with collector_mod._store_lock(tmp_path, shared=True, wait_s=0.0):
+        with collector_mod._store_lock(tmp_path, shared=True, wait_s=0.0):
+            pass  # two verify runs may overlap
+        with pytest.raises(CollectorStopped):
+            with collector_mod._store_lock(tmp_path, wait_s=0.0):
+                pass  # a writer waits for verify
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):
+        with pytest.raises(CollectorStopped):
+            with collector_mod._store_lock(tmp_path, shared=True, wait_s=0.0):
+                pass  # verify waits for a writer
+
+
+def test_cli_verify_lock_busy_is_exit_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda r: guard(tmp_path))
+    argv = ["--root", "/Volumes/X/IMSLP", "--lock-wait", "0", "verify"]
+    with collector_mod._store_lock(tmp_path):
+        assert imslp_cli.main(argv) == imslp_cli.EXIT_STORAGE
+    assert "writing to or verifying the store" in capsys.readouterr().err
+    assert imslp_cli.main(argv) == 0
+
+
+def test_store_lock_is_not_held_while_copying_and_hashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    real_stage = collector_mod._stage
+    free_during_stage: list[bool] = []
+
+    def stage(*a: object) -> None:
+        try:
+            with collector_mod._store_lock(tmp_path, wait_s=0.0):
+                free_during_stage.append(True)
+        except CollectorStopped:
+            free_during_stage.append(False)
+        real_stage(*a)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(collector_mod, "_stage", stage)
+    assert store_file(g, con, fid, src, "imported") == "stored"
+    assert free_during_stage == [True]
+    assert not list((tmp_path / "incoming").iterdir())  # staging copy was moved, none left
+
+
+def test_staged_copy_that_changed_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    real_fsync = collector_mod._fsync_fd
+
+    def fsync_then_corrupt(fd: int) -> None:
+        real_fsync(fd)
+        for p in (tmp_path / "incoming").glob("*.part-*"):
+            p.write_bytes(PDF[:-1])  # e.g. the source changed while it was being copied
+
+    monkeypatch.setattr(collector_mod, "_fsync_fd", fsync_then_corrupt)
+    with pytest.raises(CorruptFile, match="staged copy"):
+        store_file(g, con, fid, src, "imported")
+    assert not _blob(tmp_path).exists() and not list((tmp_path / "incoming").iterdir())
+
+
+def test_no_exclusive_rename_or_links_still_never_overwrites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """exFAT-like volume: a plain rename is used, but only after the lock-held absence check."""
+    dest, tmp = tmp_path / "blob", tmp_path / "tmp"
+    dest.write_bytes(b"existing")
+    tmp.write_bytes(b"new")
+    _no_rename_excl(monkeypatch)
+    monkeypatch.setattr(os, "link", lambda a, b: (_ for _ in ()).throw(OSError(errno.EPERM, "")))
+    assert collector_mod._publish(tmp, dest) is None
+    assert dest.read_bytes() == b"existing" and tmp.read_bytes() == b"new"
+    dest.unlink()
+    assert collector_mod._publish(tmp, dest) == "moved"
+    assert dest.read_bytes() == b"new" and not tmp.exists()
+
+
+def test_cli_lock_wait_option_reaches_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, argv = _cli_import_setup(tmp_path, monkeypatch)
+    waits: list[object] = []
+    real_lock = collector_mod._store_lock
+
+    def lock(root: Path, **kw: object) -> object:
+        waits.append(kw.get("wait_s"))
+        return real_lock(root, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(collector_mod, "_store_lock", lock)
+    assert imslp_cli.main([*argv[:2], "--lock-wait", "1800", *argv[2:]]) == 0
+    assert waits == [1800.0]
+    for bad in ("-1", "nan", "inf", "soon"):
+        with pytest.raises(SystemExit):
+            imslp_cli.main([*argv[:2], "--lock-wait", bad, *argv[2:]])
+    assert "--lock-wait" in capsys.readouterr().err
+
+
+def _dead_pid() -> int:
+    out = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return int(out)
+
+
+def test_marker_records_host_and_stale_marker_on_this_host_fails_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    monkeypatch.setattr(collector_mod.fcntl, "flock", _no_flock)
+    marker = tmp_path / collector_mod.STORE_LOCK_MARKER
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):
+        assert marker.read_text().strip().endswith(f" host {socket.gethostname()}")
+    pid = _dead_pid()
+    marker.write_text(f"pid {pid} at 2026-01-01T00:00:00+00:00 host {socket.gethostname()}\n")
+    slept: list[float] = []
+    with pytest.raises(CollectorStopped, match=rf"process {pid} is not running on this host"):
+        with collector_mod._store_lock(tmp_path, wait_s=1e9, sleep=slept.append):
+            pass
+    assert slept == []  # no point waiting for a process that is gone
+    assert marker.exists()  # reported, never removed automatically
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("this", "is still running on this host"),
+        ("other-host.example", "written on another host"),
+        (None, "no host recorded"),
+    ],
+)
+def test_marker_owner_liveness_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str | None, expected: str
+) -> None:
+    import socket
+
+    monkeypatch.setattr(collector_mod.fcntl, "flock", _no_flock)
+    host_part = ""
+    if host is not None:
+        host_part = f" host {socket.gethostname() if host == 'this' else host}"
+    (tmp_path / collector_mod.STORE_LOCK_MARKER).write_text(
+        f"pid {os.getpid()} at 2026-01-01T00:00:00+00:00{host_part}\n"
+    )
+    slept: list[float] = []
+    with pytest.raises(CollectorStopped, match=expected):
+        with collector_mod._store_lock(tmp_path, wait_s=1.0, poll_s=0.5, sleep=slept.append):
+            pass
+    assert slept  # not known to be stale: it waits for the configured time
+
+
+def test_download_temp_write_error_stops_and_keeps_row_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, _ = _file_row(tmp_path)
+    con.execute("UPDATE files SET remote_url='https://imslp.org/x.pdf' WHERE id=?", (fid,))
+    con.commit()
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    monkeypatch.setattr(client, "allowed", lambda url: True)  # no robots.txt, no network
+    monkeypatch.setattr(client, "get", lambda url: PDF)  # stubbed body
+    real_write = Path.write_bytes
+
+    def write_bytes(self: Path, data: bytes) -> int:
+        if self.name.startswith("dl-"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    cfg = CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+    with pytest.raises(CollectorStopped, match="cannot write to the store"):
+        collector_mod._downloads(client, g, con, cfg)
+    row = con.execute("SELECT status, error FROM files WHERE id=?", (fid,)).fetchone()
+    assert (row["status"], row["error"]) == ("metadata", None)  # tried again next run
+    assert not list((tmp_path / "incoming").iterdir())
+
+
+def _download_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: bytes, **row: object
+) -> tuple[StorageGuard, sqlite3.Connection, int, PoliteClient, CollectorConfig]:
+    g, con, fid, _ = _file_row(tmp_path)
+    con.execute("UPDATE files SET remote_url='https://imslp.org/x.pdf' WHERE id=?", (fid,))
+    for col, value in row.items():
+        con.execute(f"UPDATE files SET {col}=? WHERE id=?", (value, fid))
+    con.commit()
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    monkeypatch.setattr(client, "allowed", lambda url: True)  # no robots.txt, no network
+    monkeypatch.setattr(client, "get", lambda url: body)  # stubbed body
+    return g, con, fid, client, CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+
+
+@pytest.mark.parametrize("where", ["hash", "stage"])
+def test_download_read_back_error_stops_and_keeps_row_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    g, con, fid, client, cfg = _download_setup(tmp_path, monkeypatch, PDF)
+    eio = OSError(errno.EIO, "Input/output error", str(tmp_path / "incoming" / "dl-1.pdf"))
+    if where == "hash":  # store_file's first read of the downloaded file
+        real_hashes = collector_mod.hashes
+
+        def hashes(p: Path) -> tuple[str, str]:
+            if p.name.startswith("dl-"):
+                raise eio
+            return real_hashes(p)
+
+        monkeypatch.setattr(collector_mod, "hashes", hashes)
+    else:  # the copy into the staging file
+
+        def stage(src: Path, staged: Path, sha: str) -> None:
+            raise collector_mod.SourceUnreadable(src, eio)
+
+        monkeypatch.setattr(collector_mod, "_stage", stage)
+    with pytest.raises(CollectorStopped, match="cannot read back from the store"):
+        collector_mod._downloads(client, g, con, cfg)
+    row = con.execute("SELECT status, error FROM files WHERE id=?", (fid,)).fetchone()
+    assert (row["status"], row["error"]) == ("metadata", None)  # tried again next run
+
+
+def test_failed_download_error_column_has_no_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, client, cfg = _download_setup(
+        tmp_path,
+        monkeypatch,
+        b"RIFF\x00\x00garbage-not-a-wave",
+        format="wav",
+        size_bytes=None,
+        sha1_remote=None,
+    )
+    collector_mod._downloads(client, g, con, cfg)  # a corrupt body: this row fails, run goes on
+    row = con.execute("SELECT status, error FROM files WHERE id=?", (fid,)).fetchone()
+    assert row["status"] == "failed" and row["error"].startswith("audio unreadable")
+    assert str(tmp_path) not in row["error"] and os.path.realpath(tmp_path) not in row["error"]
+
+
+def test_row_error_strips_the_storage_root(tmp_path: Path) -> None:
+    exc = OSError(errno.EIO, "I/O error", str(tmp_path / "incoming" / "dl-1.pdf"))
+    text = collector_mod._row_error(exc, tmp_path)
+    assert "incoming/dl-1.pdf" in text and str(tmp_path) not in text
+
+
+def test_source_read_error_while_staging_is_rejected_not_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, argv = _cli_import_setup(tmp_path, monkeypatch)
+    real_check = collector_mod.check_file
+
+    def check_then_vanish(p: Path, fmt: str) -> None:
+        real_check(p, fmt)
+        p.unlink()  # the source disappears after it was hashed and checked
+
+    monkeypatch.setattr(collector_mod, "check_file", check_then_vanish)
+    assert imslp_cli.main(argv) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("rejected: cannot read") and "not usable" not in err
+    assert not list((tmp_path / "incoming").iterdir())
+
+
+def test_staging_names_are_unique_per_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    names: list[str] = []
+    real_stage = collector_mod._stage
+
+    def stage(s: Path, staged: Path, sha: str) -> None:
+        names.append(staged.name)
+        real_stage(s, staged, sha)
+
+    monkeypatch.setattr(collector_mod, "_stage", stage)
+    store_file(g, con, fid, src, "imported")
+    store_file(g, con, fid, src, "imported")
+    assert len(set(names)) == 2
+    pattern = rf"[0-9a-f]{{64}}\.pdf\.part-{os.getpid()}-[0-9a-f]{{16}}"
+    assert all(__import__("re").fullmatch(pattern, n) for n in names)
+
+
+def test_pid_alive_never_signals_a_process_group() -> None:
+    assert collector_mod._pid_alive(0) is None
+    assert collector_mod._pid_alive(-1) is None
+    assert collector_mod._pid_alive(os.getpid()) is True

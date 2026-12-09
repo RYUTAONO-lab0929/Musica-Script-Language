@@ -68,6 +68,7 @@ class StorageGuard:
     min_reserve_bytes: int = MIN_RESERVE_BYTES
     reserve_fraction: float = RESERVE_FRACTION
     allow_internal: bool = False  # tests only
+    lock_wait_s: float | None = None  # store lock wait; None = collector.STORE_LOCK_WAIT_S
     internal_probe: Callable[[Path], bool | None] = diskutil_internal
     platform: str = sys.platform
 

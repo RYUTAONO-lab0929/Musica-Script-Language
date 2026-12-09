@@ -85,7 +85,30 @@ def _render(out: Path, payload: dict[str, Any]) -> dict[str, Any]:
     (out / "piece.ir.json").write_text(ir.to_json(), encoding="utf-8")
     res = render(ir, sr=int(payload["sample_rate"]), load_asset=load_asset)
     export(res, out / "mix.wav", out / "stems")
+    warnings += render_warning_dicts(res.report)
     return {"render": res.report, "analysis": analyze(res.mix, res.sr), "warnings": warnings}
+
+
+# Code of a renderer warning in a render job's top-level `warnings` (#147). Not an MS code: the
+# compiler did not raise it, the renderer did (e.g. the Nyquist guard, #137).
+RENDER_WARNING_CODE = "render"
+
+
+def render_warning_dicts(report: dict[str, Any]) -> list[dict[str, object]]:
+    """The renderer's `report["warnings"]` in the shape of the compiler's diagnostics, so a
+    client reading a render job's top-level `warnings` sees both (#147). `result.render.warnings`
+    keeps the plain strings (the Studio's JobPanel reads them there, #149)."""
+    return [
+        {
+            "code": RENDER_WARNING_CODE,
+            "severity": "warning",
+            "message": str(w),
+            "line": 0,
+            "column": 0,
+            "hint": None,
+        }
+        for w in report.get("warnings", [])
+    ]
 
 
 def _compose(out: Path, payload: dict[str, Any]) -> dict[str, Any]:

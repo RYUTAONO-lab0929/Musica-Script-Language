@@ -189,7 +189,7 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 | `POST /check` `{source}` | 診断（`ok`, `diagnostics`） |
 | `POST /compile` `{source}` | Music IR と警告。エラー時は `ok:false` と診断 |
 | `POST /format` `{source}` | 整形結果と `changed` |
-| `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` と `files.mix` / `files.stems` / `files.ir` の URL |
+| `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` / `result.warnings` と `files.mix` / `files.stems` / `files.ir` の URL。`result.warnings` はコンパイラの診断（`{source}` のとき）に続けてレンダラの警告（`result.render.warnings` の各文字列を `code: "render"`, `severity: "warning"` の診断形にしたもの, #147）。Studio の JobPanel は `result.render.warnings` を表示する（#149） |
 | `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6。結果の `render` は書き出した版のレンダラ報告（render ジョブと同じ形。`render.warnings` もここ, #161） |
 | `GET /jobs?status=&kind=&created_after=&created_before=&limit=&offset=` | 履歴一覧（以前のサーバ実行分も含む、新しい順）。`status` / `kind` は繰り返し指定可、時刻は Unix 秒（after は含む・before は含まない）、`limit` ≤ 100（既定 20）。各要素は id・種別・状態・時刻・`source_hash`・provider・反復回数・解析サマリ・ファイル名（ジョブ相対）・バイト数・エラー要約。結果本体は `GET /jobs/{id}` |
 | `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out/interrupted/expired`、進捗（compose は反復回数）、結果、ファイル URL、履歴項目（`source_hash` など）。再起動後の過去 id も可 |

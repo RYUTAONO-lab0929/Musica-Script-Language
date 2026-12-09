@@ -71,10 +71,21 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
        to it; the system tears it down when the worker exits. Each AU plugin entry in the
        render report has `au_loaded_in_process` (true/false, or null when the OS does not
        say), so an out-of-process load is visible.
-     - *Preferences.* `CFPreferences` / `NSUserDefaults` writes are performed by `cfprefsd`
-       via Mach IPC, not by the worker, so a plugin can still change its own preference
-       domain. File writes made directly by plugin code are the only writes that are
-       confined.
+     - *Preferences (closed in #48).* `CFPreferences` / `NSUserDefaults` writes are
+       performed by `cfprefsd` via Mach IPC, not by the worker, so the file-write rules do not
+       cover them. In the #48 smoke run a commercial VST3 instrument created its preferences
+       file in the user's real `~/Library/Preferences` that way. The profile now also denies
+       `mach-lookup` of `com.apple.cfprefsd.daemon` / `com.apple.cfprefsd.agent`: a plugin's
+       preference reads find nothing and its writes are dropped (re-run: no change in the
+       real Preferences folder; `test_sandbox_blocks_preference_writes`). Other Mach services
+       (e.g. a licensing daemon) are still reachable.
+     - *AUv2 components marked `sandboxSafe = false`.* In a process under `sandbox-exec`,
+       AudioToolbox does not offer AU components that do not declare themselves sandbox-safe;
+       instantiating one fails with OSStatus -3000 (invalid component). Many commercial AUv2
+       plugins are not marked sandbox-safe (in #48 a commercial AU instrument failed this
+       way), so they cannot be rendered by the AU backend under this confinement; their VST3
+       version, if installed, loads through the VST3 backend. Removing the sandbox to load
+       them is not an option.
    - **Other platforms:** no write confinement (only the environment/HOME redirection
      above); the report's `plugin_isolation` field says which mode was used.
    - **Data path:** audio crosses the process boundary as float32 `.npy` files in the job
@@ -127,7 +138,17 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    "standalone"` (HTTP API) the plugin is replaced/bypassed and the substitution is reported.
    There is no switch to run plugins unconfined on macOS. Tests cover all three broken cases
    with a stand-in binary (`tests/test_plugin_hardening.py`).
-9. **HTTP API (#48).** Render jobs whose IR uses `plugin.*` devices are rendered by this
+9. **Plugin discovery (#48).** `musica plugins discover` lists the plugins in the standard
+   macOS folders (`/Library/Audio/Plug-Ins/{Components,VST3}` and the same under `~/Library`,
+   which Ableton Live also scans when no custom folder is set) plus every configured root:
+   registry id, name, format, vendor (AU: the "Vendor: Name" convention; VST3:
+   `moduleinfo.json` or the Info.plist copyright holder), never a path. `system_plugins =
+   true` in `config.toml` turns those folders into scan roots so `plugin.<id>` resolves; a
+   custom plugin folder (e.g. one set in Live) is added as a `[[roots]]` entry. Live's binary
+   preference file is not parsed. AU bundles without a component description (empty
+   installer leftovers) are left out. A VST3 bundle that holds several plugins needs
+   `component`; the error lists the names.
+10. **HTTP API (#48).** Render jobs whose IR uses `plugin.*` devices are rendered by this
    runtime inside the job's process with the same `SubprocessExecutor` as `musica render`
    (fresh worker per plugin job, allow-listed env, temp HOME, `sandbox-exec` on macOS,
    per-plugin timeout, parent-death kill). The request may choose `plugin_fallback`

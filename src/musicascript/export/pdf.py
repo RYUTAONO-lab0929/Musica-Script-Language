@@ -63,7 +63,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Literal, NamedTuple
+from typing import IO, Any, Literal, NamedTuple
 
 from musicascript import confine
 
@@ -222,11 +222,13 @@ class _Leader:
         self.proc = proc
         self.exited = False
         self.reaped = False  # reaped by `Popen.wait` (fallback) or by someone else
-        self._kq: select.kqueue | None = None
+        self._kq: Any = None  # select.kqueue, which typeshed has only on BSD/macOS
         self._started = False
 
     def _start(self) -> None:
         self._started = True
+        if sys.platform == "linux":  # no kqueue (and mypy skips the rest there)
+            return
         if not hasattr(select, "kqueue"):
             return
         self._kq = select.kqueue()

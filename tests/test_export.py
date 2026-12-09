@@ -1098,11 +1098,15 @@ _BAD_TEXT = [
 
 
 def _with_text(title: str, part: str) -> MusicIR:
-    """The 12-TET grid piece as external IR JSON with `title` and part (track) name `part`."""
+    """The 12-TET grid piece as external IR JSON with `title` and part (track) name `part`.
+
+    Since #187 a valid IR cannot hold such a track id (ids are NAMEs), so `part` is set with
+    `model_copy`, which skips validation: the exporters stay robust to any text they get."""
     d = json.loads(_compile(_GRID_SRC).to_json())
     d["title"] = title
-    d["tracks"][0]["id"] = part
-    return load_ir(json.dumps(d))
+    ir = load_ir(json.dumps(d))
+    track = ir.tracks[0].model_copy(update={"id": part})
+    return ir.model_copy(update={"tracks": [track, *ir.tracks[1:]]})
 
 
 def _invalid_xml_chars(text: str) -> list[str]:

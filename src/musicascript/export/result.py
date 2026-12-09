@@ -6,9 +6,10 @@ import contextlib
 import errno
 import os
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal
 
 Status = Literal["written", "skipped", "failed"]
 
@@ -57,7 +58,14 @@ def _create_temp(path: Path) -> tuple[int, Path]:
 
 
 def safe_write(path: Path, data: bytes) -> None:
-    """Write `data` to `path` atomically without following a symlink at `path`.
+    """Write `data` to `path` atomically without following a symlink at `path`
+    (see `safe_write_with`)."""
+    safe_write_with(path, lambda f: f.write(data))
+
+
+def safe_write_with(path: Path, write: Callable[[BinaryIO], object]) -> None:
+    """Call `write` with a binary file and move what it wrote to `path` atomically, without
+    following a symlink at `path` (#187: renderer stems use this to stream a WAV).
 
     The bytes go to a temporary file in the same directory, which then replaces the target
     with `os.replace` (that replaces a directory entry; it never writes through a link).
@@ -86,7 +94,7 @@ def safe_write(path: Path, data: bytes) -> None:
                     os.fchmod(f.fileno(), old_mode)
                 else:  # pragma: no cover - Windows: only the read-only bit exists
                     os.chmod(tmp, old_mode)
-            f.write(data)
+            write(f)
         os.replace(tmp, path)
     except BaseException as e:
         with contextlib.suppress(OSError):

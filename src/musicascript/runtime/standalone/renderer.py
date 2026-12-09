@@ -21,16 +21,27 @@ arithmetic are applied per sample; recursive filter coefficients are updated per
 
 from __future__ import annotations
 
+import re
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
-from musicascript.ir.models import Bus, ControlCurve, DeviceDef, MusicIR, Track, is_trajectory
+from musicascript.echo import shorten
+from musicascript.export.result import ExportError, safe_write_with
+from musicascript.ir.models import (
+    NAME_ID_PATTERN,
+    Bus,
+    ControlCurve,
+    DeviceDef,
+    MusicIR,
+    Track,
+    is_trajectory,
+)
 
 from . import dsp, material, spatial
 
@@ -600,16 +611,52 @@ def speaker_report(ir: MusicIR) -> dict[str, object] | None:
 
 
 def write_wav(path: Path, audio: np.ndarray, sr: int) -> None:
+    """Write a 24-bit WAV atomically, refusing to follow a symlink at `path` (#187)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(path), audio, sr, subtype="PCM_24")
+    try:
+        safe_write_with(path, lambda f: sf.write(f, audio, sr, subtype="PCM_24", format="WAV"))
+    except ExportError as e:
+        raise RenderError(str(e)) from e
+
+
+def stem_paths(names: Iterable[str], stems_dir: Path) -> dict[str, Path]:
+    """The file of each stem: `<stems_dir>/<name>.wav`, checked before anything is written.
+
+    #187: a stem name is a track id. The IR schema already restricts it to a NAME, but a
+    `RenderResult` can come from any runtime, so this checks again: each name must be a
+    NAME, the file must sit directly in `stems_dir` (also not through a symlink), and no two
+    names may differ only in case (they would be one file on a case-insensitive filesystem).
+    """
+    root = stems_dir.resolve()
+    seen: dict[str, str] = {}
+    out: dict[str, Path] = {}
+    for name in names:
+        if not isinstance(name, str) or re.fullmatch(NAME_ID_PATTERN, name) is None:
+            raise RenderError(f"stem name {shorten(str(name))!r} is not a valid track id")
+        key = name.casefold()
+        if key in seen:
+            raise RenderError(
+                f"stems {shorten(seen[key])!r} and {shorten(name)!r} would be the same file "
+                "on a case-insensitive filesystem"
+            )
+        seen[key] = name
+        path = stems_dir / f"{name}.wav"
+        if path.resolve().parent != root:
+            raise RenderError(f"stem {shorten(name)!r} would be written outside the stems dir")
+        out[name] = path
+    return out
 
 
 def export(result: RenderResult, out: Path, stems_dir: Path | None = None) -> list[Path]:
+    """Write the mix to `out` and, with `stems_dir`, one `<track id>.wav` per stem there.
+    Every stem name is checked before any file is written (`stem_paths`)."""
+    paths: dict[str, Path] = {}
+    if stems_dir is not None:
+        stems_dir.mkdir(parents=True, exist_ok=True)
+        paths = stem_paths(result.stems, stems_dir)
     written = [out]
     write_wav(out, result.mix, result.sr)
-    if stems_dir is not None:
-        for name, x in result.stems.items():
-            p = stems_dir / f"{name}.wav"
-            write_wav(p, x, result.sr)
-            written.append(p)
+    for name, path in paths.items():
+        write_wav(path, result.stems[name], result.sr)
+        written.append(path)
     return written

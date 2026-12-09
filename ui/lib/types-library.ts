@@ -106,7 +106,10 @@ export interface ProfileDetail extends Omit<ProfileSummary, 'sources'> {
 export interface EvidenceReportInfo {
   id: string
   title: string
+  /** Issue named in the report title (`#<n>`); null for Definition of Done row reports. */
   issue: number | null
+  /** Definition of Done row named in the report title (`DoD <n>`); null otherwise. */
+  dod_row: number | null
   bytes: number
   profiles: string[]
 }
@@ -120,7 +123,10 @@ export interface EvidenceList {
 export interface EvidenceReport {
   id: string
   title: string
+  /** Issue named in the report title (`#<n>`); null for Definition of Done row reports. */
   issue: number | null
+  /** Definition of Done row named in the report title (`DoD <n>`); null otherwise. */
+  dod_row: number | null
   bytes: number
   text: string
 }

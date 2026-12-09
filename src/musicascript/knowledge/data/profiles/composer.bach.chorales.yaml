@@ -25,7 +25,7 @@ dimensions:
         numbering.
       sources: [{id: SRC-RIEMENSCHNEIDER-1941}, {id: SRC-WOLFF-2000}]
       status: established
-      confidence: high
+      confidence: medium
   voice_leading:
     - id: parallels-rare
       statement: >-

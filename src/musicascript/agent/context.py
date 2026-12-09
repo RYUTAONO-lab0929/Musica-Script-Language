@@ -71,7 +71,13 @@ def _source(sources: dict[str, Any], sid: str, locator: str | None) -> dict[str,
     s = sources.get(sid)
     if s is None:
         return {"id": sid, "unresolved": True}
-    d: dict[str, Any] = {"id": s.id, "type": s.type, "title": s.title, "year": s.year}
+    d: dict[str, Any] = {
+        "id": s.id,
+        "type": s.type,
+        "title": s.title,
+        "year": s.year,
+        "consulted": s.consulted,  # full | partial | record-only | unknown (#251)
+    }
     if s.author:
         d["author"] = list(s.author)
     if locator:

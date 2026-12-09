@@ -30,7 +30,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms, rule_index
-from musicascript.knowledge.models import Profile, Source, SourceRegistry
+from musicascript.knowledge.models import Claim, Profile, Source, SourceRegistry
 from musicascript.theory import normalize_style
 
 ENTRY_POINT_GROUP = "musicascript.profiles"
@@ -170,6 +170,22 @@ def load_profile_file(path: Path, issues: list[Issue]) -> Profile | None:
 
 
 # -------------------------------------------------------------- semantic checks
+# Highest confidence a claim may carry when none of its sources was read beyond the record.
+RECORD_ONLY_MAX_CONFIDENCE = "medium"
+
+
+def record_only(claim: Claim, sources: Mapping[str, Source]) -> bool:
+    """True if every cited source is known and none was read beyond its record (#251).
+
+    `consulted: unknown` counts as record-only. A claim citing an unknown source id is not
+    judged here (that is reported separately).
+    """
+    cited = [sources.get(c.id) for c in claim.sources]
+    if any(s is None for s in cited):
+        return False
+    return not any(s.text_consulted for s in cited if s is not None)
+
+
 def check_profile(profile: Profile, sources: Mapping[str, Source], file: str) -> list[Issue]:
     """Cross-reference checks: sources, theory rules and their scope, algorithms."""
     issues: list[Issue] = []
@@ -187,6 +203,13 @@ def check_profile(profile: Profile, sources: Mapping[str, Source], file: str) ->
         for c in claim.sources:
             if c.id not in sources:
                 err(f"{base}.sources", f"unknown source id {c.id!r} (not in any source registry)")
+        if claim.confidence == "high" and record_only(claim, sources):
+            err(
+                f"{base}.confidence",
+                "confidence 'high' needs at least one source whose text was consulted "
+                "(consulted: full or partial); every cited source is record-only or unknown, "
+                f"so use at most {RECORD_ONLY_MAX_CONFIDENCE!r}",
+            )
         for b in claim.rules:
             where = f"{base}.rules.{b.rule}"
             ref = rules.get(b.rule)

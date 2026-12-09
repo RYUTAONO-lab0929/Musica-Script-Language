@@ -229,11 +229,11 @@ format, sources and how to add your own pack: [KNOWLEDGE_PROFILES](KNOWLEDGE_PRO
 | `anthropic` | the Anthropic API with `ANTHROPIC_API_KEY` | **paid** per token on your API account |
 | `openai` | the OpenAI API with `OPENAI_API_KEY` | **paid** per token on your API account |
 
-**Always pass `--provider` explicitly.** The default for `compose` and `repair` is `auto`, which
-picks `anthropic` first when `ANTHROPIC_API_KEY` is set, then `claude-code`, then `openai`, then
-`rule-based`. With an API key in your environment, `auto` therefore makes paid API calls. This
-is tracked as a bug in [#243](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/issues/243);
-the fix will make `auto` never pick a paid API.
+The default for `compose` and `repair` is `--provider auto`. It uses `claude-code` if the
+`claude` CLI is installed, otherwise `rule-based`, and never a paid API, even when
+`ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. To use a paid API, pass `--provider anthropic`
+or `--provider openai`; naming it is the opt-in. When a key is set but `auto` leaves it unused,
+a one-line note on stderr says so and shows the flag to pass.
 
 MusicaScript does not know your prices: reports estimate tokens (characters / 4) and leave
 `est_cost_usd` as `null`. Calls are capped: `compose` and `repair` at most 6 provider calls
@@ -264,7 +264,8 @@ recorded in [docs/evidence/9-real-llm-compose.md](evidence/9-real-llm-compose.md
 uv run musica repair examples/repair/broken_draft.msc.txt -o out/repair --provider claude-code --max-iters 3
 ```
 
-`repair` needs an AI provider: `rule-based` is refused (exit 2), and so is a draft that already
+`repair` needs an AI provider: `rule-based` is refused (exit 2), and so is `auto` without the
+`claude` CLI (it falls back to `rule-based`), and so is a draft that already
 compiles. The draft's diagnostics become the first request; the draft is saved as `seed.msc`.
 A real run, with the seeded errors and the diff, is in
 [docs/evidence/10-real-llm-repair.md](evidence/10-real-llm-repair.md). This command was not

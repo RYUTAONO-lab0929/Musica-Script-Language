@@ -22,7 +22,7 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | Field | Type | Notes |
 |---|---|---|
 | `schema_version` | str | semver of this schema; `migrate` rejects a version with a dot-separated component of more than 9 ASCII digits as `MigrationError` (#120) |
-| `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself. `meta` maps a key to a number, a string, a list of numbers or (0.6.0) a list of strings, e.g. `style: ["baroque", "classical"]`; a list never mixes numbers and strings. List items are validated strictly (#124), also in loaded JSON: `[1.5, "2"]` or `[true]` is rejected rather than coerced to numbers (integers are numbers, so `[40, 2000]` is fine) |
+| `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself. `meta` maps a key to a number, a string, a list of numbers or (0.6.0) a list of strings, e.g. `style: ["baroque", "classical"]`; a list never mixes numbers and strings. Values and list items are validated strictly (#124, #130), also in loaded JSON: `true`, `[1.5, "2"]` or `[true]` is rejected rather than coerced to numbers, and `"2"` stays a string (integers are numbers, so `[40, 2000]` is fine) |
 | `duration` | float s | 0 < d ≤ 3600 |
 | `channels` | int 1–16 | output channel count |
 | `speakers` | `SpeakerLayout` \| null | 0.3.0: loudspeaker layout, one speaker per output channel (see Spatial) |

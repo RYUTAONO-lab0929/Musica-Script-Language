@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal
 
+from musicascript.echo import shorten
 from musicascript.ir.models import Tuning
 from musicascript.theory.core import TheoryError
 from musicascript.theory.pcset import as_pc
@@ -245,4 +246,6 @@ def diatonic_mode(name: str, edo: int = 12, large: int = 2, small: int = 1) -> S
                 degs.append(acc)
                 acc += large if c == "L" else small
             return Scale.edo(edo, degs)
-    raise TheoryError(f"unknown diatonic mode {name!r}; one of {[m for m, _ in DIATONIC_MODES]}")
+    raise TheoryError(
+        f"unknown diatonic mode {shorten(repr(name))}; one of {[m for m, _ in DIATONIC_MODES]}"
+    )

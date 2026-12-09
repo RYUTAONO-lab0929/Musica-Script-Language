@@ -567,9 +567,19 @@ def _meta_value(key: str, v: A.Value, ctx: _Ctx) -> IR.MetaValue | None:
     """A meta entry as IR data. A list keeps its numbers (`range: [40, 2000]`) or its
     strings / names (`style: ["baroque", "serial"]`, IR 0.6.0); mixing both is MS214, and so
     is any other item kind (a nested list, an expression, a note value, a call), which the IR
-    cannot hold (#124: such items used to be dropped silently)."""
+    cannot hold (#124: such items used to be dropped silently). A scalar of such a kind
+    (`key: C4`) is MS214 as well (#130); `seed` is checked by `_seed` (MS212) instead."""
     if not isinstance(v, A.ListValue):
-        return _plain(v)
+        pv = _plain(v)
+        if pv is None and key != "seed":
+            ctx.err(
+                "MS214",
+                f"meta {shorten(key)}: a value must be a number, a string, a name or a list "
+                f"of them, not {_meta_item_kind(v)}",
+                v.span,
+                _meta_item_hint(v, key, in_list=False),
+            )
+        return pv
     bad = [x for x in v.items if not isinstance(x, A.Number | A.Quantity | A.String | A.NameRef)]
     for x in bad:
         ctx.err(
@@ -577,7 +587,7 @@ def _meta_value(key: str, v: A.Value, ctx: _Ctx) -> IR.MetaValue | None:
             f"meta {shorten(key)}: a list item must be a number, a string or a name, "
             f"not {_meta_item_kind(x)}",
             x.span if x.span != (0, 0) else v.span,
-            'write the item as a string, e.g. style: ["C4"]',
+            _meta_item_hint(x, key, in_list=True),
         )
     if bad:
         return None
@@ -613,6 +623,22 @@ def _meta_item_kind(x: A.Value) -> str:
     if isinstance(x, A.Seq):
         return "a seq"
     return "this kind of value"
+
+
+def _meta_item_hint(x: A.Value, key: str, *, in_list: bool) -> str:
+    """The MS214 hint for an unsupported meta value or list item, fitted to its kind (#130):
+    quoting fits a note value (the IR keeps it as text), but not a nested list, an
+    expression or a call, which meta never evaluates."""
+    k = shorten(key)
+    if isinstance(x, A.NotePitch):
+        name = shorten(x.name)
+        example = f'{k}: ["{name}"]' if in_list else f'{k}: "{name}"'
+        return f"write the note as a string, e.g. {example}"
+    if isinstance(x, A.ListValue):
+        return "meta lists do not nest; flatten the list or split it into several entries"
+    if isinstance(x, A.BinOp | A.IfExpr):
+        return "meta values are not evaluated; write the result as a number, e.g. 3 for 1+2"
+    return "meta values are not evaluated; write a number, a string or a name instead"
 
 
 def _device(dev_id: str, call: A.Call, ctx: _Ctx, instrument: bool) -> IR.DeviceDef | None:

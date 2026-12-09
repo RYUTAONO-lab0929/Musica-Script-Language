@@ -98,7 +98,8 @@ def test_string_list_where_numbers_are_expected_is_a_theory_error() -> None:
         validate(piece('range: ["low", "high"]'), "generic.ranges")
     with pytest.raises(TheoryError, match="meta range_up must be"):
         validate(piece('style: "baroque", range_up: ["a", "b"]'), CHORALE)
-    with pytest.raises(TheoryError, match="pitch class must be a number"):
+    # #130: string items are tokenised like a string row, so the error keeps the prefix
+    with pytest.raises(TheoryError, match=r"^meta\.row: bad pitch-class token 'C'$"):
         validate(piece('style: "serial", row: ["C", "G"]'), "serial.twelve_tone")
 
 

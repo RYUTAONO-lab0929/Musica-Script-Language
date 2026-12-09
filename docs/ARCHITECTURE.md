@@ -68,6 +68,12 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
 - 形式ごとの失敗は他の形式を止めない（#129）: ある形式の生成中に想定外の例外（`Exception` のみ。`KeyboardInterrupt` /
   `SystemExit` はそのまま伝える）が起きたら、その形式を failed にし、理由に例外の型と短縮したメッセージを残して
   残りの形式を続ける。想定内の失敗（書き込み不可、MEI 自己検査の不合格など）の扱いは従来どおり。
+  共有段階も同じく守る（#133）: 楽譜構造の構築（`build_score`）で想定外の例外が起きたら、それに依存する MusicXML・MEI・PDF
+  だけを failed にし（理由は「unexpected error in the score builder: …」）、MIDI は続ける。レポート構築（`build_report`）の
+  例外は report だけを failed にする。MusicXML の例外は結果ごと記憶し、PDF は MusicXML を作り直さず
+  「no MusicXML to engrave (the MusicXML exporter failed)」で failed にする。report.json と report.md は両方の内容を
+  作ってから書き、片方の書き込みに失敗したら書けた方を消す（消せなければ理由と `files` にそれを残す）ので、
+  結果とディスク上のファイルが食い違わない。
 - ユーザー文字列（タイトル、パート名など）の不正文字: MusicXML / MEI は XML 1.0 で許されない文字（TAB・LF・CR 以外の
   C0 制御文字、U+FFFE / U+FFFF、サロゲート）を U+FFFD に置き換えて警告する（#123, `export/xmltext.py`）。MIDI の
   テキストメタイベント（タイトル・トラック名、UTF-8）は UTF-8 で書けない孤立サロゲートだけを U+FFFD にして警告し

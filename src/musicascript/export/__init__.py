@@ -110,13 +110,17 @@ def _partial_warning(ir: MusicIR) -> str | None:
     return msg
 
 
-def _crash_reason(fmt: str, e: Exception) -> str:
-    """Why a format failed on an unexpected exception (an exporter bug, #129). The message
-    may echo user text, so it is shortened and its control characters escaped."""
+def _unexpected(stage: str, e: Exception) -> str:
+    """Why something failed on an unexpected exception (a bug, #129); `stage` names where it
+    was raised. The message may echo user text, so it is shortened and its control characters
+    escaped."""
     msg = str(e)
-    return f"unexpected error in the {_LABEL.get(fmt, fmt)} exporter: {type(e).__name__}" + (
-        f": {shorten(msg)}" if msg else ""
-    )
+    return f"unexpected error in {stage}: {type(e).__name__}" + (f": {shorten(msg)}" if msg else "")
+
+
+def _crash_reason(fmt: str, e: Exception) -> str:
+    """Why a format failed on an unexpected exception raised by its own exporter."""
+    return _unexpected(f"the {_LABEL.get(fmt, fmt)} exporter", e)
 
 
 def _prepare_outdir(outdir: Path) -> None:
@@ -150,33 +154,60 @@ def export_ir(
     format `failed`; the other formats are still exported. So does an unexpected exception
     (`Exception` only: `KeyboardInterrupt` and `SystemExit` propagate) raised while one format
     is built: it becomes `failed` with the exception type and a shortened message (#129).
+
+    The shared stages are guarded the same way (#133): an unexpected exception while the
+    score is built fails the score-based formats (MusicXML, MEI, PDF) but not MIDI, one while
+    the report is built fails the report only, and a MusicXML crash makes PDF fail as "no
+    MusicXML to engrave" without running the MusicXML exporter again. The two report files
+    are written as a pair: if one cannot be written, neither is left behind.
     """
     fmts = parse_formats(",".join(formats))
     _prepare_outdir(outdir)
     stem = _stem(source_name, ir.title)
-    score = build_score(ir) if has_notes(ir) else None
+    notes = has_notes(ir)
+    score: Score | None = None
+    score_error = ""  # why the score could not be built (#133)
+    if notes:
+        try:
+            score = build_score(ir)
+        except Exception as e:  # fails the score-based formats only; MIDI does not need it
+            score_error = _unexpected("the score builder", e)
     results: list[FormatResult] = []
     mx: list[tuple[bytes | None, FormatResult]] = []  # MusicXML, built once for it and PDF
 
-    def build(fmt: str, score: Score) -> tuple[bytes | None, FormatResult]:
+    def musicxml(score: Score) -> tuple[bytes | None, FormatResult]:
+        # A crash is cached like any other outcome (#133), so PDF fails because MusicXML did
+        # rather than running the MusicXML exporter again and blaming the PDF exporter.
+        if not mx:
+            try:
+                mx.append(export_musicxml(ir, score))
+            except Exception as e:
+                failed = FormatResult("musicxml", "failed", reason=_crash_reason("musicxml", e))
+                mx.append((None, failed))
+        return mx[0]
+
+    def build(fmt: str, score: Score | None) -> tuple[bytes | None, FormatResult]:
         if fmt == "midi":
             return export_midi(ir)
+        if score is None:
+            return None, FormatResult(fmt, "failed", reason=score_error)
         if fmt == "mei":
             return export_mei(ir, score)
-        if not mx:
-            mx.append(export_musicxml(ir, score))
+        xml, mx_res = musicxml(score)
         if fmt == "musicxml":
-            return mx[0]
-        xml = mx[0][0]
+            return xml, mx_res
         if xml is None:
-            return None, FormatResult("pdf", "failed", reason="no MusicXML to engrave")
+            reason = "no MusicXML to engrave"
+            if mx_res.status == "failed":
+                reason += " (the MusicXML exporter failed)"
+            return None, FormatResult("pdf", "failed", reason=reason)
         return export_pdf(xml)
 
     partial = _partial_warning(ir)
     for fmt in fmts:
         if fmt == "report":
             continue
-        if score is None:
+        if not notes:
             results.append(FormatResult(fmt, "skipped", reason=_electronic_reason(ir, fmt)))
             continue
         try:
@@ -200,18 +231,45 @@ def export_ir(
     if "report" in fmts:
         rep_res.files = [f"{stem}.export-report.json", f"{stem}.export-report.md"]
         results.append(rep_res)
-    report = build_report(ir, results, Path(source_name).name if source_name else None, source_kind)
+    try:
+        report = build_report(
+            ir, results, Path(source_name).name if source_name else None, source_kind
+        )
+    except Exception as e:  # fails the report only; the formats are already on disk (#133)
+        rep_res.status, rep_res.reason = "failed", _unexpected("the report builder", e)
+        rep_res.files = []
+        return ExportOutcome(results, {"exports": [r.to_dict() for r in results]})
     if "report" in fmts:
-        try:
-            safe_write(
-                outdir / rep_res.files[0],
-                report_json(report).encode(),
-            )
-            safe_write(outdir / rep_res.files[1], report_markdown(report).encode())
-        except ExportError as e:
-            rep_res.status, rep_res.reason, rep_res.files = "failed", str(e), []
-            report["exports"][-1] = rep_res.to_dict()
-        except Exception as e:  # as above: an unexpected error fails the report only
-            rep_res.status, rep_res.reason, rep_res.files = "failed", _crash_reason("report", e), []
-            report["exports"][-1] = rep_res.to_dict()
+        _write_report_pair(outdir, report, rep_res)
     return ExportOutcome(results, report)
+
+
+def _write_report_pair(outdir: Path, report: dict[str, Any], rep_res: FormatResult) -> None:
+    """Write report.json and report.md as a pair (#133). Both contents are built before either
+    file is written; if a write fails, the file already written is removed again. So the files
+    on disk always match `rep_res` and the report's own entry for it."""
+
+    def fail(reason: str, left: list[str]) -> None:
+        rep_res.status, rep_res.reason, rep_res.files = "failed", reason, left
+        report["exports"][-1] = rep_res.to_dict()
+
+    try:
+        contents = [report_json(report).encode(), report_markdown(report).encode()]
+    except Exception as e:  # as for the formats: an unexpected error fails the report only
+        fail(_crash_reason("report", e), [])
+        return
+    written: list[Path] = []
+    try:
+        for name, data in zip(rep_res.files, contents, strict=True):
+            safe_write(outdir / name, data)
+            written.append(outdir / name)
+    except Exception as e:
+        reason = str(e) if isinstance(e, ExportError) else _crash_reason("report", e)
+        left: list[str] = []
+        for path in written:
+            try:
+                path.unlink()
+            except OSError as ue:  # never claim a file is gone that is still there
+                reason += f"; the partial {path.name} could not be removed: {ue.strerror}"
+                left.append(path.name)
+        fail(reason, left)

@@ -141,11 +141,16 @@ export interface DossierSummary {
   content_hash: string
   non_commercial: boolean
   share_alike: boolean
+  /** absent from servers before #230 */
+  no_derivatives?: boolean
   error?: string
 }
 
 export interface DossierList {
+  /** dossier files in the store; more than `dossiers.length` when the list is truncated */
   total: number
+  /** true when the server listed only part of the store (#230); absent from older servers */
+  truncated?: boolean
   dossiers: DossierSummary[]
 }
 

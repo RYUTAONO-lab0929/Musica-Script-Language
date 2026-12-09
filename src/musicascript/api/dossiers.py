@@ -5,6 +5,11 @@ or returned. An item's view is its id, kind, title/composer, citation and licenc
 no excerpt, no derived features and no note data. Every string goes through the same
 credential scrub as the agents' rendering (`agent.dossier.scrub_all`) and the API's
 `Redactor` (local paths), and a title that looks like a local path is dropped.
+
+The list is bounded (#230): at most `MAX_LISTED` dossiers (in id order), read with the
+store's cheap summary (top-level fields only; items are counted, not validated) and at most
+`MAX_SUMMARY_BYTES` read per call. `total` is the number of dossier files in the store and
+`truncated` is true when fewer are listed. Symlinked dossier files are never read or listed.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from musicascript.references.models import DOSSIER_ID_RE, ReferenceItem, looks_l
 from musicascript.references.store import DossierError, ReferenceStore
 
 MAX_LABEL = 200  # characters of a title or composer in the view
+MAX_LISTED = 200  # dossiers summarised by one `GET /dossiers`
 
 
 def _label(value: str | None) -> str | None:
@@ -43,13 +49,16 @@ def item_view(it: ReferenceItem) -> dict[str, Any]:
     return scrub_all(d)  # type: ignore[no-any-return]
 
 
-def list_dossiers(store: ReferenceStore | None = None) -> dict[str, Any]:
-    """Summaries of the dossiers in the store (a broken file is listed with its error)."""
+def list_dossiers(
+    store: ReferenceStore | None = None, *, limit: int = MAX_LISTED
+) -> dict[str, Any]:
+    """Summaries of up to `limit` dossiers in the store (a broken file is listed with its
+    error); see the module docstring for the bounds."""
     store = store if store is not None else ReferenceStore()
     try:
-        summaries = store.list_dossiers()
+        summaries, total, truncated = store.summarize_dossiers(limit)
     except OSError:
-        summaries = []
+        summaries, total, truncated = [], 0, False
     root = str(store.root)
     out = []
     for s in summaries:
@@ -57,7 +66,7 @@ def list_dossiers(store: ReferenceStore | None = None) -> dict[str, Any]:
         if "error" in d:
             d["error"] = d["error"].replace(root, "<references>")
         out.append(scrub_all(d))
-    return {"total": len(out), "dossiers": out}
+    return {"total": total, "truncated": truncated, "dossiers": out}
 
 
 def get_dossier(dossier_id: str, store: ReferenceStore | None = None) -> dict[str, Any] | None:

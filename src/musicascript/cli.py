@@ -25,6 +25,9 @@ from musicascript.runtime.standalone.renderer import (
 )
 
 SEED_HELP = "seed for choose(...); overrides meta { seed: n } (same seed = same IR)"
+# An output path of `-` means stdout (#207): the command then prints only that JSON document
+# there. A file named `-` is never created.
+STDOUT = "-"
 
 
 def _render_gib(text: str) -> int:
@@ -118,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
 
     c = sub.add_parser("compile", help="compile .msc to Music IR JSON")
     c.add_argument("file")
-    c.add_argument("-o", "--out")
+    c.add_argument("-o", "--out", help="write the IR here (default or '-': stdout)")
     c.add_argument("--seed", type=int, help=SEED_HELP)
 
     c = sub.add_parser("render", help="render .msc or .ir.json to WAV (standalone runtime)")
@@ -126,8 +129,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("-o", "--out", required=True)
     c.add_argument("--stems", help="directory for per-track stems")
     c.add_argument("--sr", type=int, default=48000)
-    c.add_argument("--ir-out", help="also write the Music IR here")
-    c.add_argument("--report", help="write render+analysis report JSON here")
+    c.add_argument(
+        "--ir-out", help="also write the Music IR here ('-': stdout, instead of the summary)"
+    )
+    c.add_argument(
+        "--report",
+        help="write render+analysis report JSON here ('-': stdout, instead of the summary)",
+    )
     c.add_argument("--seed", type=int, help=SEED_HELP + " (.msc only)")
     c.add_argument(
         "--plugin-fallback",
@@ -312,19 +320,33 @@ def main(argv: list[str] | None = None) -> int:
             ir, diags = compile_source(_read(a.file), seed=a.seed)
             _print_diags(diags, a.file, False)
             js = ir.to_json()
-            if a.out:
+            if a.out and a.out != STDOUT:  # #207: `-o -` is stdout, never a file named `-`
                 Path(a.out).write_text(js, encoding="utf-8")
             else:
                 print(js)
             return 0
         if a.cmd == "render":
-            if a.out == "-":  # #198: never a file named `-`; streaming to stdout is unsupported
+            if a.out == STDOUT:  # #198: never a file named `-`; streaming to stdout is unsupported
                 print(
                     "render error: '-o -' (write to stdout) is not supported; "
                     "give a file path, e.g. -o out.wav",
                     file=sys.stderr,
                 )
                 return 2
+            if a.stems == STDOUT:  # #207: stems are a directory of WAVs, never stdout
+                print(
+                    "render error: '--stems -' is not supported; give a directory",
+                    file=sys.stderr,
+                )
+                return 2
+            if a.ir_out == STDOUT and a.report == STDOUT:
+                print(
+                    "render error: only one of --ir-out and --report can be '-' (stdout)",
+                    file=sys.stderr,
+                )
+                return 2
+            # #207: with `--ir-out -` or `--report -` stdout holds that JSON document only
+            stdout_taken = STDOUT in (a.ir_out, a.report)
             if a.file.endswith(".json"):
                 from musicascript.ir import MigrationError, load_ir
 
@@ -336,7 +358,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 ir, diags = compile_source(_read(a.file), seed=a.seed)
                 _print_diags(diags, a.file, False)
-            if a.ir_out:
+            if a.ir_out == STDOUT:
+                print(ir.to_json(), flush=True)
+            elif a.ir_out:
                 Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
             # #188: the budget also covers `analyze` of the mix below
             check_render_budget(ir, a.sr, bool(a.stems), a.max_render_gib, analysis=True)
@@ -365,11 +389,15 @@ def main(argv: list[str] | None = None) -> int:
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
             res.stems.clear()  # written; frees them before the analysis
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
-            if a.report:
+            if a.report == STDOUT:
+                print(json.dumps(rep, indent=2, default=float))
+            elif a.report:
                 Path(a.report).write_text(
                     json.dumps(rep, indent=2, default=float), encoding="utf-8"
                 )
-            print(json.dumps({"written": [str(f) for f in files], **rep}, indent=2, default=float))
+            if not stdout_taken:
+                summary = {"written": [str(f) for f in files], **rep}
+                print(json.dumps(summary, indent=2, default=float))
             return 0
         if a.cmd == "validate":
             return _validate(a.file, a.ruleset, a.json)

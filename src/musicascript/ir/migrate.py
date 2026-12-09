@@ -128,12 +128,11 @@ def _v050_to_v060(data: RawIR) -> RawIR:
     Every older document passes through this step too, so one whose meta already holds a
     list with a string item is rejected here."""
     meta = data.get("meta")
-    for k, v in meta.items() if isinstance(meta, dict) else []:
+    for v in meta.values() if isinstance(meta, dict) else []:
         if isinstance(v, list) and any(isinstance(x, str) for x in v):
-            raise MigrationError(
-                f"schemas before 0.6.0 have no string lists in MusicIR.meta "
-                f"(key {shorten(repr(k))})"
-            )
+            # #207: a meta key is caller-chosen, so it is not repeated (like `<key>` in
+            # `validation_text`)
+            raise MigrationError("schemas before 0.6.0 have no string lists in MusicIR.meta")
     return data
 
 
@@ -189,8 +188,8 @@ def migrate(data: RawIR) -> RawIR:
     if version not in MIGRATIONS:
         known = ", ".join(sorted(MIGRATIONS))
         raise MigrationError(
-            f"unknown Music IR schema_version '{shorten(version)}' (known: {known}; current: "
-            f"{SCHEMA_VERSION})"
+            # #207: fixed wording; the caller's value is never repeated
+            f"unknown Music IR schema_version (known: {known}; current: {SCHEMA_VERSION})"
         )
     out = copy.deepcopy(data)
     seen: set[str] = set()

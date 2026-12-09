@@ -10,6 +10,7 @@ validated against the MEI RelaxNG schema (not bundled; see docs/ARCHITECTURE.md,
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 
 from musicascript.ir.models import MusicIR
@@ -26,6 +27,7 @@ VALIDATION = (
 )
 _PNAMES = frozenset("abcdefg")
 _TIES = frozenset("imt")
+_OCT = re.compile(r"-?[0-9]+")
 
 
 def _sub(parent: ET.Element, tag: str, text: str | None = None, **attrib: str) -> ET.Element:
@@ -170,7 +172,9 @@ def check_mei(data: bytes) -> list[str]:
                 errs.append("<chord> has fewer than two notes")
             if tag != "note":
                 continue
-            if el.get("pname") not in _PNAMES or not el.get("oct", "").isdigit():
+            # any signed integer octave (oct="-1" below C0): the range MEI allows is not
+            # checked until schema validation exists (docs/ARCHITECTURE.md, Export)
+            if el.get("pname") not in _PNAMES or not _OCT.fullmatch(el.get("oct", "")):
                 errs.append(f"<note> has pitch {el.get('pname')!r}/{el.get('oct')!r}")
             for a in ("accid", "accid.ges"):
                 if el.get(a) is not None and el.get(a) not in accids:
@@ -201,7 +205,10 @@ def export_mei(ir: MusicIR, score: Score | None = None) -> tuple[bytes | None, F
     problems = check_mei(data)
     if problems:  # a writer bug: do not hand out a document known to be malformed
         res.status = "failed"
-        res.reason = "MEI self-check failed: " + "; ".join(problems[:5])
+        more = f" (and {len(problems) - 5} more)" if len(problems) > 5 else ""
+        res.reason = (
+            f"MEI self-check failed, {len(problems)} problem(s): " + "; ".join(problems[:5]) + more
+        )
         return None, res
     res.details["validation"] = VALIDATION
     return data, res

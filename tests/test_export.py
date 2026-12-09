@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import math
 import os
@@ -960,3 +961,66 @@ def test_mei_export_fails_instead_of_writing_a_document_that_fails_the_check(
     data, res = export_mei(_fixture("azimuth_8ch"))
     assert data is None and res.status == "failed"
     assert res.reason and res.reason.startswith("MEI self-check failed")
+
+
+# ---------------------------------------------------------------- #107 review: extreme octaves
+def _extreme_octave_ir(freq: float) -> MusicIR:
+    """hello.msc with a single note at `freq` (one 1 s note at the start)."""
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    t = base.tracks[0].model_copy(
+        update={"events": [NoteEvent(start=0.0, dur=1.0, freq=freq)], "controls": []}
+    )
+    return base.model_copy(update={"tracks": [t]})
+
+
+# sha256 of what the MEI writer at bdbe825 (before the self-check existed) wrote for these IRs
+_EXTREME_OCTAVES = [
+    ("A-1", 440.0 / 32, "-1", "9955310bdba42e483a22271151d1d9de2b0ba1c8964480752d7803464b45dad9"),
+    (
+        "C10",
+        440.0 * 2 ** (-9 / 12) * 64,
+        "10",
+        "e67db1c39be2ae7ad88e7c5d2130da420d54f244bb3d34e7bd59449e403997a7",
+    ),
+]
+
+
+@pytest.mark.parametrize(("label", "freq", "octave", "base_sha"), _EXTREME_OCTAVES)
+def test_mei_exports_notes_below_c0_and_above_octave_9(
+    tmp_path: Path, label: str, freq: float, octave: str, base_sha: str
+) -> None:
+    ir = _extreme_octave_ir(freq)
+    src = tmp_path / f"{label}.json"
+    src.write_text(ir.to_json(), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["export", str(src), "--format", "mei", "-o", str(out)]) == 0
+    data = (out / f"{label}.mei").read_bytes()
+    assert check_mei(data) == []
+    # one IR note (possibly written as tied pieces), all in that octave
+    assert {n.get("oct") for n in ET.fromstring(data).iter(f"{{{MEI_NS}}}note")} == {octave}
+    # the self-check only reads the output: the bytes are the pre-#107 writer's
+    assert hashlib.sha256(data).hexdigest() == base_sha
+
+
+def test_mei_export_of_a_source_note_below_c0_is_written() -> None:
+    """The review's reproduction: `seq [A-1:1b]` failed the first self-check (oct="-1")."""
+    ir = _compile(
+        'piece "Low" {\n tempo 60\n meter 4/4\n tuning edo(12, a4: 440hz)\n length 2s\n'
+        " instrument p = synth.pluck(decay: 1s)\n"
+        " part a on p { at 0b: seq [A-1:1b] }\n}\n"
+    )
+    data, res = export_mei(ir)
+    assert data is not None and res.status == "written", res.reason
+    (note,) = ET.fromstring(data).iter(f"{{{MEI_NS}}}note")
+    assert (note.get("pname"), note.get("oct")) == ("a", "-1")
+
+
+def test_mei_self_check_failure_reason_counts_all_problems(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from musicascript.export import mei as mei_mod
+
+    monkeypatch.setattr(mei_mod, "check_mei", lambda data: [f"p{i}" for i in range(7)])
+    _, res = export_mei(_fixture("azimuth_8ch"))
+    assert res.status == "failed"
+    assert res.reason == "MEI self-check failed, 7 problem(s): p0; p1; p2; p3; p4 (and 2 more)"

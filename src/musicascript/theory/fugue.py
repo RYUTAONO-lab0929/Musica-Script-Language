@@ -398,7 +398,9 @@ def subject_from_track(ir: MusicIR, track: str) -> Line:
     if len(ir.tempo) != 1 or ir.tempo[0].bpm != ir.tempo[0].bpm_end:
         raise TheoryError("subject_from_track needs a single constant tempo")
     bpm = ir.tempo[0].bpm
-    notes = ScoreView(ir).track(track).melodic_line()
+    view = ScoreView(ir)
+    view.require_reference()
+    notes = view.track(track).melodic_line()
     if not notes:
         raise TheoryError(f"track {track!r} has no notes")
 

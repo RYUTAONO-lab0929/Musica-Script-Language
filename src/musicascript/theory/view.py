@@ -42,23 +42,24 @@ def tuning_key(t: Tuning) -> str:
     return f"{t.kind}{len(t.steps)}"
 
 
-def reference_midi(t: Tuning) -> int:
-    """12-EDO step number (MIDI numbering) of `t.reference_hz`, read from `t.reference_label`.
-
-    The label is a spelled note (`A4`, `C4`, `Bb3`, `F#5`); the language always writes
-    `A4`, hand-written IR may use any note. Only 12-EDO tunings derive 12-EDO steps, so an
-    unparsable label is an error there and ignored (A4 assumed) elsewhere.
-    """
+def parse_reference_label(label: str) -> int | None:
+    """12-EDO step number (MIDI numbering) named by a reference label, or None if the label
+    is not a note name. The letter may be lower case (`a4`, as the language writes it in
+    `edo(12, a4: 415hz)`); `A4`, `C4`, `Bb3`, `F#5` are all accepted."""
+    text = label.strip()
     try:
-        pc, octave = parse_note(t.reference_label.strip())
+        pc, octave = parse_note(text[:1].upper() + text[1:])
     except ValueError:
-        if tuning_key(t) != "edo12":
-            return 69
-        raise TheoryError(
-            f"tuning.reference_label {t.reference_label!r} is not a note name "
-            "(expected e.g. 'A4', 'C4', 'Bb3'); cannot place reference_hz on the 12-EDO grid"
-        ) from None
+        return None
     return 12 * (octave + 1) + pc
+
+
+def reference_midi(t: Tuning) -> int:
+    """12-EDO step number of `t.reference_hz`, read from `t.reference_label` on any tuning
+    (only 12-EDO rulesets use the derived steps). An unparsable label falls back to A4 = 69;
+    `ScoreView.reference_problem` then says so for 12-EDO pieces."""
+    midi = parse_reference_label(t.reference_label)
+    return 69 if midi is None else midi
 
 
 def midi_name(midi: int) -> str:
@@ -123,6 +124,16 @@ class ScoreView:
         self.meta = ir.meta
         ref = ir.tuning.reference_hz
         ref_midi = reference_midi(ir.tuning)
+        # Set when a 12-EDO piece's reference label is not a note name: the derived step
+        # numbers then assume reference_hz is A4. Rulesets still run (interval rules do not
+        # depend on the label); the engine reports it, pitch-class APIs refuse.
+        self.reference_problem: str | None = None
+        if self.tuning_key == "edo12" and parse_reference_label(ir.tuning.reference_label) is None:
+            self.reference_problem = (
+                f"tuning.reference_label {ir.tuning.reference_label!r} is not a note name "
+                "(expected e.g. 'A4', 'C4', 'Bb3'); 12-EDO note names and pitch classes "
+                f"assume reference_hz ({ir.tuning.reference_hz:g} Hz) is A4"
+            )
         tracks: list[TrackView] = []
         for t in ir.tracks:
             notes = [
@@ -135,6 +146,11 @@ class ScoreView:
         self.tracks: tuple[TrackView, ...] = tuple(tracks)
         self._slices: list[Slice] | None = None
         self._grid_slices: list[Slice] | None = None
+
+    def require_reference(self) -> None:
+        """Raise `TheoryError` if pitch classes cannot be placed (see `reference_problem`)."""
+        if self.reference_problem is not None:
+            raise TheoryError(self.reference_problem)
 
     def track(self, track_id: str) -> TrackView:
         for t in self.tracks:

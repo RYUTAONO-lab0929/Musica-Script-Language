@@ -351,4 +351,6 @@ def analyze_harmony(ir: MusicIR, key: str | None = None) -> list[dict[str, Any]]
     if raw is None:
         raise TheoryError("roman-numeral analysis needs a key: pass key= or set meta key")
     k = parse_key(raw)
-    return [label.to_dict(k) for label in analyze_view(ScoreView(ir), k)]
+    view = ScoreView(ir)
+    view.require_reference()
+    return [label.to_dict(k) for label in analyze_view(view, k)]

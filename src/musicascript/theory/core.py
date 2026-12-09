@@ -175,8 +175,9 @@ def style_scope_hint(style: object) -> str:
     """Extra advice for a refusal caused by `style` (empty list declarations)."""
     if style_tags(style) == frozenset():
         return (
-            "; meta.style is an empty list (MusicaScript meta lists keep only numbers), "
-            'so write the tag as a string, e.g. style: "baroque"'
+            "; the style is an empty list, which names no tag. Pass the tag as a string, "
+            'e.g. style: "baroque" (in a .msc meta block a list of strings currently arrives '
+            "empty, because the compiler keeps only numbers in meta lists)"
         )
     return ""
 

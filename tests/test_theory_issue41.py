@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from musicascript.agent.team import run_theory
 from musicascript.ir.models import MusicIR, ParamValue
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS
 from musicascript.lang.compiler import compile_source
@@ -15,6 +16,7 @@ from musicascript.theory import (
     fugue,
     isorhythm_from_track,
     normalize_style,
+    pitch_classes,
     style_in_scope,
     style_tags,
     validate,
@@ -85,7 +87,7 @@ def test_empty_style_list_is_refused_with_a_hint() -> None:
     # The compiler keeps only numbers in meta lists, so `style: ["baroque"]` arrives as [].
     ir = piece(FIFTHS, meta='style: ["baroque"]')
     assert ir.meta["style"] == []
-    with pytest.raises(RulesetScopeError, match='write the tag as a string, e.g. style: "baroque"'):
+    with pytest.raises(RulesetScopeError, match='Pass the tag as a string, e.g. style: "baroque"'):
         validate(ir, CP)
     assert validate(ir, "generic.ranges")["passed"]  # unscoped rulesets are unaffected
 
@@ -162,14 +164,46 @@ def test_reference_label_in_voice_range_reason() -> None:
     assert "A4 = 440 Hz" in v["reason"]
 
 
-def test_unparsable_reference_label() -> None:
-    ir = piece(FIFTHS)
-    with pytest.raises(TheoryError, match="reference_label 'concert A'"):
-        ScoreView(relabel(ir, "concert A", 440.0))
-    # outside 12-EDO no 12-EDO step is derived from the label, so it is not needed
+def test_lower_case_reference_label() -> None:
+    ir = relabel(piece(FIFTHS), "a4", 440.0)
+    view = ScoreView(ir)
+    assert view.reference_problem is None
+    assert [n.midi for n in view.track("up").notes] == [72, 74]
+    rep = validate(ir, "generic.ranges")
+    assert rep["passed"] and "diagnostics" not in rep
+    assert "diagnostics" not in validate(relabel(piece(FIFTHS), "c4", C4_HZ), CP)
+
+
+@pytest.mark.parametrize("label", ["", "A", "A10", "concert A"])
+def test_unparsable_reference_label_does_not_stop_analysis(label: str) -> None:
+    ir = relabel(piece(FIFTHS), label, 440.0)
+    view = ScoreView(ir)  # never raises: steps assume reference_hz is A4
+    assert [n.midi for n in view.track("up").notes] == [72, 74]
+    assert view.reference_problem is not None
+    rep = validate(ir, "generic.ranges")
+    assert rep["passed"] and "diagnostics" not in rep  # tuning-neutral: label irrelevant
+    rep = validate(ir, CP)
+    assert len(violations(rep, P5)) == 1
+    (d,) = rep["diagnostics"]
+    assert d["severity"] == "info" and "is not a note name" in d["reason"]
+    # the agent's theory step keeps its full report instead of an error
+    team = run_theory(ir, "common_practice.chorale")
+    assert "error" not in team and team["ruleset"] == "common_practice.chorale"
+    assert team["diagnostics"] == rep["diagnostics"]
+    # APIs whose result *is* pitch classes refuse to guess
+    with pytest.raises(TheoryError, match="not a note name"):
+        pitch_classes(ir, "up")
+    with pytest.raises(TheoryError, match="not a note name"):
+        analyze_harmony(with_meta(ir, key="C major"))
+
+
+def test_reference_label_on_other_tunings() -> None:
     ir19 = relabel(piece(FIFTHS, decl="tempo 60 tuning edo(19)"), "concert A", 440.0)
     assert reference_midi(ir19.tuning) == 69
+    assert ScoreView(ir19).reference_problem is None  # no 12-EDO names derived there
     assert validate(ir19, "generic.ranges")["passed"]
+    c4 = relabel(piece(FIFTHS, decl="tempo 60 tuning edo(19)"), "C4", C4_HZ)
+    assert reference_midi(c4.tuning) == 60  # a parsable label is read on any tuning
 
 
 # ------------------------------------------------------------------ off-grid notes between grid notes
@@ -195,6 +229,25 @@ def test_serial_off_grid_extra_note_is_skipped() -> None:
     assert rep["violations"] == [] and rep["counts"]["not_analysed"] == 1
     rep = row_report("C5+40c:1b, " + P4)  # also at the start of the line
     assert rep["violations"] == []
+
+
+def test_serial_repeated_note_across_an_off_grid_note() -> None:
+    # G4, G4+30c, G4 is one repeated G (as before #41), not a deviation
+    notes = P4.split(", ")
+    notes[2] = "G4:1b, G4+30c:1b, G4:1b"
+    rep = row_report(", ".join(notes))
+    assert rep["violations"] == [] and rep["counts"]["not_analysed"] == 1
+
+
+def test_serial_off_grid_note_stands_only_for_neighbouring_pitch_classes() -> None:
+    notes = P4.split(", ")
+    for inflected in ("Ab4+45c:1b", "G4+55c:1b"):  # between G and Ab / between G and Ab
+        notes_ok = [*notes[:6], inflected, *notes[7:]]
+        assert row_report(", ".join(notes_ok))["violations"] == [], inflected
+    # C4+45c lies between C and C#: it cannot be the row's Ab, so D4 after Eb4 is reported
+    bad = [*notes[:6], "C4+45c:1b", *notes[7:]]
+    (v,) = row_report(", ".join(bad))["violations"]
+    assert v["location"]["event_index"] == 7
 
 
 def test_serial_off_grid_note_does_not_hide_a_wrong_note() -> None:

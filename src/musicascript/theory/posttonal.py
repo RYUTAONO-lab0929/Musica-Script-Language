@@ -57,7 +57,9 @@ def pitch_classes(ir: MusicIR, track: str) -> list[int]:
             f"12-tone pitch classes need a 12-EDO piece; this piece uses {tk}. "
             "Use pcset functions with modulus=<n> on integer steps of the piece's own EDO."
         )
-    return [pc_of_note(n) for n in ScoreView(ir).track(track).notes]
+    view = ScoreView(ir)
+    view.require_reference()
+    return [pc_of_note(n) for n in view.track(track).notes]
 
 
 def isorhythm_from_track(ir: MusicIR, track: str, *, scaled: bool = True) -> dict[str, Any]:

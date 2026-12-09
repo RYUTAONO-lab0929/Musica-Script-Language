@@ -66,7 +66,7 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
         counts["excepted" if v.excepted else v.kind] += 1
     not_analysed = _not_analysed(view) if rs.uses_12edo else []
     counts["not_analysed"] = len(not_analysed)
-    return {
+    report: dict[str, Any] = {
         "report_version": REPORT_VERSION,
         "piece": ir.title,
         "ruleset": rs.name,
@@ -88,6 +88,10 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
         "violations": [v.to_dict() for v in found],
         "not_analysed": not_analysed,
     }
+    if rs.uses_12edo and view.reference_problem is not None:
+        # only present when there is something to say, so existing reports are unchanged
+        report["diagnostics"] = [{"severity": "info", "reason": view.reference_problem}]
+    return report
 
 
 def _not_analysed(view: ScoreView) -> list[dict[str, Any]]:

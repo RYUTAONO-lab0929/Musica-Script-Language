@@ -28,12 +28,17 @@ Off-grid notes (> 10 cents from 12-EDO) are never rounded to a pitch class and a
 the engine under `not_analysed`. In the row stream such a note is an *unknown* pitch class:
 it may be a microtonally inflected row member (a quarter-tone-sharp Ab standing for the Ab of
 the row) or an extra note outside the row. Both readings are kept: every candidate form may
-either consume it as its next member or skip it. So an off-grid note never causes a
-violation by itself, and the grid notes on either side are not treated as consecutive row
-members (an inflected row note does not make the following note look like a wrong one).
+either skip it or consume it as its next member, but only if that member is one of the two
+12-EDO pitch classes the note lies between (Ab4+45c may stand for Ab or A, never for C). So
+an off-grid note never causes a violation by itself, and the grid notes on either side are
+not forced to be consecutive row members. Repeated pitch classes are still recognised across
+it (G4, G4+30c, G4 is one repeated G); elision is not, since the shared note's class is
+unknown.
 """
 
 from __future__ import annotations
+
+import math
 
 from musicascript.theory.core import Rule, Ruleset, TheoryError, Violation
 from musicascript.theory.posttonal import SERIAL_STYLES
@@ -89,7 +94,8 @@ def _track_violations(
     out: list[Violation] = []
     hyps: dict[tuple[str, int], _Hyp] = {}
     lost = False  # after a deviation: silently look for the next complete statement
-    prev: NoteView | None = None
+    prev: NoteView | None = None  # previous note if on the grid (for elision)
+    last_grid: NoteView | None = None  # previous grid note, across off-grid notes (repeats)
     # a statement could begin at the last off-grid note(s); if they were extra notes, it can
     # still begin at the next grid note
     begin_ok = False
@@ -97,10 +103,10 @@ def _track_violations(
         if not n.on_12edo_grid:
             begin_ok = begin_ok or _may_begin(hyps, lost)
             hyps = _unknown_member(hyps, forms, n, lost)
-            prev = None  # its pitch class is unknown: no repetition or elision across it
+            prev = None  # its pitch class is unknown: no elision through it
             continue
         x = n.midi % 12
-        if prev is not None and prev.midi % 12 == x:
+        if last_grid is not None and last_grid.midi % 12 == x:
             continue  # repeated pitch class (also a restated pivot between statements)
         completed = any(k == 12 for _, k, _ in hyps.values())
         nxt: dict[tuple[str, int], _Hyp] = {}
@@ -127,7 +133,7 @@ def _track_violations(
             for lab, f in forms.items():
                 if f[0] == x:
                     nxt.setdefault((lab, 1), (lab, 1, n))
-        hyps, prev, begin_ok = nxt, n, False
+        hyps, prev, last_grid, begin_ok = nxt, n, n, False
     return out
 
 
@@ -141,14 +147,18 @@ def _unknown_member(
     n: NoteView,
     lost: bool,
 ) -> dict[tuple[str, int], _Hyp]:
-    """Hypotheses after an off-grid note: each form skips it or takes it as its next member."""
+    """Hypotheses after an off-grid note: each form skips it, or takes it as its next member
+    if that member is one of the two 12-EDO pitch classes the note lies between."""
+    fractional = n.midi + n.cents / 100.0
+    near = {math.floor(fractional) % 12, math.ceil(fractional) % 12}
     nxt: dict[tuple[str, int], _Hyp] = dict(hyps)  # reading 1: an extra note, skipped
     for lab, k, start in hyps.values():  # reading 2: an inflected row member
-        if k < 12:
+        if k < 12 and forms[lab][k] in near:
             nxt.setdefault((lab, k + 1), (lab, k + 1, start))
     if _may_begin(hyps, lost):
-        for lab in forms:  # it may begin the next statement
-            nxt.setdefault((lab, 1), (lab, 1, n))
+        for lab, f in forms.items():  # it may begin the next statement
+            if f[0] in near:
+                nxt.setdefault((lab, 1), (lab, 1, n))
     return nxt
 
 

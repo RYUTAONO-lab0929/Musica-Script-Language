@@ -515,7 +515,10 @@ def speaker_report(ir: MusicIR) -> dict[str, object] | None:
         "distance_law": "inverse-distance, unity within 1 m",
         # horizontal layouts: elevation is carried in the IR but does not change the gains
         "elevation_ignored_tracks": [
-            t.id for t in ir.tracks if any(c.target == "elevation" for c in t.controls)
+            # only the trajectory: a device-qualified `elevation` is a plugin parameter
+            t.id
+            for t in ir.tracks
+            if any(is_trajectory(c) and c.target == "elevation" for c in t.controls)
         ],
     }
 

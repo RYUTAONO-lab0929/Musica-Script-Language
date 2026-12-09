@@ -125,7 +125,8 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
 - Distance: inverse-distance amplitude law of a free-field point source, clamped inside the 1 m reference distance:
   `g(r) = 1 / max(r, 1 m)` (unity up to 1 m, −6.02 dB per doubling beyond). No air absorption, delay or Doppler.
 - Elevation: horizontal layouts cannot reproduce it; the value is kept in the IR (for runtimes with elevated
-  speakers) but does not change the gains. The render report lists such tracks in `speakers.elevation_ignored_tracks`.
+  speakers) but does not change the gains. The render report lists such tracks in `speakers.elevation_ignored_tracks`
+  (only the trajectory, `device` null: a device-qualified `elevation` is a plugin parameter and is not listed).
 - Plugin runtime (`runtime/plugin`): with a layout, a plugin instrument's stereo output is folded to mono, then
   gain, VBAP and distance are applied exactly as for a standalone track (shared `layout_spatialize`; tested with a
   fake host). The trajectory curves (`device` null) are mixer controls there and are never forwarded to the plugin;

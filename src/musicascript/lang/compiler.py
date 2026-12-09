@@ -1991,6 +1991,11 @@ def _speakers(piece: A.Piece, ctx: _Ctx) -> IR.SpeakerLayout | None:
     return layout
 
 
+# Track controls applied by the mixer, never by the instrument: the bare names minus the
+# layout trajectory targets (which also exist as qualified instrument parameters, IR 0.3.0).
+_MIXER_CONTROLS = frozenset(TRACK_CONTROLS) - IR.LAYOUT_TARGETS
+
+
 def _control(
     stmt: A.ControlStmt, inst_kind: str, inst_name: str, ctx: _Ctx
 ) -> IR.ControlCurve | None:
@@ -2003,6 +2008,23 @@ def _control(
                 f"'{shorten(owner)}' is not this part's instrument",
                 stmt.span,
                 f"use '{shorten(inst_name)}.<param>' or a bare control name",
+            )
+            return None
+        if param in _MIXER_CONTROLS:
+            # gain/pan/azimuth are track mixer controls (reserved plugin keys): a qualified
+            # form would bypass the layout checks and be ignored by the runtimes
+            ctx.err(
+                "MS280",
+                f"'{shorten(stmt.target)}': {param} is a track mixer control, "
+                "not an instrument parameter",
+                stmt.span,
+                f"write a bare '{param}'"
+                + (
+                    f"; a plugin parameter named '{param}' is keyed '{param}_2' "
+                    f"('{shorten(inst_name)}.{param}_2')"
+                    if inst_kind.startswith("plugin.")
+                    else ""
+                ),
             )
             return None
         spec = DEVICES.get(inst_kind, {}).get(param)

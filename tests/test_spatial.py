@@ -552,3 +552,107 @@ def test_plugin_effect_keys_keep_plain_spatial_names() -> None:
     c = ControlCurve(target="distance", points=[(0.0, 0.25)], device="verb")
     b = bind(infos, {"distance": 0.5}, [c], "verb", SR, SR)
     assert b.values["3"] == 0.5 and b.automated_keys == ["distance"]
+
+
+# ------------------------------------------------------------------ #57 follow-ups
+@pytest.mark.parametrize("param", ["gain", "pan", "azimuth"])
+@pytest.mark.parametrize("layout", ["", "channels 8 speakers ring8 "])
+def test_dotted_mixer_control_is_rejected(param: str, layout: str) -> None:
+    """`<instrument>.gain|pan|azimuth` would compile to a device-qualified mixer control that
+    the layout path ignores and that skips the `pan`-with-speakers check: reject it."""
+    with pytest.raises(MusicaError) as e:
+        compile_source(
+            f'piece "x" {{ {layout}instrument k = plugin.someid() '
+            f"part p on k {{ at 0s: seq [C4:1s] k.{param}: 0.5 }} }}"
+        )
+    hits = [d for d in e.value.diagnostics if d.code == "MS280"]
+    assert len(hits) == 1, e.value.diagnostics
+    assert f"'k.{param}'" in hits[0].message and "mixer control" in hits[0].message
+    assert hits[0].hint is not None
+    assert f"bare '{param}'" in hits[0].hint and f"'k.{param}_2'" in hits[0].hint
+    # the suffixed plugin key stays addressable in the dotted form
+    ir, _ = compile_source(
+        f'piece "x" {{ {layout}instrument k = plugin.someid() '
+        f"part p on k {{ at 0s: seq [C4:1s] k.{param}_2: 0.5 }} }}"
+    )
+    assert [(c.target, c.device) for c in ir.tracks[0].controls] == [(f"{param}_2", "k")]
+
+
+def test_dotted_mixer_control_on_builtin_instrument_has_no_plugin_hint() -> None:
+    with pytest.raises(MusicaError) as e:
+        compile_source(_HEAD + _PART + "    s.gain: -3dB\n  }\n}\n")
+    hits = [d for d in e.value.diagnostics if d.code == "MS280"]
+    assert len(hits) == 1 and (hits[0].line, hits[0].column) == (5, 5)
+    assert hits[0].hint == "write a bare 'gain'"
+    # the bare form is still the track gain
+    ir = _compile(_HEAD + _PART + "    gain: -3dB\n  }\n}\n")
+    assert [(c.target, c.device) for c in ir.tracks[0].controls] == [("gain", None)]
+
+
+def test_speaker_report_lists_only_the_elevation_trajectory() -> None:
+    """A device-qualified `elevation` is a plugin parameter, not the (ignored) trajectory."""
+    ir = _compile(
+        'piece "x" { channels 8 speakers ring8 instrument k = plugin.someid() '
+        "instrument s = synth.sine() "
+        "part plug on k { at 0s: seq [C4:1s] k.elevation: 0.5 } "
+        "part traj on s { at 0s: tone 1s elevation: 20 } }"
+    )
+    by_track = {
+        tr.id: [(c.target, c.device) for c in tr.controls if c.target == "elevation"]
+        for tr in ir.tracks
+    }
+    plug = next(t for t, cs in by_track.items() if cs == [("elevation", "k")])
+    traj = next(t for t, cs in by_track.items() if cs == [("elevation", None)])
+    report = renderer.speaker_report(ir)
+    assert report is not None
+    assert report["elevation_ignored_tracks"] == [traj]
+    assert plug != traj
+
+
+def test_legacy_stereo_granular_direct_path_is_pinned() -> None:
+    """Without a layout, granular stereo voices bypass the pan law and are added to the two
+    channels with the track gain only (v0.1). Recompute that sum independently, voice by
+    voice, and require exact equality (halving or panning `stereo_direct` fails here)."""
+    ir = _compile(
+        'piece "g" { length 1s meta { seed: 3 } '
+        "instrument g = synth.granular(grain: 30ms, density: 40, jitter: 0.2, spread: 0.9, "
+        "attack: 5ms, release: 50ms) "
+        "part p on g { at 0s: seq [220hz:0.4s, 330hz:0.4s] "
+        "pan: curve(0s: -0.8, 1s: 0.8) gain: curve(0s: -6dB, 1s: 0dB) } }"
+    )
+    assert ir.channels == 2 and ir.speakers is None
+    n = int(np.ceil(ir.duration * SR))
+    tr = ir.tracks[0]
+    dev = ir.instruments[0]
+    got = renderer._render_track(ir, tr, SR, n, None)
+    rng = np.random.default_rng(renderer._seed(ir.seed, tr.id))
+    direct = np.zeros((n, 2))
+    for ev in tr.events:
+        s = int(ev.start * SR)
+        v = renderer._voice(
+            dev, ev.freq, ev.dur, ev.velocity, SR, rng, None, max_len=n - s, mods={}, start=s
+        )
+        assert v.ndim == 2 and not np.array_equal(v[:, 0], v[:, 1])  # really stereo
+        direct[s : s + len(v)] += v
+    gain_c = next(c for c in tr.controls if c.target == "gain")
+    gain = 10 ** (renderer.curve_values(gain_c, n, SR) / 20)
+    assert np.any(direct)
+    np.testing.assert_array_equal(got, direct * gain[:, None])
+
+
+@pytest.mark.parametrize("channels", [3, 4, 8])
+def test_ms208_applies_without_a_speaker_layout(channels: int) -> None:
+    """MS208 is a compile-time change for any >2-channel piece with a plugin bus effect, not
+    only for pieces with `speakers` (see ADR-0005)."""
+    src = (
+        f'piece "x" {{\n  channels {channels}\n  instrument s = synth.sine()\n'
+        '  bus b = plugin.someid(component: "Verb")\n'
+        "  part p on s -> b {\n    at 0s: tone 1s\n  }\n}\n"
+    )
+    with pytest.raises(MusicaError) as e:
+        compile_source(src)
+    hits = [d for d in e.value.diagnostics if d.code == "MS208"]
+    assert hits and hits[0].line == 4 and f"has {channels}" in hits[0].message
+    for ok_channels in (1, 2):
+        ir, _ = compile_source(src.replace(f"channels {channels}", f"channels {ok_channels}"))
+        assert ir.channels == ok_channels and ir.speakers is None

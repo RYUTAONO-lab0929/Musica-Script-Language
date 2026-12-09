@@ -17,7 +17,7 @@ import pytest
 from musicascript.ir.models import MusicIR, Tuning
 from musicascript.knowledge import load_catalog
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms
-from musicascript.knowledge.loader import builtin_pack_dir
+from musicascript.knowledge.loader import RECORD_ONLY_ESTABLISHED_WARNING, builtin_pack_dir
 from musicascript.lang.compiler import compile_source
 from musicascript.runtime.standalone.renderer import render
 from musicascript.theory import (
@@ -299,7 +299,11 @@ def test_style_sets_are_disjoint() -> None:
 
 # ------------------------------------------------------------------ profiles
 def test_hindustani_profiles_load_without_issues(catalog) -> None:  # type: ignore[no-untyped-def]
-    assert catalog.issues == [], [i.format() for i in catalog.issues]
+    # the only accepted issues are the #255 warnings on established record-only claims
+    # (none of them in the Hindustani profiles: Clarke's §1/§2 citations were read)
+    other = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING not in i.message]
+    assert other == [], [i.format() for i in other]
+    assert not [i for i in catalog.issues if "culture.hindustani" in i.file]
     assert set(ALL) <= set(catalog.profiles)
     assert catalog.profiles[CULTURE].profile.kind == "culture"
     for pid in RAGA_PROFILES:

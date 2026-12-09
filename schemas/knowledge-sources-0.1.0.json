@@ -14,7 +14,7 @@
         },
         "consulted": {
           "default": "unknown",
-          "description": "how much of the source was read: full | partial | record-only (record, contents, abstract or extract only) | unknown (treated as record-only)",
+          "description": "how much of the source was read: full | partial (only `read_parts`; consulted only for claims whose locator points inside them) | record-only (record, contents, abstract or extract only) | unknown (treated as record-only)",
           "enum": [
             "full",
             "partial",
@@ -64,6 +64,17 @@
           ],
           "default": null,
           "title": "Publisher"
+        },
+        "read_parts": {
+          "description": "for consulted: partial, the sections that were read (e.g. `§1`, `§2.5`); without them a partial source counts as record-only for every claim",
+          "items": {
+            "maxLength": 32,
+            "pattern": "^§[0-9]+(\\.[0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Read Parts",
+          "type": "array"
         },
         "retrieved": {
           "description": "date the source was actually accessed",

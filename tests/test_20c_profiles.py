@@ -16,7 +16,7 @@ import pytest
 
 from musicascript.knowledge import load_catalog
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms, rule_index
-from musicascript.knowledge.loader import builtin_pack_dir
+from musicascript.knowledge.loader import RECORD_ONLY_ESTABLISHED_WARNING, builtin_pack_dir
 from musicascript.lang.compiler import compile_source
 from musicascript.theory import (
     COMMON_PRACTICE_STYLES,
@@ -66,7 +66,9 @@ def _bound(catalog, pid: str) -> tuple[set[str], set[str]]:  # type: ignore[no-u
 
 # ------------------------------------------------------------------ profiles + sources
 def test_profiles_load_without_issues(catalog) -> None:  # type: ignore[no-untyped-def]
-    assert catalog.issues == [], [i.format() for i in catalog.issues]
+    # the only accepted issues are the #255 warnings on established record-only claims
+    other = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING not in i.message]
+    assert other == [], [i.format() for i in other]
     assert set(NEW) <= set(catalog.profiles)
     for pid in STOCKHAUSEN[1:]:
         p = catalog.profiles[pid].profile

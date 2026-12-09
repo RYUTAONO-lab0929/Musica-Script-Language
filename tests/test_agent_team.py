@@ -83,7 +83,14 @@ def test_full_pipeline_handoffs_and_report(tmp_path: Path) -> None:
     # theorist sees the available rulesets; orchestrator sees asset metadata only
     assert "generic.ranges" in {r["name"] for r in by["theorist"]["input"]["rulesets"]}
     assets = by["orchestrator"]["input"]["asset_search"]
-    assert assets["consulted"] and assets["results"][0]["id"] == "a1b2c3d4e5f6a7b8"
+    assert assets["consulted_material_search"] and assets["results"][0]["id"] == "a1b2c3d4e5f6a7b8"
+    # one meaning per key (#255): `consulted` is only the per-source reading status
+    assert "consulted" not in assets
+    assert all(
+        s["consulted"] in {"full", "partial", "record-only", "unknown"}
+        for c in claims
+        for s in c["sources"]
+    )
     assert "secret" not in json.dumps(rep)
     # composer receives every plan; arranger receives the compiled draft and its reports
     assert {"historian", "theory_plan", "orchestration", "sound_design", "performance"} <= set(

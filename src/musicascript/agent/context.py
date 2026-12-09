@@ -156,14 +156,24 @@ def default_asset_search(limit: int = 5) -> AssetSearch | None:
 
 
 def asset_input(search: AssetSearch | None, query: str) -> dict[str, Any]:
+    # `consulted_material_search` (not `consulted`, #255): whether the local material search
+    # ran. A knowledge source's `consulted` (how much of it was read) is a different thing.
     if search is None:
-        return {"consulted": False, "reason": "no local asset registry", "results": []}
+        return {
+            "consulted_material_search": False,
+            "reason": "no local asset registry",
+            "results": [],
+        }
     try:
         res = search(query)
     except Exception as e:  # noqa: BLE001 — a broken registry must not stop composition
-        return {"consulted": False, "reason": f"search failed: {type(e).__name__}", "results": []}
+        return {
+            "consulted_material_search": False,
+            "reason": f"search failed: {type(e).__name__}",
+            "results": [],
+        }
     return {
-        "consulted": True,
+        "consulted_material_search": True,
         "query_terms": res.get("terms", []),
         "unknown_terms": res.get("unknown_terms", []),
         # metadata only: never paths

@@ -8,7 +8,6 @@ of producing empty or misleading files. WAV and stems come from the runtimes (`m
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +19,13 @@ from .mei import export_mei
 from .midi import export_midi
 from .musicxml import export_musicxml
 from .pdf import export_pdf
-from .report import build_report, content_summary, is_electronic, report_markdown
+from .report import (
+    build_report,
+    content_summary,
+    is_electronic,
+    report_json,
+    report_markdown,
+)
 from .result import ExportError, FormatResult, safe_write
 from .score import build_score, has_notes
 
@@ -181,7 +186,7 @@ def export_ir(
         try:
             safe_write(
                 outdir / rep_res.files[0],
-                (json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode(),
+                report_json(report).encode(),
             )
             safe_write(outdir / rep_res.files[1], report_markdown(report).encode())
         except ExportError as e:

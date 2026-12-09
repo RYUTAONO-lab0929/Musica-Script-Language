@@ -225,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"warning: plugin fallback: {fb}", file=sys.stderr)
             else:
                 res = render(ir, sr=a.sr, load_asset=_asset_loader(), stems=bool(a.stems))
+            for w in list(res.report.get("warnings") or []):  # type: ignore[call-overload]
+                print(f"warning: render: {w}", file=sys.stderr)
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
             if a.report:

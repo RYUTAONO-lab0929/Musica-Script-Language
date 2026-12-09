@@ -21,6 +21,11 @@ From IR note events (seconds) to measures/voices of written note values:
   of two) 4/4 is used as a notational frame and that is reported.
 - Pitches keep their exact deviation from the 12-semitone grid as a fractional alteration
   (1-cent resolution); see `pitch.spell`.
+- A note whose written octave falls outside `OCTAVE_RANGE` (0..9) cannot be written as a
+  MusicXML `<octave>`, and the MEI writer uses the same range: the note is left out of the
+  score (its time becomes rest) and counted in the warnings, with the first few such notes
+  named (#137). A part left with no notes is dropped; if no note is left at all the score has
+  no parts and the writers skip it.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR, NoteEvent
 
 from .pitch import Spelling, midi_float, spell
@@ -49,6 +55,13 @@ NOTE_VALUES: list[tuple[int, str, int]] = [
     (1, "32nd", 0),
 ]
 _EPS = 1e-6
+# Written octaves the score can hold (4 = the octave that starts at middle C). MusicXML: the
+# `octave` simple type of the XSD bundled with music21 10.5.2 (`music21/musicxml/musicxml.xsd`,
+# "Version 2.0 Strict Beta 1", 2008) is xs:integer 0..9; the MusicXML 4.0 XSD this writer
+# targets is not available locally [verify]. MEI's octave range has not been checked against
+# its schema either [verify] (docs/ARCHITECTURE.md, Export); the MEI writer uses this range.
+OCTAVE_RANGE = (0, 9)
+_OUT_OF_RANGE_SHOWN = 3  # notes named in the out-of-range warning
 
 
 @dataclass
@@ -98,10 +111,20 @@ class Score:
     details: dict[str, Any]
     microtonal_notes: int
     max_abs_alter: float
+    out_of_range_notes: int = 0  # left out: written octave outside OCTAVE_RANGE (#137)
 
 
 def has_notes(ir: MusicIR) -> bool:
     return any(isinstance(e, NoteEvent) for t in ir.tracks for e in t.events)
+
+
+def no_writable_notes(score: Score) -> str:
+    """Why a score with no parts left (every note outside OCTAVE_RANGE) is not written."""
+    lo, hi = OCTAVE_RANGE
+    return (
+        f"all {score.out_of_range_notes} note(s) lie outside the written octave range "
+        f"{lo}..{hi}, so a staff-notation score would be empty"
+    )
 
 
 def _meter(ir: MusicIR, warnings: list[str]) -> tuple[int, int]:
@@ -176,6 +199,7 @@ def build_score(ir: MusicIR) -> Score:
     mu = meter[0] * DIV * 4 // meter[1]
 
     moved_on, moved_len, max_shift, n_notes, micro, max_alter = 0, 0, 0.0, 0, 0, 0.0
+    out_of_range: list[str] = []  # one short description per note left out (#137)
     parts_raw: list[tuple[str, dict[tuple[int, int], list[Spelling]], list[float]]] = []
     for t in ir.tracks:
         notes = [e for e in t.events if isinstance(e, NoteEvent)]
@@ -184,6 +208,13 @@ def build_score(ir: MusicIR) -> Score:
         groups: dict[tuple[int, int], list[Spelling]] = {}
         midis: list[float] = []
         for e in notes:
+            sp = spell(e.freq, e.label)
+            if not OCTAVE_RANGE[0] <= sp.octave <= OCTAVE_RANGE[1]:
+                out_of_range.append(
+                    f"track '{shorten(t.id)}' at {e.start:g} s, {e.freq:.6g} Hz "
+                    f"(octave {sp.octave})"
+                )
+                continue
             b0 = tempo.beats(e.start) * DIV
             b1 = tempo.beats(e.start + e.dur) * DIV
             q0, q1 = round(b0), round(b1)
@@ -194,7 +225,6 @@ def build_score(ir: MusicIR) -> Score:
             if abs((b1 - b0) - (q1 - q0)) > _EPS:
                 moved_len += 1
             max_shift = max(max_shift, abs(b0 - q0) / DIV, abs(b1 - q1) / DIV)
-            sp = spell(e.freq, e.label)
             n_notes += 1
             micro += sp.microtonal
             max_alter = max(max_alter, abs(sp.alter))
@@ -202,7 +232,21 @@ def build_score(ir: MusicIR) -> Score:
             g = groups.setdefault((q0, q1), [])
             if sp not in g:
                 g.append(sp)
-        parts_raw.append((t.id, groups, midis))
+        if groups:
+            parts_raw.append((t.id, groups, midis))
+
+    if out_of_range:
+        shown = "; ".join(out_of_range[:_OUT_OF_RANGE_SHOWN])
+        more = len(out_of_range) - _OUT_OF_RANGE_SHOWN
+        warnings.append(
+            f"{len(out_of_range)} note(s) lie outside the written octave range "
+            f"{OCTAVE_RANGE[0]}..{OCTAVE_RANGE[1]} and were left out of the score (e.g. {shown}"
+            + (f"; and {more} more" if more > 0 else "")
+            + ")"
+        )
+    if not parts_raw:
+        empty: dict[str, Any] = {"notes": 0, "notes_out_of_octave_range": len(out_of_range)}
+        return Score(ir.title, meter, mu, [], warnings, empty, 0, 0.0, len(out_of_range))
 
     total = max(q1 for _, g, _ in parts_raw for (_, q1) in g)
     n_measures = max(1, math.ceil(total / mu))
@@ -251,7 +295,9 @@ def build_score(ir: MusicIR) -> Score:
         "durations_moved_to_grid": moved_len,
         "microtonal_notes": micro,
     }
-    return Score(ir.title, meter, mu, parts, warnings, details, micro, max_alter)
+    if out_of_range:  # only then: reports of pieces in range stay byte-identical
+        details["notes_out_of_octave_range"] = len(out_of_range)
+    return Score(ir.title, meter, mu, parts, warnings, details, micro, max_alter, len(out_of_range))
 
 
 def _tempo_marks(tempo: TempoReader, mu: int, n_measures: int) -> list[tuple[int, list[TempoMark]]]:

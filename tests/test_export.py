@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import math
 import os
@@ -983,48 +982,91 @@ def _extreme_octave_ir(freq: float) -> MusicIR:
     return base.model_copy(update={"tracks": [t]})
 
 
-# sha256 of what the MEI writer at bdbe825 (before the self-check existed) wrote for these IRs
+# #137 replaced #107's behaviour (MEI wrote oct="-1" / oct="10"): a written octave outside 0..9
+# is not valid MusicXML (XSD `octave` type, checked in the music21-bundled 2.0 XSD; 4.0
+# [verify]), so such notes are left out of the score and counted, like MIDI's keys 0..127.
+_C0 = 440.0 * 2 ** (-57 / 12)  # 16.35 Hz, lowest writable note
+_B9 = 440.0 * 2 ** (62 / 12)  # 15804 Hz, highest writable note
 _EXTREME_OCTAVES = [
-    ("A-1", 440.0 / 32, "-1", "9955310bdba42e483a22271151d1d9de2b0ba1c8964480752d7803464b45dad9"),
-    (
-        "C10",
-        440.0 * 2 ** (-9 / 12) * 64,
-        "10",
-        "e67db1c39be2ae7ad88e7c5d2130da420d54f244bb3d34e7bd59449e403997a7",
-    ),
+    ("A-1", 440.0 / 32, -1),
+    ("C10", _C0 * 1024, 10),
+    ("denormal", 5e-321, -1069),
 ]
 
 
-@pytest.mark.parametrize(("label", "freq", "octave", "base_sha"), _EXTREME_OCTAVES)
-def test_mei_exports_notes_below_c0_and_above_octave_9(
-    tmp_path: Path, label: str, freq: float, octave: str, base_sha: str
+@pytest.mark.parametrize(("label", "freq", "octave"), _EXTREME_OCTAVES)
+def test_score_formats_skip_a_piece_whose_only_note_is_outside_octaves_0_to_9(
+    tmp_path: Path, label: str, freq: float, octave: int
 ) -> None:
     ir = _extreme_octave_ir(freq)
-    src = tmp_path / f"{label}.json"
-    src.write_text(ir.to_json(), encoding="utf-8")
+    assert spell(freq).octave == octave
+    score = build_score(ir)
+    assert score.parts == [] and score.out_of_range_notes == 1
+    for export in (export_musicxml, export_mei):
+        data, res = export(ir, score)
+        assert data is None and res.status == "skipped"
+        assert res.reason and "outside the written octave range 0..9" in res.reason
+        assert any(f"(octave {octave})" in w for w in res.warnings)
     out = tmp_path / "out"
-    assert main(["export", str(src), "--format", "mei", "-o", str(out)]) == 0
-    data = (out / f"{label}.mei").read_bytes()
-    assert check_mei(data) == []
-    # one IR note (possibly written as tied pieces), all in that octave
-    assert {n.get("oct") for n in ET.fromstring(data).iter(f"{{{MEI_NS}}}note")} == {octave}
-    # the self-check only reads the output: the bytes are the pre-#107 writer's (which wrote
-    # Music IR 0.5.0 into the header comment; later schema bumps change only that string)
-    data = data.replace(f"Music IR {ir.schema_version};".encode(), b"Music IR 0.5.0;")
-    assert hashlib.sha256(data).hexdigest() == base_sha
+    outcome = export_ir(ir, out, ["musicxml", "mei", "pdf", "midi"], source_name=f"{label}.json")
+    by = {r.format: r for r in outcome.results}
+    assert {by[f].status for f in ("musicxml", "mei", "pdf")} == {"skipped"}
+    assert not list(out.glob("*.musicxml")) and not list(out.glob("*.mei"))
+    assert outcome.ok
 
 
-def test_mei_export_of_a_source_note_below_c0_is_written() -> None:
-    """The review's reproduction: `seq [A-1:1b]` failed the first self-check (oct="-1")."""
+def test_notes_outside_octaves_0_to_9_are_left_out_and_counted() -> None:
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    notes = [
+        NoteEvent(start=0.0, dur=1.0, freq=_C0),
+        NoteEvent(start=1.0, dur=1.0, freq=_C0 / 2),  # C-1
+        NoteEvent(start=2.0, dur=1.0, freq=_B9),
+        NoteEvent(start=2.0, dur=1.0, freq=_C0 * 1024),  # C10, in a chord with B9
+    ] + [NoteEvent(start=3.0 + k, dur=0.5, freq=20000.0) for k in range(3)]  # D#10
+    t = base.tracks[0].model_copy(update={"events": notes, "controls": []})
+    ir = base.model_copy(update={"tracks": [t]})
+    xml, res = export_musicxml(ir)
+    assert xml is not None and res.status == "written"
+    octaves = [int(o.text or "") for o in ET.fromstring(xml).iter("octave")]
+    assert sorted(set(octaves)) == [0, 9]
+    assert res.details["notes"] == 2 and res.details["notes_out_of_octave_range"] == 5
+    (w,) = [w for w in res.warnings if "octave range" in w]
+    assert w.startswith("5 note(s) lie outside the written octave range 0..9")
+    assert "track 'melody' at 1 s, 8.1758 Hz (octave -1)" in w and w.endswith("; and 2 more)")
+    # MEI writes the same two notes and its self-check now holds the range too
+    mei, mres = export_mei(ir)
+    assert mei is not None and mres.status == "written", mres.reason
+    assert {n.get("oct") for n in ET.fromstring(mei).iter(f"{{{MEI_NS}}}note")} == {"0", "9"}
+    assert mres.details["notes_out_of_octave_range"] == 5
+
+
+def test_in_range_pieces_report_no_octave_detail() -> None:
+    """The detail appears only when a note was left out (reports of other pieces unchanged)."""
+    _, res = export_musicxml(_extreme_octave_ir(_C0))
+    assert res.status == "written" and "notes_out_of_octave_range" not in res.details
+    assert not [w for w in res.warnings if "octave range" in w]
+
+
+def test_mei_self_check_rejects_octaves_outside_the_writer_range() -> None:
+    data, _ = export_mei(_extreme_octave_ir(_C0))
+    assert data is not None and check_mei(data) == []
+    for bad in ("-1", "10", "x"):
+        problems = check_mei(data.replace(b'oct="0"', f'oct="{bad}"'.encode()))
+        assert problems and set(problems) == {f"<note> has pitch 'c'/{bad!r}"}
+
+
+def test_source_note_below_c0_is_left_out_of_the_mei_score() -> None:
+    """#107's reproduction `seq [A-1:1b]`: no longer written as oct="-1" (#137)."""
     ir = _compile(
         'piece "Low" {\n tempo 60\n meter 4/4\n tuning edo(12, a4: 440hz)\n length 2s\n'
         " instrument p = synth.pluck(decay: 1s)\n"
-        " part a on p { at 0b: seq [A-1:1b] }\n}\n"
+        " part a on p { at 0b: seq [A-1:1b, A0:1b] }\n}\n"
     )
     data, res = export_mei(ir)
     assert data is not None and res.status == "written", res.reason
     (note,) = ET.fromstring(data).iter(f"{{{MEI_NS}}}note")
-    assert (note.get("pname"), note.get("oct")) == ("a", "-1")
+    assert (note.get("pname"), note.get("oct")) == ("a", "0")
+    assert any("1 note(s) lie outside" in w and "(octave -1)" in w for w in res.warnings)
 
 
 def test_mei_self_check_failure_reason_counts_all_problems(
@@ -1446,3 +1488,19 @@ def test_report_content_crash_writes_neither_file(
     assert rep.status == "failed" and rep.files == []
     assert rep.reason == "unexpected error in the report exporter: RuntimeError: markdown bug"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["h.mid"]
+
+
+# ---------------------------------------------------------------- #137: meters from external IR
+@pytest.mark.parametrize("meter", [(0, 4), (-3, 4), (3, 0), (3, -4), (300, 4), (4, 3)])
+def test_meter_the_formats_cannot_write_is_reported_not_written(meter: tuple[int, int]) -> None:
+    """The compiler rejects most of these (MS215); IR JSON can still carry them. MIDI used to
+    write a 0/4 time signature and crash on -3/4."""
+    ir = _compile(_GRID_SRC).model_copy(update={"meter": meter})
+    data, res = export_midi(ir)
+    assert data is not None and res.status == "written"
+    assert f"meter {meter[0]}/{meter[1]} cannot be a MIDI time signature; omitted" in res.warnings
+    if meter == (300, 4):  # a valid time signature in MusicXML
+        return
+    xml, xres = export_musicxml(ir)
+    assert xml is not None and b"<beats>4</beats>" in xml and b"<beat-type>4</beat-type>" in xml
+    assert any("cannot be notated as a time signature" in w for w in xres.warnings)

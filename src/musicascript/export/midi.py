@@ -326,7 +326,7 @@ def export_midi(ir: MusicIR) -> tuple[bytes | None, FormatResult]:
     conductor: list[tuple[int, int, bytes]] = [(0, 0, _meta(0x03, text.encode(ir.title)))]
     if ir.meter is not None:
         num, den = ir.meter
-        if den > 0 and den & (den - 1) == 0 and num <= 255:
+        if den > 0 and den & (den - 1) == 0 and 1 <= num <= 255:
             conductor.append((0, 0, _meta(0x58, bytes([num, den.bit_length() - 1, 24, 8]))))
         else:
             res.warnings.append(f"meter {num}/{den} cannot be a MIDI time signature; omitted")

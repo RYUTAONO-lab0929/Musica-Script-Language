@@ -361,8 +361,9 @@ class _ToAst(Transformer[Token, Any]):
         over = ch[2] if len(ch) > 2 else None
         return A.TempoDecl(_num(ch[0]), to, over, _sp(meta))
 
-    def meter_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, tuple[int, int]]:
-        return ("meter", (int(_num(ch[0])), int(_num(ch[1]))))
+    def meter_decl(self, meta: Meta, ch: list[Token]) -> tuple[str, A.MeterDecl]:
+        # kept as written; the compiler checks it (MS215) instead of truncating `3.5/4`
+        return ("meter", A.MeterDecl(_num(ch[0]), _num(ch[1]), _sp(meta)))
 
     def tuning_decl(self, meta: Meta, ch: list[A.Call]) -> tuple[str, A.Call]:
         return ("tuning", ch[0])

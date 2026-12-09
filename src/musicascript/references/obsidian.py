@@ -153,10 +153,10 @@ def link(target: str, label: str | None = None) -> str:
 
 
 def _link_label(text: str) -> str:
-    # `%`, `$` and `~` become full-width: an alias cannot hold escapes, and `%%` would open
-    # a comment, `$` a formula, `~~` a strikethrough
+    # `%`, `$`, `~` and `&` become full-width: an alias cannot hold escapes, and `%%` would
+    # open a comment, `$` a formula, `~~` a strikethrough, `&sol;` a character reference
     label = re.sub(r"[\[\]|\n\r]+", " ", text)
-    label = label.replace("%", "％").replace("$", "＄").replace("~", "～")
+    label = label.replace("%", "％").replace("$", "＄").replace("~", "～").replace("&", "＆")
     return label.strip() or "-"
 
 

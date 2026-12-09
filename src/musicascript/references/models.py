@@ -151,15 +151,19 @@ _WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 # mark still separates, so a quote in those scripts is over-counted rather than one "word".
 _NO_SPACE_SCRIPT_RE = re.compile("[฀-໿က-႟ក-៿]")
 _MARKS = frozenset({"Mn", "Mc", "Me"})
+# Default-ignorable marks (invisible: CGJ, variation selectors, Mongolian free variation
+# selectors) never join: they still separate words, so they cannot hide word boundaries.
+_IGNORABLE_MARK_RE = re.compile("[͏᠋-᠍᠏︀-️\U000e0100-\U000e01ef]")
 
 
 def _join_marks(text: str) -> str:
-    """`text` without the combining marks that follow a letter or digit, so a vowel sign
-    (Devanagari) or an accent with no precomposed form does not split its word."""
+    """`text` without the visible combining marks that follow a letter or digit, so a vowel
+    sign (Devanagari) or an accent with no precomposed form does not split its word.
+    Default-ignorable marks are kept and separate words, as other invisible characters do."""
     out: list[str] = []
     after_word = False
     for c in text:
-        if after_word and unicodedata.category(c) in _MARKS:
+        if after_word and unicodedata.category(c) in _MARKS and not _IGNORABLE_MARK_RE.match(c):
             continue
         out.append(c)
         after_word = c.isalnum() and not _NO_SPACE_SCRIPT_RE.match(c)
@@ -169,9 +173,10 @@ def _join_marks(text: str) -> str:
 def quote_words(text: str) -> int:
     """Word count used for the web-quote limit (docs/REFERENCES.md). Approximate.
 
-    Words are runs of letters and digits (an inner apostrophe joins them, and combining
-    marks belong to the letter before them), so hyphens, slashes, zero-width and other
-    invisible characters separate words instead of joining them. Han, kana and hangul
+    Words are runs of letters and digits (an inner apostrophe joins them, and visible
+    combining marks belong to the letter before them), so hyphens, slashes, zero-width and
+    other invisible characters (variation selectors and CGJ included) separate words instead
+    of joining them. Han, kana and hangul
     characters count one word per two characters (rounded up). In Thai, Lao, Myanmar and
     Khmer a combining mark still separates (errs strict).
     """

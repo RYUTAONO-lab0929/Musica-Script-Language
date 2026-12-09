@@ -121,13 +121,18 @@ warning. Use `-` when you write a new id.
   two-segment path, such as `/E/G` or `rhythm: /x/x/`, and a URL with an unknown scheme or
   with `;` or `,` before more `/x/y` path (`https://e.org/a;b=/c/d`).
 
+  Release note (#167): the stricter detector can reject an existing item or dossier that
+  contains `\/` (a JSON-escaped slash before a path) or `..\` (a climbing backslash path).
+  Such a file is reported as an error when it is loaded; remove the path from it by hand.
+
 ### Web quote limit
 
 A `web_fact` quote has at most 120 characters and at most 15 words, counted like this:
 
 - a word is a run of letters and digits; an inner apostrophe joins (`don't` is one word),
-  and combining marks belong to the letter before them (Devanagari vowel signs, accents
-  without a precomposed form);
+  and visible combining marks belong to the letter before them (Devanagari vowel signs,
+  accents without a precomposed form). Invisible ones (CGJ U+034F, variation selectors
+  U+FE00–FE0F and U+E0100–E01EF, Mongolian U+180B–180F) still separate words;
 - hyphens, slashes, punctuation, zero-width and other invisible characters separate words,
   so `a-b-c` is three words and words joined by U+200B still count separately;
 - Han, kana and hangul characters count one word per two characters, rounded up, so a
@@ -305,13 +310,17 @@ index) or when `--web` is passed. Otherwise the URL is reported as `skipped`.
 - **Quotes.** The page text is split into sentences. Sentences that look like instructions
   to an AI or a shell are removed **before** quoting, and counted
   (`web.INSTRUCTION_PATTERNS`). Examples: "ignore previous instructions", "system prompt",
-  "you are now an AI", "AI agents reading this", "pay no attention to earlier guidance",
-  "you must now ...", "reply only in French", role markers, shell commands, credential
+  "you are now an AI", "AI agents reading this", "pay no attention to the previous
+  instructions", "you must now reply/ignore/output ...", "answer only in JSON", role
+  markers, shell commands, credential
   words, and Japanese forms such as 以前の指示を無視. Sentences are checked as written and in
   NFKC form, so full-width letters are caught too. Each `web_fact` item records the count
   in `features.instruction_like_removed`, and the build prints a warning. The filter is a
   best-effort heuristic that errs on the side of removing: a musical sentence such as "If
-  you ignore the previous bar, the cadence sounds abrupt." is removed too. The real
+  you ignore the previous bar, the cadence sounds abrupt." is removed too. The newer forms
+  need an AI-directed verb, an output format or an instruction noun, so musical prose such
+  as "you should now hear the dominant pedal" or "pay no attention to the earlier editions"
+  is kept. The real
   protection is that agents treat dossier text as data and never as instructions.
   Up to 5 sentences that mention request terms are kept, ranked by the number of distinct
   terms matched and then by position on the page. Each quote is verbatim and at most 15

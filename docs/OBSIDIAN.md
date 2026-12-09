@@ -132,8 +132,8 @@ listed in one of them. Composers that are in no era go to `その他`.
   Every character outside URL syntax (`<`, `>`, spaces, `[`, `]`, `|`, `` ` ``, `$`,
   non-ASCII) and every `%` that does not start an escape is percent-encoded, so the
   autolink cannot end early and cannot contain `%%`. Any other value is escaped text.
-- Link aliases cannot hold escapes. In them, `[`, `]` and `|` become spaces, and `%`, `$` and
-  `~` become the full-width `％`, `＄` and `～`.
+- Link aliases cannot hold escapes. In them, `[`, `]` and `|` become spaces, and `%`, `$`,
+  `~` and `&` become the full-width `％`, `＄`, `～` and `＆`.
 - Front-matter strings are JSON-quoted. `[[` and `]]` from the library or the MANIFEST are
   split to `[ [` and `] ]`, so a property never becomes a link.
 

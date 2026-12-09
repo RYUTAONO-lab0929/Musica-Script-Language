@@ -590,6 +590,14 @@ def test_md_escapes_ampersand_so_named_references_stay_literal() -> None:
     assert not looks_like_local_path(html.unescape(md("&sol;Users&sol;me&sol;a")))
 
 
+def test_link_alias_maps_ampersand_to_full_width() -> None:
+    from musicascript.references.obsidian import link
+
+    out = link("note", "&sol;Users&sol;me 50% $5 ~x")
+    assert out == "[[note|＆sol;Users＆sol;me 50％ ＄5 ～x]]"
+    assert "&" not in out
+
+
 def test_named_references_never_render_as_paths(tmp_path: Path) -> None:
     import html
 

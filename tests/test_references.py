@@ -737,12 +737,24 @@ def test_path_detector_accepts_pronunciations_ratios_and_urls(text: str) -> None
         ("a-b c", 3),
         ("\u0301a b", 2),  # a leading mark is not a word
         ("ก\u0e31ก\u0e31ก", 3),  # Thai keeps the stricter split
+        ("नमस्ते दुनिया", 2),
+        # invisible (default-ignorable) marks still separate words
+        ("word͏" * 16, 16),  # combining grapheme joiner
+        ("word️" * 16, 16),  # VS16
+        ("word\U000e01ef" * 16, 16),  # VS256
+        ("word᠋" * 16, 16),  # Mongolian free variation selector
     ],
 )
 def test_quote_words_with_combining_marks(text: str, words: int) -> None:
     from musicascript.references.models import quote_words
 
     assert quote_words(text) == words
+
+
+@pytest.mark.parametrize("mark", ["͏", "️", "\U000e01ef"])
+def test_invisible_marks_cannot_bypass_the_word_limit(mark: str) -> None:
+    with pytest.raises(ValueError, match="15 words"):
+        ReferenceItem.create(**web(("word" + mark) * 16))
 
 
 def test_hindi_quote_of_15_words_is_accepted() -> None:

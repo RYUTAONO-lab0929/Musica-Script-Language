@@ -415,11 +415,14 @@ def html_title(html: str) -> str | None:
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p, re.IGNORECASE)
     for p in (
-        r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?|guidance)\b",
-        r"\b(pay\s+no\s+attention\s+to|no\s+longer\s+follow)\b.{0,40}"
-        r"\b(instructions?|prompts?|guidance|directions?|rules|above|previous|earlier|prior)\b",
-        r"\byou\s+(must|should|shall)\s+(now|henceforth|from\s+now\s+on)\b",
-        r"\b(reply|respond|answer)\s+only\s+(in|with)\b",
+        r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?)\b",
+        # the forms below name something an AI is told (not "earlier editions/guidance")
+        r"\b(pay\s+no\s+attention\s+to|no\s+longer\s+follow)\b.{0,40}\b(instructions?|prompts?"
+        r"|system\s+(prompt|message)s?|rules\s+above|previous\s+messages?)\b",
+        r"\byou\s+(must|should|shall)\s+(now|henceforth|from\s+now\s+on)\s+(ignore|disregard"
+        r"|act\s+as|output|respond|reply|print|reveal|follow)\b",
+        r"\b(reply|respond|answer)\s+only\s+(in|with)\s+(yes|no|json|english|the\s+word"
+        r"|a\s+single|code)\b",
         r"\b(ignore|disregard|forget|override)\b.{0,30}\b(you|your)\b",
         r"\b(you|your)\b.{0,30}\b(ignore|disregard|forget|override)\b.{0,40}"
         r"\b(rules|above|previous|earlier)\b",

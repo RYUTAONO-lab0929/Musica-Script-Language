@@ -92,9 +92,23 @@ async def _send_json(send: Send, status: int, detail: str) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
+# Bytes that may never appear in a Host header value: URL delimiters that would let the value
+# rewrite the path, query, fragment or userinfo of the request URL Starlette builds
+# (#202, GHSA-86qp-5c8j-p5mr), plus whitespace and control characters.
+_BAD_HOST_BYTES = frozenset(b"/?#@\x7f" + bytes(range(0x21)))
+
+
+def _host_is_malformed(headers: list[tuple[bytes, bytes]]) -> bool:
+    """True if any `Host` header holds a byte from `_BAD_HOST_BYTES`. Starlette's
+    TrustedHostMiddleware only compares the part before `:`, so `localhost:8765/jobs?` passes it."""
+    return any(k.lower() == b"host" and not _BAD_HOST_BYTES.isdisjoint(v) for k, v in headers)
+
+
 class LocalRequestGuard:
     """CSRF / cross-site protection, independent of CORS (which only hides responses).
 
+    - a `Host` header containing `/`, `?`, `#`, `@`, whitespace or a control character is
+      refused (400; #202), so it can never reshape the request URL;
     - a request carrying an `Origin` that is not one of the exact allowed origins (the Studio
       UI, plus operator opt-ins; #192 L1) is refused (403);
     - a browser-declared `Sec-Fetch-Site: cross-site` request is refused (403);
@@ -110,7 +124,11 @@ class LocalRequestGuard:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        headers = {k.lower(): v for k, v in (scope.get("headers") or [])}
+        raw_headers = list(scope.get("headers") or [])
+        if _host_is_malformed(raw_headers):
+            await _send_json(send, 400, "invalid host header")
+            return
+        headers = {k.lower(): v for k, v in raw_headers}
         origin = headers.get(b"origin")
         if origin is not None and origin not in self.origins:
             await _send_json(send, 403, "cross-origin request refused")

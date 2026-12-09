@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import ast
 import os
+import random
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +28,8 @@ from musicascript.runtime.plugin import (
 from musicascript.runtime.plugin.base import PluginSpec
 from musicascript.runtime.plugin.executor import Job
 from musicascript.runtime.plugin.midi import (
+    BEND_RANGE_SEMITONES,
+    EXTRA_CHANNELS,
     TOLERANCE_CENTS,
     NoteSpec,
     _bend_value,
@@ -92,34 +96,65 @@ def test_lone_microtonal_note_bends_channel_one_and_resets() -> None:
     assert plan.microtonal_notes == 1 and plan.overlapping_bent_notes == 0
 
 
-def _check_bends(plan, notes: list[NoteSpec], sr: int) -> None:  # type: ignore[no-untyped-def]
-    """Replay `plan` as an MPE lower zone would: channel 1's bend applies to every note.
+RPN0 = [bytes(d) for d in ([101, 0], [100, 0], [6, BEND_RANGE_SEMITONES], [38, 0])]
+RPN0 += [bytes([101, 127]), bytes([100, 127])]
 
-    Each note must start with its own bend already set on its channel, no bend may change on
-    a channel while one of its notes sounds, and channel 1 must be centred whenever any note
-    on another channel sounds (#193)."""
-    want: dict[tuple[int, int], int] = {}
+
+def _written(notes: list[NoteSpec], sr: int, n: int) -> list[tuple[int, int, int, int]]:
+    """(on, key, bend, off) of each written note that should sound, in frames."""
+    out = []
     for nt in notes:
+        on = int(nt.start * sr)
+        if on >= n or round(nt.velocity * 127) <= 0:
+            continue
         key, cents = freq_to_key(nt.freq)
         b = 8192 if abs(cents) <= TOLERANCE_CENTS else _bend_value(cents)
-        want[(int(nt.start * sr), key)] = b
+        out.append((on, key, b, min(n, max(on + 1, int((nt.start + nt.dur) * sr)))))
+    return out
+
+
+def _check_bends(plan, notes: list[NoteSpec], sr: int, n: int) -> None:  # type: ignore[no-untyped-def]
+    """Replay `plan` as an MPE lower zone would: channel 1's notes and bend apply to the zone.
+
+    - Each note-on is matched to one written note by frame, key *and* the bend set on its
+      channel (per note: two notes with one key and start but different bends differ).
+    - RPN 0 (bend range) is complete on a channel before its first bend.
+    - No bend changes on a channel while one of its notes sounds.
+    - Either everything is on channel 1 (single-channel plan) or channel 1 carries nothing
+      at all (multi-channel plan, #205); channel 10 is never used.
+    - No hanging notes: no second note-on of a sounding (channel, key), no note-off without
+      a note-on, and every note-on has a note-off unless its note lasts until frame `n`.
+    - Written notes that were not played are exactly `plan.dropped_notes`."""
+    written = _written(notes, sr, n)
+    todo = Counter((on, key, b) for on, key, b, _ in written)
+    lasts = {(on, key, b) for on, key, b, off in written if off >= n}
     bend = [8192] * 16
-    sounding: dict[tuple[int, int], int] = {}  # (ch, key) -> bend at note-on
+    cc: dict[int, list[bytes]] = {}
+    sounding: dict[tuple[int, int], tuple[int, int, int]] = {}  # (ch, key) -> written note
+    frames = [m.frame for m in plan.messages]
+    assert frames == sorted(frames) and all(0 <= f < n for f in frames)
+    chans = {m.data[0] & 0x0F for m in plan.messages}
+    assert chans <= {0} or 0 not in chans, f"channel 1 mixed with member channels: {chans}"
+    assert 9 not in chans
     for m in plan.messages:
         st, ch = m.data[0] & 0xF0, m.data[0] & 0x0F
         if st == 0x90:
-            assert bend[ch] == want[(m.frame, m.data[1])], (m.frame, ch)
-            sounding[(ch, m.data[1])] = bend[ch]
-            if ch != 0:
-                assert bend[0] == 8192, f"channel 1 bent while member note starts at {m.frame}"
+            note = (m.frame, m.data[1], bend[ch])
+            assert todo[note] > 0, f"note-on {note} on ch {ch + 1} matches no written note"
+            todo[note] -= 1
+            assert (ch, m.data[1]) not in sounding, f"double note-on {note}, ch {ch + 1}"
+            sounding[(ch, m.data[1])] = note
         elif st == 0x80:
-            sounding.pop((ch, m.data[1]), None)
+            assert sounding.pop((ch, m.data[1]), None), f"stray note-off at {m.frame}"
+        elif st == 0xB0:
+            cc.setdefault(ch, []).append(m.data[1:])
         elif st == 0xE0:
-            value = m.data[1] | m.data[2] << 7
+            assert cc.get(ch, [])[:6] == RPN0, f"bend before RPN 0 on ch {ch + 1}"
             assert not any(c == ch for c, _ in sounding), f"bend under a sounding note, ch {ch}"
-            if ch == 0 and value != 8192:
-                assert not any(c != 0 for c, _ in sounding), "channel 1 bent over member notes"
-            bend[ch] = value
+            bend[ch] = m.data[1] | m.data[2] << 7
+    hanging = [k for k, note in sounding.items() if note not in lasts]
+    assert not hanging, f"hanging notes (ch, key): {hanging}"
+    assert sum(todo.values()) == plan.dropped_notes
 
 
 def test_mpe_lone_microtonal_note_never_bends_the_master_channel() -> None:
@@ -129,16 +164,17 @@ def test_mpe_lone_microtonal_note_never_bends_the_master_channel() -> None:
         NoteSpec(0.0, 0.4, Q, 1),  # lone microtonal note
         NoteSpec(0.5, 1.0, 440.0 * 2 ** (3.3 / 12), 1),  # overlapping microtonal notes
         NoteSpec(0.5, 1.0, 440.0 * 2 ** (7.25 / 12), 1),
-        NoteSpec(0.5, 1.0, 440.0, 1),  # 12-EDO note on channel 1
+        NoteSpec(0.5, 1.0, 440.0, 1),  # 12-EDO note: a member channel too (#205)
         NoteSpec(1.6, 0.3, 440.0 * 2 ** (-4.4 / 12), 1),  # another lone microtonal note
     ]
     plan = plan_midi(notes, 1000, 2000)
     assert 0 not in _chs(plan, 0xE0) and 0 not in _chs(plan, 0xB0)  # no bend, no RPN on ch 1
+    assert 0 not in _chs(plan, 0x90)  # and no notes (#205)
     ons = [(m.frame, m.data[0] & 0x0F) for m in plan.messages if m.data[0] & 0xF0 == 0x90]
     assert all(ch != 0 for f, ch in ons if f in (0, 1600))  # lone notes on member channels
     assert plan.microtonal_notes == 4 and plan.overlapping_bent_notes == 2
-    assert 1 in plan.channels_used and 10 not in plan.channels_used
-    _check_bends(plan, notes, 1000)
+    assert 1 not in plan.channels_used and 10 not in plan.channels_used
+    _check_bends(plan, notes, 1000, 2000)
 
 
 def test_mpe_bends_are_set_before_note_on_and_never_disturbed() -> None:
@@ -148,7 +184,7 @@ def test_mpe_bends_are_set_before_note_on_and_never_disturbed() -> None:
     plan = plan_midi(notes, 100, 900)
     assert plan.overlapping_bent_notes > 0 and 0 not in _chs(plan, 0xE0)
     assert plan.stolen_voices == 0
-    _check_bends(plan, notes, 100)
+    _check_bends(plan, notes, 100, 900)
 
 
 def test_single_channel_plan_is_unchanged_when_overlaps_are_12edo() -> None:
@@ -160,17 +196,19 @@ def test_single_channel_plan_is_unchanged_when_overlaps_are_12edo() -> None:
     assert plan.channels_used == [1] and plan.overlapping_bent_notes == 0
     bends = [(m.frame, m.data) for m in plan.messages if m.data[0] & 0xF0 == 0xE0]
     assert [f for f, _ in bends] == [0, 500] and bends[1][1] == bytes([0xE0, 0x00, 0x40])
-    _check_bends(plan, notes, 1000)
+    _check_bends(plan, notes, 1000, 2000)
 
 
 def test_overlapping_microtonal_note_gets_its_own_channel() -> None:
     notes = [NoteSpec(0, 1, 440.0, 1), NoteSpec(0, 1, Q, 1), NoteSpec(0, 1, 659.2551, 1)]
     plan = plan_midi(notes, 1000, 2000)
-    assert sorted(_chs(plan, 0x90)) == [0, 0, 1]
-    assert _chs(plan, 0xE0) == [1]  # channel 1 itself is never bent here
-    assert plan.overlapping_bent_notes == 1 and plan.channels_used == [1, 2]
-    first_bend = next(i for i, m in enumerate(plan.messages) if m.data[0] == 0xE1)
-    assert any(m.data[0] == 0xB1 for m in plan.messages[:first_bend])  # RPN 0 first
+    # 12-EDO notes go to a member channel too (channel 1 stays empty) and share it
+    assert sorted(_chs(plan, 0x90)) == [1, 1, 2]
+    assert _chs(plan, 0xE0) == [2]  # only the microtonal note's channel is bent
+    assert plan.overlapping_bent_notes == 1 and plan.channels_used == [2, 3]
+    first_bend = next(i for i, m in enumerate(plan.messages) if m.data[0] == 0xE2)
+    assert any(m.data[0] == 0xB2 for m in plan.messages[:first_bend])  # RPN 0 first
+    _check_bends(plan, notes, 1000, 2000)
 
 
 def test_midi_stealing_retrigger_and_silent_notes() -> None:
@@ -179,7 +217,9 @@ def test_midi_stealing_retrigger_and_silent_notes() -> None:
     notes += [NoteSpec(0.0, 1.0, 329.6276, 0.5), NoteSpec(0.5, 1.0, 329.6276, 0.5)]  # same key
     plan = plan_midi(notes, 100, 300)
     assert plan.skipped_silent_notes == 1
-    assert plan.stolen_voices == 2  # 14 extra channels for 16 overlapping bent notes
+    # 14 member channels for 17 overlapping notes: the bent ones share a channel with the
+    # same bend instead of stealing a voice that starts on the same frame (#205)
+    assert plan.stolen_voices == 0 and plan.dropped_notes == 0
     assert plan.retriggered_notes == 1
     assert 10 not in plan.channels_used  # GM drum channel unused
     frames = [m.frame for m in plan.messages]
@@ -187,6 +227,7 @@ def test_midi_stealing_retrigger_and_silent_notes() -> None:
     ons = sum(m.data[0] & 0xF0 == 0x90 for m in plan.messages)
     offs = sum(m.data[0] & 0xF0 == 0x80 for m in plan.messages)
     assert ons == offs == 18
+    _check_bends(plan, notes, 100, 300)
 
 
 def test_report_carries_channel_policy(registry: dict[str, str]) -> None:  # noqa: F811
@@ -390,16 +431,20 @@ def test_pan_is_a_balance_on_plugin_stereo_output(registry: dict[str, str]) -> N
     assert right > 0.1 and left < 0.6 * right  # dry left is muted; reverb tail leaks a bit
 
 
-def test_stealing_never_moves_note_offs_of_finished_notes() -> None:
-    from musicascript.runtime.plugin.midi import EXTRA_CHANNELS
+def _cents(f: float, cents: float) -> float:
+    return f * 2 ** (cents / 1200)
 
+
+def test_stealing_never_moves_note_offs_of_finished_notes() -> None:
     c = 2 ** (0.5 / 12)
     k = len(EXTRA_CHANNELS)
     notes = [NoteSpec(0.0, 1.0, 200 * 2 ** (i / 12) * c, 1) for i in range(k)]  # 0-1 s
-    notes += [NoteSpec(1.0, 2.0, 800 * 2 ** (i / 12) * c, 1) for i in range(k)]  # 1-3 s
-    notes.append(NoteSpec(2.0, 0.5, 3000 * c, 1))  # forces one steal at 2 s
+    # 1-3 s, each with its own bend, so no channel can be shared
+    notes += [NoteSpec(1.0, 2.0, _cents(800 * 2 ** (i / 12), 10 + 5 * i), 1) for i in range(k)]
+    notes.append(NoteSpec(2.0, 0.5, _cents(3000, -45), 1))  # forces one steal at 2 s
     plan = plan_midi(notes, 100, 400)
-    assert plan.stolen_voices == 1
+    assert plan.stolen_voices == 1 and plan.dropped_notes == 0
+    _check_bends(plan, notes, 100, 400)
     first = {
         (m.data[0] & 15, m.data[1])
         for m in plan.messages
@@ -411,6 +456,112 @@ def test_stealing_never_moves_note_offs_of_finished_notes() -> None:
         if m.data[0] & 0xF0 == 0x80 and (m.data[0] & 15, m.data[1]) in first
     ]
     assert len(offs) == k and set(offs) == {100}
+
+
+def _distinct(count: int, start: float = 0.0, dur: float = 1.0) -> list[NoteSpec]:
+    """`count` overlapping notes, each with a pitch bend of its own (+3, +6, ... cents)."""
+    return [NoteSpec(start, dur, _cents(220 * 2 ** (i / 12), 3 + 3 * i), 1) for i in range(count)]
+
+
+def test_issue_205_repro_has_no_hanging_notes() -> None:
+    """#205: 16 notes at +30 cents on one frame used to steal two voices that started on the
+    same frame; their note-offs sorted before their note-ons, so keys 69 and 83 hung on
+    channel 2. They now share channels already bent to +30 cents."""
+    notes = [NoteSpec(0.0, 1.0, 440 * 2 ** ((i * 100 + 30) / 1200), 1) for i in range(16)]
+    plan = plan_midi(notes, 100, 200)
+    assert plan.stolen_voices == 0 and plan.dropped_notes == 0
+    assert sum(m.data[0] & 0xF0 == 0x90 for m in plan.messages) == 16
+    assert sum(m.data[0] & 0xF0 == 0x80 for m in plan.messages) == 16
+    _check_bends(plan, notes, 100, 200)
+
+
+def test_same_frame_notes_beyond_the_channels_are_dropped_not_stolen() -> None:
+    """More distinct bends on one frame than member channels: no voice that starts on this
+    frame is stolen; the extra notes are dropped and reported."""
+    k = len(EXTRA_CHANNELS)
+    notes = _distinct(k + 3)
+    plan = plan_midi(notes, 100, 300)
+    assert plan.stolen_voices == 0 and plan.dropped_notes == 3
+    assert sum(m.data[0] & 0xF0 == 0x90 for m in plan.messages) == k
+    _check_bends(plan, notes, 100, 300)
+
+
+def test_staggered_starts_steal_the_older_voice() -> None:
+    k = len(EXTRA_CHANNELS)
+    notes = _distinct(k, 0.0, 2.0) + [NoteSpec(0.5, 0.5, _cents(1000, -41), 1)]
+    plan = plan_midi(notes, 100, 300)
+    assert plan.stolen_voices == 1 and plan.dropped_notes == 0
+    offs = [m.frame for m in plan.messages if m.data[0] & 0xF0 == 0x80]
+    assert offs.count(50) == 1  # the stolen voice ends where the new note starts
+    _check_bends(plan, notes, 100, 300)
+    # a later start on the same frame as other new notes: only older voices are stolen
+    notes += [NoteSpec(0.5, 0.5, _cents(1100, -21 - i), 1) for i in range(k + 2)]
+    plan = plan_midi(notes, 100, 300)
+    assert plan.stolen_voices == k and plan.dropped_notes == 3
+    _check_bends(plan, notes, 100, 300)
+
+
+def test_more_than_15_simultaneous_notes() -> None:
+    """A 24-note 12-EDO cluster and 13 microtonal notes on one frame: the 12-EDO notes share
+    one member channel at bend 8192, each microtonal note gets its own, channel 1 stays
+    empty and nothing is dropped. One more bend than channels is dropped, not stolen."""
+    k = len(EXTRA_CHANNELS)
+    notes = [NoteSpec(0.0, 1.0, 110 * 2 ** (i / 12), 1) for i in range(24)] + _distinct(k - 1)
+    plan = plan_midi(notes, 100, 300)
+    assert plan.dropped_notes == plan.stolen_voices == 0
+    assert plan.channels_used == sorted(c + 1 for c in EXTRA_CHANNELS)
+    assert sum(m.data[0] & 0xF0 == 0x90 for m in plan.messages) == 24 + k - 1
+    _check_bends(plan, notes, 100, 300)
+    plan = plan_midi(notes + [NoteSpec(0.0, 1.0, _cents(3000, -45), 1)], 100, 300)
+    assert plan.dropped_notes == 1 and plan.stolen_voices == 0
+
+
+def test_one_key_two_bends_on_one_frame_are_two_notes() -> None:
+    """440 Hz and 441 Hz are both key 69 at the same start: the check keys bends per note."""
+    notes = [NoteSpec(0.0, 1.0, 440.0, 1), NoteSpec(0.0, 1.0, 441.0, 1)]
+    plan = plan_midi(notes, 100, 300)
+    assert sorted(_chs(plan, 0x90)) == [1, 2]
+    _check_bends(plan, notes, 100, 300)
+
+
+def test_identical_notes_on_one_frame_are_merged() -> None:
+    """Single-channel: a repeated key on one frame would send two note-ons before one
+    note-off; it is merged into one note that ends at the later end."""
+    notes = [NoteSpec(0.0, 0.5, 440.0, 1), NoteSpec(0.0, 1.0, 440.0, 0.5)]
+    plan = plan_midi(notes, 100, 300)
+    assert plan.dropped_notes == 1 and plan.channels_used == [1]
+    assert [(m.frame, m.data[0]) for m in plan.messages] == [(0, 0x90), (100, 0x80)]
+    _check_bends(plan, notes, 100, 300)
+
+
+def _random_notes(rng: random.Random) -> list[NoteSpec]:
+    dense = rng.random() < 0.3  # many distinct bends on few frames: drops and steals
+    grid = [0.0, 0.5] if dense else [0.0, 0.25, 0.5, 1.0]
+    notes = []
+    for _ in range(rng.randint(1, 40)):
+        start = rng.choice(grid) if dense or rng.random() < 0.6 else rng.uniform(0.0, 2.5)
+        if dense:
+            cents = rng.uniform(-49, 49)
+        else:
+            cents = rng.choice([0, 0, 0, 0.4, 7, -13, 30, 50]) if rng.random() < 0.6 else 0
+            cents += rng.choice([0, rng.uniform(-49, 49)])
+        freq = 440 * 2 ** ((rng.randint(-30, 30) * 100 + cents) / 1200)
+        dur = rng.choice([0.0, 0.25, 1.0, rng.uniform(0, 3)])
+        notes.append(NoteSpec(start, dur, freq, rng.choice([1.0, 0.5, 0.0, 0.01])))
+    return notes
+
+
+def test_random_plans_never_hang_or_mistune() -> None:
+    """About 500 random plans (fixed seed): sparse and dense, 12-EDO and microtonal."""
+    rng = random.Random(205)
+    stolen = dropped = 0
+    for _ in range(500):
+        notes = _random_notes(rng)
+        plan = plan_midi(notes, 100, 300)
+        _check_bends(plan, notes, 100, 300)
+        stolen += plan.stolen_voices > 0
+        dropped += plan.dropped_notes > 0
+    assert stolen > 10 and dropped > 10  # the fuzz reaches both paths
 
 
 # ---------------------------------------------------------------- #48: sandbox-exec failure mode
@@ -741,7 +892,7 @@ def test_overlapping_microtonal_notes_require_a_multichannel_instrument(
     assert all(p["requires"] == "multitimbral or MPE-capable instrument" for p in entries)
     (w,) = res.report["warnings"]  # type: ignore[misc]
     assert w.startswith("plugin instrument 'keys': 1 overlapping microtonal note(s)")
-    assert "channels used: 1, 2" in w
+    assert "channels used: 2, 3" in w and "channel 1 carries no notes" in w
 
 
 def test_no_requirement_without_overlapping_microtonal_notes(
@@ -750,3 +901,22 @@ def test_no_requirement_without_overlapping_microtonal_notes(
     res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(_fake()))
     assert "requires" not in res.report["plugins"][0]  # type: ignore[index]
     assert "warnings" not in res.report
+
+
+def test_dropped_notes_are_reported_and_warned(registry: dict[str, str]) -> None:  # noqa: F811
+    """#205: notes that find no MIDI voice are counted in the report, with a warning."""
+    k = len(EXTRA_CHANNELS)
+    events = [NoteEvent(start=0.0, dur=0.8, freq=nt.freq, velocity=1.0) for nt in _distinct(k + 2)]
+    res = render(_ir(registry["id"], events=events), sr=22050, executor=InProcessExecutor(_fake()))
+    inst = res.report["plugins"][0]  # type: ignore[index]
+    assert inst["dropped_notes"] == 2 and inst["stolen_voices"] == 0
+    assert 1 not in inst["channels_used"]
+    warnings = res.report["warnings"]
+    assert any("2 note(s) were not sent" in w for w in warnings)  # type: ignore[union-attr]
+
+
+def test_no_dropped_notes_entry_when_nothing_is_dropped(
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(_fake()))
+    assert "dropped_notes" not in res.report["plugins"][0]  # type: ignore[index]

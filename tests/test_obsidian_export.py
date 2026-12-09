@@ -616,6 +616,17 @@ def test_prune_keeps_a_note_rewritten_in_another_case(tmp_path: Path) -> None:
     assert r.errors == []
 
 
+def test_prune_case_only_match_depends_on_the_file_system(tmp_path: Path) -> None:
+    w = VaultWriter(tmp_path)
+    r = WriteReport()
+    w.write("参考資料/foo.md", "---\ngenerated: true\n---\nold\n", r)
+    case_insensitive = (tmp_path / "参考資料" / "FOO.md").exists()
+    w.prune(["参考資料"], {"参考資料/Foo.md"}, r, delete=True)
+    # same file under another case (APFS): kept; a different file (ext4): stale, pruned
+    assert (tmp_path / "参考資料" / "foo.md").exists() == case_insensitive
+    assert r.pruned == ([] if case_insensitive else ["参考資料/foo.md"])
+
+
 def test_dataset_id_rule_and_ambiguity() -> None:
     assert dataset_id_matches("dcml/bach_solo", "dcml/bach_solo")
     assert dataset_id_matches("dcml-bach_solo", "dcml/bach_solo")

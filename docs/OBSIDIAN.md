@@ -95,9 +95,11 @@ listed in one of them. Composers that are in no era go to `その他`.
 - The writer refuses any path in `メモ/` (except the starter note) or in a hidden
   top-level folder (`.obsidian`, `.trash`, ...). It refuses `.`/`..` segments and any
   symlink on the way. Writes are atomic.
-- Paths are compared ignoring case and Unicode normalisation, as macOS (APFS) and Windows
-  do. If a generated note already exists with a different case (`foo.md` for `Foo.md`), it
-  is rewritten and renamed to the new case, and `--prune` does not delete it.
+- Case and Unicode normalisation: on a case-insensitive file system (macOS APFS, Windows),
+  a generated note that exists in another case (`foo.md` for `Foo.md`) is the same file.
+  It is rewritten and renamed to the new case, and `--prune` keeps it, because it checks
+  whether the two names are the same file. On a case-sensitive file system they are two
+  files, and the old one is stale.
 - A dataset id that matches several MANIFEST sources (see REFERENCES.md, "Dataset ids and
   MANIFEST names") is left unlinked and reported under `warnings`. Warnings do not change
   the exit code.

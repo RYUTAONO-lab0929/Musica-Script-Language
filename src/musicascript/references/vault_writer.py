@@ -205,11 +205,14 @@ class VaultWriter:
         self, scopes: Iterable[str], produced: set[str], report: WriteReport, *, delete: bool
     ) -> None:
         """Report (or with `delete`, remove) generated notes in `scopes` not in `produced`."""
-        # compare ignoring case: on a case-insensitive file system (APFS, NTFS) the note
-        # written as `Foo.md` may still be the old directory entry `foo.md`
-        keep = {nfc(p).casefold() for p in produced}
+        # On a case-insensitive file system (APFS, NTFS) the note written as `Foo.md` may
+        # still be the directory entry `foo.md`: a case-only match is kept when both names
+        # are the same file. On a case-sensitive one they are two files and the other is
+        # stale.
+        exact = {nfc(p) for p in produced}
+        folded = {p.casefold(): p for p in exact}
         for rel, _ in list(self.generated_notes(scopes)):
-            if rel.casefold() in keep:
+            if rel in exact or self._same_file(rel, folded.get(rel.casefold())):
                 continue
             if not delete:
                 report.stale.append(rel)
@@ -221,6 +224,14 @@ class VaultWriter:
                 self._remove_empty_parents(path.parent)
             except OSError as e:
                 report.errors.append(f"{rel}: {e.strerror or type(e).__name__}")
+
+    def _same_file(self, a: str, b: str | None) -> bool:
+        if b is None:
+            return False
+        try:
+            return os.path.samefile(self.root / a, self.root / b)
+        except OSError:
+            return False
 
     def _remove_empty_parents(self, d: Path) -> None:
         # stop below the top-level folder (e.g. 作曲家/) so the vault layout stays

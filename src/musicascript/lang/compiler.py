@@ -13,6 +13,8 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from pydantic import ValidationError
+
 from musicascript import tuning as T
 from musicascript.ir import models as IR
 
@@ -487,19 +489,54 @@ def _check_names(piece: A.Piece, ctx: _Ctx) -> None:
             )
 
 
+def _validation_text(e: ValueError) -> str:
+    """A diagnostic message for `e`: pydantic's `ValidationError` text (a multi-line report
+    with the model name, input values and a documentation URL) is reduced to `field: reason`
+    items; any other `ValueError` keeps its own message."""
+    if isinstance(e, ValidationError):
+        return "; ".join(
+            f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors()
+        )
+    return str(e)
+
+
+def _reference_hz_error(what: str, hz: float) -> str | None:
+    """MS210 message for a tuning reference frequency (`a4:`, `tonic:`), or None if valid.
+
+    A reference need not sound itself (note names and degrees are computed from it and are
+    checked as pitches, MS240), so it has no upper bound. It must still be finite and at least
+    MIN_HZ, like every sounding pitch: that keeps zero, negative and subnormal values (IR
+    `Tuning` requires `> 0`) out of the IR.
+    """
+    if not math.isfinite(hz):
+        return f"{what} frequency is too large"
+    if hz < MIN_HZ:
+        return f"{what} must be >= {MIN_HZ:g} Hz, got {hz:g} Hz"
+    return None
+
+
 def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if call is None:
         return IR.Tuning(kind="edo", divisions=12, reference_hz=440.0)
     pos = [a.value for a in call.args if a.name is None]
     kw = {a.name: a.value for a in call.args if a.name is not None}
+
+    def bad_reference(what: str, hz: float, span: A.Span) -> bool:
+        msg = _reference_hz_error(what, hz)
+        if msg is not None:
+            diags.append(Diagnostic("MS210", "error", msg, *span))
+        return msg is not None
+
     ref = kw.get("a4")
-    ref_hz = ref.value if isinstance(ref, A.Quantity) and ref.unit == "hz" else 440.0
+    ref_hz = 440.0
+    if isinstance(ref, A.Quantity) and ref.unit == "hz":
+        if not bad_reference("a4", ref.value, ref.span):
+            ref_hz = ref.value
     tonic = kw.get("tonic")
     tonic_hz: float | None = None
     if isinstance(tonic, A.Quantity) and tonic.unit == "hz":
-        tonic_hz = tonic.value
-    elif isinstance(tonic, A.NotePitch):
-        tonic_hz = None  # resolved after tuning exists
+        if not bad_reference("tonic", tonic.value, tonic.span):
+            tonic_hz = tonic.value
     fn = call.func
     try:
         if fn == "edo":
@@ -522,11 +559,14 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
         else:
             raise ValueError(f"unknown tuning '{shorten(fn)}' (use edo, ratios or cents)")
     except (ValueError, IndexError) as e:
-        diags.append(Diagnostic("MS210", "error", str(e), *call.span))
+        msg = _validation_text(e) if isinstance(e, ValueError) else str(e)
+        diags.append(Diagnostic("MS210", "error", msg, *call.span))
         return IR.Tuning(kind="edo", divisions=12, reference_hz=440.0)
     if isinstance(tonic, A.NotePitch):
         try:
-            tonic_hz = T.frequency(tonic.name, tonic.cents, t)
+            f = T.frequency(tonic.name, tonic.cents, t)
+            if not bad_reference("tonic", f, tonic.span):
+                tonic_hz = f
         except ValueError as e:
             diags.append(Diagnostic("MS210", "error", str(e), *tonic.span))
         except OverflowError:
@@ -537,7 +577,12 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
             tonic_hz = T.frequency("C4", 0, t)
         except (ValueError, OverflowError):  # e.g. cents([0, 1300000]): 2 ** (c / 1200)
             tonic_hz = ref_hz * 2 ** (-9 / 12)
-    return t.model_copy(update={"tonic_hz": tonic_hz})
+    # Build a validated model: model_copy(update=...) would skip the `tonic_hz > 0` check.
+    try:
+        return IR.Tuning(**t.model_dump(exclude={"tonic_hz"}), tonic_hz=tonic_hz)
+    except ValueError as e:  # not expected: the default tonic comes from a checked a4
+        diags.append(Diagnostic("MS210", "error", _validation_text(e), *call.span))
+        return t
 
 
 def _meter(decl: A.MeterDecl | None, diags: list[Diagnostic]) -> tuple[int, int] | None:
@@ -804,6 +849,9 @@ def _dur_seconds_at(q: A.Quantity, start_s: float, ctx: _Ctx) -> float:
 
 # ---------------------------------------------------------------- pitch helpers
 def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]:
+    if isinstance(p, A.Quantity) and p.unit == "hz":
+        # a Hz value outside a pitch position (call argument, name): e.g. invert(s, 440hz)
+        p = A.HzPitch(p.value, p.span)
     try:
         if isinstance(p, A.NotePitch):
             label = p.name + (f"{p.cents:+g}c" if p.cents else "")
@@ -1761,7 +1809,7 @@ def _audio_event(
             velocity=vel,
         )
     except ValueError as e:  # pydantic checks not covered above
-        ctx.err("MS290", f"audio(): {e}", span)
+        ctx.err("MS290", f"audio(): {_validation_text(e)}", span)
         return None
 
 

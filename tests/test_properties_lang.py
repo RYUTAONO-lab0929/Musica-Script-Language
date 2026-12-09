@@ -478,7 +478,7 @@ def _events(body: str, let: str, decl: str = "") -> list[tuple[float, float, flo
         ir, _ = compile_source(src)
     except MusicaError as e:
         # The identities only hold while every intermediate pitch is representable
-        # (0 < f < 24000 Hz); out-of-range results are reported as MS240, not computed.
+        # (0.001 <= f < 24000 Hz); out-of-range results are reported as MS240, not computed.
         assert {d.code for d in e.diagnostics if d.severity == "error"} <= {"MS240", "MS302"}
         assume(False)
     return sorted((e.start, e.dur, e.freq) for e in ir.tracks[0].events)  # type: ignore[union-attr]

@@ -12,10 +12,11 @@ from pydantic import ValidationError
 
 from musicascript.ir import MusicIR, load_ir
 from musicascript.ir.migrate import MigrationError, migrate
-from musicascript.ir.models import SectionSpan, speaker_layout
+from musicascript.ir.models import SCHEMA_VERSION, SectionSpan, speaker_layout
 from musicascript.lang import ast as A
 from musicascript.lang.compiler import MAX_PARAM_NAME_LEN, check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError, shorten
+from musicascript.lang.formatter import format_source
 from musicascript.lang.parser import parse
 
 
@@ -289,3 +290,106 @@ def test_param_name_cap_reports_a_repeated_name_once_per_map() -> None:
     )
     codes = [d.code for d in check_source(src)]
     assert codes.count("MS213") == 1 and "MS272" in codes
+
+
+# ------------------------------------------------------------------ 4. piece title escapes (#120)
+@pytest.mark.parametrize(
+    ("literal", "value"),
+    [
+        ('"A\\u00e9"', "Aé"),
+        (r'"say \"hi\""', 'say "hi"'),
+        (r'"a\\b"', "a\\b"),
+        (r'"a\/b"', "a/b"),
+        ('"\\ud834\\udd1e clef"', "\U0001d11e clef"),
+        ('"武満 é"', "武満 é"),  # non-ASCII text kept as written
+        ('"plain"', "plain"),
+    ],
+)
+def test_piece_title_escapes_are_decoded(literal: str, value: str) -> None:
+    assert parse(f"piece {literal} {{ }}").title == value
+
+
+def test_decoded_piece_title_reaches_the_ir() -> None:
+    src = (
+        'piece "Caf\\u00e9 \\"live\\"" { instrument i = synth.sine() '
+        "part p on i { at 0s: seq [C4:1b] } }"
+    )
+    ir, _ = compile_source(src)
+    assert ir.title == 'Café "live"'
+    assert load_ir(ir.to_json()) == ir
+
+
+@pytest.mark.parametrize(
+    ("literal", "shown"),
+    [(r'"\x41"', r"\x"), (r'"\q"', r"\q"), (r'"\ud834"', r"\ud834")],
+)
+def test_bad_piece_title_escapes_are_ms003(literal: str, shown: str) -> None:
+    with pytest.raises(MusicaError) as ei:
+        parse(f"piece {literal} {{ }}")
+    (d,) = ei.value.diagnostics
+    assert d.code == "MS003" and shown in d.message
+    assert (d.line, d.column) == (1, 7)
+
+
+# ------------------------------------------------------------------ 5. int() on untrusted text (#120)
+@pytest.mark.parametrize(
+    "version",
+    ["1" * 5000 + ".0.0", "0." + "9" * 5000 + ".0", "0.5." + "0" * 10, "1" * 10 + ".0.0"],
+)
+def test_overlong_schema_version_component_is_a_migration_error(version: str) -> None:
+    with pytest.raises(MigrationError) as ei:
+        migrate({"schema_version": version})
+    msg = str(ei.value)
+    assert "longer than 9 digits" in msg
+    assert len(msg) < 200 and "\n" not in msg
+    if len(version) > 64:
+        assert f"({len(version)} chars)" in msg  # echoed shortened
+
+
+def test_overlong_schema_version_through_load_ir() -> None:
+    with pytest.raises(MigrationError, match="longer than 9 digits"):
+        load_ir(json.dumps({"schema_version": "1" * 5000 + ".0.0"}))
+
+
+@pytest.mark.parametrize("field", ["channels", "duration", "seed"])
+def test_load_ir_number_past_the_digit_limit_is_a_migration_error(field: str) -> None:
+    text = f'{{"schema_version": "{SCHEMA_VERSION}", "{field}": {"1" * 5000}}}'
+    with pytest.raises(MigrationError, match="Music IR is not valid JSON") as ei:
+        load_ir(text)
+    assert len(str(ei.value)) < 200 and "\n" not in str(ei.value)
+
+
+def test_load_ir_deep_nesting_is_a_migration_error() -> None:
+    # 100k one-byte brackets: ~200 kB of text, rejected by the JSON parser's recursion guard
+    with pytest.raises(MigrationError, match="Music IR is not valid JSON") as ei:
+        load_ir("[" * 100_000)
+    assert len(str(ei.value)) < 200
+
+
+def test_load_ir_keeps_the_decode_error_message() -> None:
+    with pytest.raises(MigrationError) as ei:
+        load_ir("{")
+    assert str(ei.value).startswith("Music IR is not valid JSON: Expecting property name")
+    assert "line 1 column 2 (char 1)" in str(ei.value)
+
+
+@pytest.mark.parametrize("version", ["².0.0", "0.٥.0", SCHEMA_VERSION + "¹"])
+def test_non_ascii_digits_in_schema_version_are_unknown(version: str) -> None:
+    # str.isdigit() accepts these; int() rejects '²' and would read '٥' as 5
+    with pytest.raises(MigrationError, match="unknown Music IR schema_version"):
+        migrate({"schema_version": version})
+
+
+def test_nine_digit_schema_version_component_is_still_compared() -> None:
+    with pytest.raises(MigrationError, match="newer than this build supports"):
+        migrate({"schema_version": "999999999.0.0"})
+
+
+@pytest.mark.parametrize(
+    "line",
+    ['piece "x" { \x00' + "1" * 5000 + "\x00 }", 'piece "x" { \x005\x00 }', 'a \x000\x00 "s"'],
+)
+def test_formatter_keeps_lines_with_a_nul_outside_strings(line: str) -> None:
+    # a NUL outside a string used to be read as a string placeholder (IndexError, or int()
+    # past Python's digit limit); such a line (never valid source) is kept as written
+    assert line.strip() in format_source(line)

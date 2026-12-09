@@ -26,7 +26,8 @@ Influences studied (design ideas only, no code reused): SuperCollider (separatio
   ...) and an unpaired surrogate are errors (MS003). Every other character, non-ASCII text included (`"é"`,
   `"武満"`), is kept exactly as written and counts as itself, e.g. towards the UTF-8 byte limit of a per-note string
   (#108; earlier parsers decoded the UTF-8 bytes of non-ASCII text a second time, so `"é"` became `"Ã©"`).
-  The `piece` title is kept as written between its quotes, escapes undecoded.
+  The `piece` title is a string literal like any other: its escapes are decoded and the same MS003 errors apply
+  (#120; earlier parsers kept it as written between its quotes, escapes undecoded).
 - Numbers: `12`, `-3.5`, `.25`.
 - Quantities: number immediately followed by a unit: `s ms b hz Hz kHz dB db st c %`. No whitespace is allowed
   between them: `1b` is a quantity, `1 b` is the number `1` followed by the name `b` (so `meta { seed: 7 s: 1 }`

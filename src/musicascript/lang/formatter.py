@@ -36,6 +36,10 @@ def _norm_code(code: str) -> str:
         return f"\x00{len(strings) - 1}\x00"
 
     s = _STRING.sub(keep, code)
+    if "\x00" in _STRING.sub("", code):
+        # #120: a NUL outside a string (never valid source) would be mistaken for a string
+        # placeholder below (IndexError, or int() past Python's digit limit): leave the line
+        return code.strip()
     s = re.sub(r"[ \t]+", " ", s.strip())
     s = re.sub(r"\s*,\s*", ", ", s)
     s = re.sub(r"\s*\|\s*", " | ", s)

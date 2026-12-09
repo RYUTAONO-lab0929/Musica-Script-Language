@@ -38,12 +38,14 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #211: PR #238 is in review. Root cause found: inside `sandbox-exec`, opening an AU that does not declare `sandboxSafe` blocks on a synchronous XPC call to `com.apple.audio.SandboxHelper`. Sandbox-safe AUs, including a licensed one, open fine. The PR adds a probe positive control and the ADR-0005 findings. Next: #48 / DoD 13-14 with a sandbox-safe licensed effect and instrument.
-- #236 evidence API attributing DoD-row reports to issues: in progress.
-- #235 user guide (`docs/USER_GUIDE.md`): in progress. After it merges, add the README link.
-- Merged since update 24: #226, #227, #231, #232, #233, #234, #237. Closed: #157, #107, #223, #228, #230. Main CI is green.
-- #202 task 3 (starlette 1.x) is deferred. Every compatible fastapi adds at least one new package (`typing-inspection`). Decide at the #33 release.
-- DoD: 8 and 24-26, 28 are now done, with evidence in `docs/evidence/24-28-*.md`. 27 is partial (#235). 13-15, 29 and 30 remain.
+- **#48 / DoD 13-14 (PR #242, approved, wording fix pending).**
+  - DoD 14 is done: an owned Audio Damage reverb AU (sandbox-safe) rendered through the sandboxed worker. The evidence compares it against a bypass render. Licensed vs. demo mode cannot be observed from the output.
+  - DoD 13 is not done: no installed `aumu` instrument is sandbox-safe. The options are a VST3 host path, an App Sandbox helper with the `audio-unit-host` entitlement, or the Komplete SSD. The user was asked whether the earlier FM8 VST3 render can count.
+- **#243 (PR #244).** `auto` never picks a paid API; `--provider anthropic` / `--provider openai` is the explicit opt-in. The PR is being updated to change the user guide, then goes to review.
+- **#245** (CLI output into a missing parent folder crashes; MS202/MS203 are missing from the spec). It touches `cli.py`, so it starts after #244 merges.
+- **Merged since update 25:** #238, #240, #241. Closed: #235, #236. #211 is left with item 2, which is covered by the #242 smoke test (the SecurityServer deny did not break the licensed effects).
+- **Incident.** Before the #211 investigation, the orchestrator ran `auval -a` once **outside** the sandbox to list components. This most likely rewrote about 20 small NI effect preference plists in the real `~/Library/Preferences` at 21:41 JST on 2026-12-09. They were not restored, because the earlier content is unknown. The user was told. Rule from now on: never run `auval` or any plugin-loading tool outside `sandbox-exec` with a temp HOME, not even for listing.
+- **DoD.** 27 can now be marked done (the user guide is merged). Update the DoD row once #242 merges, because #242 edits the same file. Still open: 13 and 15 (both need the user), plus 29 and 30.
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -69,7 +71,7 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-Reviews for #238/#236/#235. Then #48 (DoD 13-14) using sandbox-safe licensed AUs, DoD 29 final review, #33 release, and DoD 15 (needs the user's empty Live 12 Set).
+Merge #242 and #244, then #245, then the DoD 27 row. After that, DoD 29 final review and the #33 release. Needs the user: DoD 13 (VST3 FM8 or another route) and DoD 15 (an empty Live 12 Set).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

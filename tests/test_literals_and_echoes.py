@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from musicascript.ir import MusicIR, load_ir
 from musicascript.ir.migrate import MigrationError, migrate
-from musicascript.ir.models import SectionSpan, speaker_layout
+from musicascript.ir.models import SCHEMA_VERSION, SectionSpan, speaker_layout
 from musicascript.lang import ast as A
 from musicascript.lang.compiler import MAX_PARAM_NAME_LEN, check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError, shorten
@@ -353,7 +353,7 @@ def test_overlong_schema_version_through_load_ir() -> None:
 
 @pytest.mark.parametrize("field", ["channels", "duration", "seed"])
 def test_load_ir_number_past_the_digit_limit_is_a_migration_error(field: str) -> None:
-    text = f'{{"schema_version": "0.5.0", "{field}": {"1" * 5000}}}'
+    text = f'{{"schema_version": "{SCHEMA_VERSION}", "{field}": {"1" * 5000}}}'
     with pytest.raises(MigrationError, match="Music IR is not valid JSON") as ei:
         load_ir(text)
     assert len(str(ei.value)) < 200 and "\n" not in str(ei.value)
@@ -373,7 +373,7 @@ def test_load_ir_keeps_the_decode_error_message() -> None:
     assert "line 1 column 2 (char 1)" in str(ei.value)
 
 
-@pytest.mark.parametrize("version", ["².0.0", "0.٥.0", "0.5.0¹"])
+@pytest.mark.parametrize("version", ["².0.0", "0.٥.0", SCHEMA_VERSION + "¹"])
 def test_non_ascii_digits_in_schema_version_are_unknown(version: str) -> None:
     # str.isdigit() accepts these; int() rejects '²' and would read '٥' as 5
     with pytest.raises(MigrationError, match="unknown Music IR schema_version"):

@@ -515,6 +515,32 @@ def _reference_hz_error(what: str, hz: float) -> str | None:
     return None
 
 
+def _reference_kind(v: object) -> str:
+    """How a wrongly typed `a4:` / `tonic:` value is named in its MS210 message (#160)."""
+    if isinstance(v, A.Number):
+        return f"a bare number ({v.value:g})"
+    if isinstance(v, A.Quantity):
+        return f"{v.value:g}{v.unit}"
+    if isinstance(v, A.NotePitch):
+        return f"the note {v.name}" + (f"{v.cents:+g}c" if v.cents else "")
+    if isinstance(v, A.DegreePitch):
+        return f"the degree ^{v.degree}"
+    if isinstance(v, A.NameRef):
+        return f"the name '{shorten(v.name)}'"
+    if isinstance(v, A.BinOp | A.IfExpr):
+        return "an expression"
+    return _kind(v)
+
+
+def _reference_hint(what: str, v: object) -> str:
+    """Hint for a wrongly typed tuning reference: a bare number only lacks its unit."""
+    if isinstance(v, A.Number) and math.isfinite(v.value):
+        return f"write the unit: {what}: {v.value:g}hz"
+    if what == "a4":
+        return "write the frequency of A4, e.g. a4: 432hz"
+    return "write a frequency or a note name, e.g. tonic: 261.63hz or tonic: C4"
+
+
 def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if call is None:
         return IR.Tuning(kind="edo", divisions=12, reference_hz=440.0)
@@ -532,11 +558,31 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if isinstance(ref, A.Quantity) and ref.unit == "hz":
         if not bad_reference("a4", ref.value, ref.span):
             ref_hz = ref.value
+    elif ref is not None:  # a bare number, a note, `7st`, ...: used to fall back to 440 Hz (#160)
+        diags.append(
+            Diagnostic(
+                "MS210",
+                "error",
+                f"a4 expects a frequency in hz, got {_reference_kind(ref)}",
+                *ref.span,
+                _reference_hint("a4", ref),
+            )
+        )
     tonic = kw.get("tonic")
     tonic_hz: float | None = None
     if isinstance(tonic, A.Quantity) and tonic.unit == "hz":
         if not bad_reference("tonic", tonic.value, tonic.span):
             tonic_hz = tonic.value
+    elif tonic is not None and not isinstance(tonic, A.NotePitch):  # used to fall back to C4
+        diags.append(
+            Diagnostic(
+                "MS210",
+                "error",
+                f"tonic expects a frequency in hz or a note name, got {_reference_kind(tonic)}",
+                *tonic.span,
+                _reference_hint("tonic", tonic),
+            )
+        )
     fn = call.func
     try:
         if fn == "edo":

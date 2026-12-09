@@ -45,6 +45,16 @@ def test_midi_mapping_from_hz() -> None:
         plan_midi([NoteSpec(0.0, 0.1, 20000.0, 1.0)], 1000, 1000)
 
 
+@pytest.mark.parametrize("freq", [5e-324, 1e-322, 2.2e-321])
+def test_denormal_freq_is_a_plugin_param_error_not_a_math_error(freq: float) -> None:
+    """#159: below about 2.2e-321 Hz `freq / 440` underflows to 0 and plan_midi raised a raw
+    "math domain error". External IR only requires freq > 0."""
+    key, _ = freq_to_key(freq)
+    assert key < -12_000
+    with pytest.raises(PluginParamError, match="outside the MIDI key range"):
+        plan_midi([NoteSpec(0.0, 0.1, freq, 1.0)], 1000, 1000)
+
+
 def test_sequential_12edo_notes_stay_on_one_channel() -> None:
     plan = plan_midi([NoteSpec(i * 0.5, 0.4, 440.0, 1.0) for i in range(4)], 1000, 3000)
     assert set(_chs(plan, 0x90)) == {0} and set(_chs(plan, 0x80)) == {0}

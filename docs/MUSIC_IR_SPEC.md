@@ -86,7 +86,10 @@ end_beat}`. Every adapter reads it by the same rule, implemented once in
   positive finite `freq`; the standalone runtime renders such values finitely (tested down to 1e-310 Hz in
   `tests/test_language_v02.py`), and the exporters skip such a note with a warning like any other pitch outside
   MIDI keys 0..127 or written octaves 0..9 (#146; tested with the smallest subnormal, 5e-324 Hz, whose `freq / 440`
-  underflows to 0, so `export/pitch.midi_float` then takes the logarithm of `freq` itself).
+  underflows to 0, so `export/pitch.midi_float` then takes the logarithm of `freq` itself). The theory views and
+  analyses and the plugin runtime's MIDI transport use the same rule through `tuning.log2_ratio` (#159): theory
+  validation reports such a note like any other far-out pitch, and the plugin runtime rejects it with its usual
+  `PluginParamError` (outside the MIDI key range). Tested with 5e-324, 1e-322 and 2.2e-321 Hz.
 - `audio`: `start, dur, asset, offset, rate, velocity, source` — playback of a registered asset; 0.4.0 adds
   `length, slice, reverse, loop, loop_xfade, stretch, pitch, gain_db, fade_in, fade_out, fade_shape`
   (see Audio material)

@@ -18,6 +18,9 @@ from musicascript.theory import (
     ruleset_names,
     validate,
 )
+from musicascript.theory.hindustani import raga_grammar_from_track
+from musicascript.theory.posttonal import isorhythm_from_track
+from musicascript.tuning import log2_ratio
 
 CP = "common_practice.basic"
 P5 = f"{CP}.parallel_fifths"
@@ -367,3 +370,37 @@ def test_validate_scales_to_compiler_event_limit() -> None:
     elapsed = time.perf_counter() - t0
     # Measured ~0.37 s locally (common_practice 0.29 s + generic 0.08 s); ~5x CI headroom.
     assert elapsed < 2, elapsed
+
+
+# ---------------------------------------------------------------- #159 denormal external IR
+@pytest.mark.parametrize("freq", [5e-324, 1e-322, 2.2e-321])
+def test_denormal_freq_from_external_ir_does_not_crash_the_theory_tools(freq: float) -> None:
+    """#159: below about 2.2e-321 Hz `freq / reference_hz` underflows to 0 and the view raised
+    a raw "math domain error". The compiler never emits such a freq (MS240), but external IR
+    only requires freq > 0."""
+    base = piece("part a on s { at 0b: seq [A4:1b] }")
+    events = [
+        NoteEvent(start=0.0, dur=1.0, freq=freq),
+        NoteEvent(start=0.0, dur=1.0, freq=440.0),
+        NoteEvent(start=1.0, dur=1.0, freq=freq),
+    ]
+    track = base.tracks[0].model_copy(update={"events": events})
+    ir = base.model_copy(update={"tracks": [track]})
+    view = ScoreView(ir)
+    notes = view.tracks[0].notes
+    lo = min(notes, key=lambda n: n.freq)
+    assert lo.freq == freq and lo.midi < -12_000
+    assert lo.octaves_to(max(notes, key=lambda n: n.freq)) > 1000
+    for name in ("generic.ranges", CP, "common_practice.chorale"):
+        assert validate(ir, name)["ruleset"] == name
+    assert isorhythm_from_track(ir, "a")["track"] == "a"
+    assert raga_grammar_from_track(ir, "a", "yaman")["track"] == "a"
+
+
+def test_log2_ratio_is_exact_for_ordinary_values_and_finite_for_extremes() -> None:
+    import math
+
+    for f, ref in ((440.0, 440.0), (261.6255653005986, 440.0), (1e-300, 415.0), (23999.0, 1.0)):
+        assert log2_ratio(f, ref) == math.log2(f / ref)
+    assert log2_ratio(5e-324, 440.0) == -1074 - math.log2(440.0)  # f / ref underflows
+    assert log2_ratio(1e300, 5e-324) == math.log2(1e300) + 1074  # f / ref overflows

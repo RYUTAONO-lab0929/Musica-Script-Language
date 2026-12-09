@@ -64,6 +64,7 @@ from musicascript.ir.models import MusicIR, Tuning
 from musicascript.theory.core import RulesetScopeError, TheoryError
 from musicascript.theory.posttonal import check_style_scope
 from musicascript.theory.view import ScoreView, tuning_key
+from musicascript.tuning import log2_ratio
 from musicascript.tuning.intervals import as_fraction, ratio_to_cents
 
 HINDUSTANI_STYLES = frozenset(
@@ -541,7 +542,7 @@ def raga_grammar_from_track(
     durs: list[float] = []
     off_grid: list[dict[str, Any]] = []
     for n in line:
-        cents = 1200.0 * math.log2(n.freq / sa)
+        cents = 1200.0 * log2_ratio(n.freq, sa)
         octave = math.floor(cents / 1200.0 + 1e-9)
         within = cents - 1200.0 * octave
         best_k, best_d = 0, float("inf")

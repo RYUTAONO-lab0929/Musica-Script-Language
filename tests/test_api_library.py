@@ -18,7 +18,13 @@ from fastapi.testclient import TestClient
 
 from musicascript import assets
 from musicascript.api import Settings, create_app
-from musicascript.api.library import _MISSING, _lookup, _read_derived, default_evidence_dir
+from musicascript.api.library import (
+    _MISSING,
+    _lookup,
+    _read_derived,
+    default_evidence_dir,
+    evidence_refs,
+)
 from musicascript.knowledge import load_catalog
 from musicascript.knowledge.loader import builtin_pack_dir
 
@@ -210,7 +216,10 @@ def test_evidence_reports_from_the_checkout(client: TestClient) -> None:
     files = sorted((ROOT / "docs" / "evidence").glob("*.md"))
     assert body["available"] is True and body["total"] == len(files)
     hindustani = next(r for r in body["reports"] if r["id"] == "19-hindustani-raga")
-    assert hindustani["issue"] == 19
+    assert hindustani["issue"] == 19 and hindustani["dod_row"] is None
+    # named by Definition of Done row, not by issue (#236)
+    repair = next(r for r in body["reports"] if r["id"] == "10-real-llm-repair")
+    assert repair["issue"] is None and repair["dod_row"] == 10
     assert "culture.hindustani" in hindustani["profiles"]
     one = client.get("/evidence/19-hindustani-raga").json()
     assert one["text"] == (ROOT / "docs" / "evidence" / "19-hindustani-raga.md").read_text("utf-8")
@@ -240,6 +249,61 @@ def test_evidence_dir_rules(tmp_path: Path, home: Path) -> None:
         assert c.get("/profiles/composer.bach.chorales").json()["reports"] == []
     with _client(tmp_path, evidence_dir=None) as c:
         assert c.get("/evidence").json() == {"available": False, "total": 0, "reports": []}
+
+
+# The first lines of the committed reports, and of the DoD 24-28 reports of PR #237
+# (branch docs/release-readiness-dod-24-28), copied verbatim.
+EVIDENCE_TITLES = [
+    ("# Evidence: real LLM fixes compile errors (DoD #10)", None, 10),
+    ("# Evidence: DoD 24 security review", None, 24),
+    ("# Evidence: DoD 25 no critical open bugs", None, 25),
+    ("# Evidence: DoD 26 reproducible install", None, 26),
+    ("# Evidence: DoD 27 docs review", None, 27),
+    ("# Evidence: DoD 28 Issue consistency", None, 28),
+    ("# Evidence — #15 canon and fugue construction", 15, None),
+    ("# Evidence: Hindustani rāg/tāl profile and JI example (Issue #19)", 19, None),
+    ("# Evidence — #23 plugin runtime (local_only run)", 23, None),
+    ("# Evidence: multi-role composition agent, real provider (Issue #26)", 26, None),
+    ("# Evidence: real LLM composition (Issue #9)", 9, None),
+    ("# Evidence: DoD 12 (Issue #200)", 200, 12),
+    ("# Evidence: a C#4 pedal and an F# drone", None, None),
+    ("# Evidence: no reference at all", None, None),
+]
+
+
+@pytest.mark.parametrize(("title", "issue", "dod_row"), EVIDENCE_TITLES)
+def test_evidence_refs_come_from_the_title(
+    title: str, issue: int | None, dod_row: int | None
+) -> None:
+    assert evidence_refs(title) == (issue, dod_row)
+
+
+def test_evidence_refs_ignore_the_file_name(tmp_path: Path, home: Path) -> None:
+    ev = tmp_path / "ev"
+    ev.mkdir()
+    (ev / "24-security-review.md").write_text(
+        "# Evidence: DoD 24 security review\n\n"
+        "The number in the file name is the Definition of Done row, not an issue number.\n"
+    )
+    (ev / "19-hindustani-raga.md").write_text(
+        "# Evidence: Hindustani rāg/tāl profile and JI example (Issue #19)\n"
+    )
+    (ev / "31-notes.md").write_text("# Evidence: listening notes\n\nsee #77 in the body\n")
+    with _client(tmp_path, evidence_dir=ev) as c:
+        body = c.get("/evidence").json()
+        refs = {r["id"]: (r["issue"], r["dod_row"]) for r in body["reports"]}
+        assert refs == {
+            "24-security-review": (None, 24),
+            "19-hindustani-raga": (19, None),
+            "31-notes": (None, None),
+        }
+        assert [r["id"] for r in body["reports"]] == [
+            "19-hindustani-raga",
+            "24-security-review",
+            "31-notes",
+        ]
+        one = c.get("/evidence/24-security-review").json()
+        assert one["issue"] is None and one["dod_row"] == 24
 
 
 # ---------------------------------------------------------------- system diagnostics

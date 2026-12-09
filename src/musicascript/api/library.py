@@ -33,6 +33,15 @@ MAX_DERIVED_BYTES = 4 * 1024**2
 EVIDENCE_ID_RE = re.compile(r"^[0-9]{1,5}-[a-z0-9][a-z0-9-]{0,80}$")
 MAX_EVIDENCE_BYTES = 256 * 1024
 MAX_EVIDENCE_FILES = 500
+# What an evidence report refers to is read from its title (the first line, the `# ` heading),
+# never from the file name: the leading number of `<n>-<slug>.md` is sometimes an issue and
+# sometimes a Definition of Done row (#236).
+#   `DoD <n>` / `DoD #<n>`  -> dod_row = n   ("# Evidence: DoD 24 security review")
+#   `#<n>` anywhere else     -> issue = n     ("# Evidence: ... (Issue #19)")
+# The DoD reference is taken out before the issue search, so `DoD #10` is never issue 10.
+# A title with neither gives null for both.
+EVIDENCE_DOD_REF_RE = re.compile(r"\bDoD\s*#?\s*([0-9]{1,4})\b", re.IGNORECASE)
+EVIDENCE_ISSUE_REF_RE = re.compile(r"(?<![\w#&])#([0-9]{1,6})\b")
 
 
 def default_evidence_dir() -> Path | None:
@@ -50,6 +59,7 @@ class EvidenceReport:
     id: str
     title: str
     issue: int | None
+    dod_row: int | None
     bytes: int
     text: str
 
@@ -270,6 +280,7 @@ class Library:
                     "id": r.id,
                     "title": r.title,
                     "issue": r.issue,
+                    "dod_row": r.dod_row,
                     "bytes": r.bytes,
                     "profiles": [pid for pid in ids if r.id in self._mentions(pid)],
                 }
@@ -284,6 +295,7 @@ class Library:
                     "id": r.id,
                     "title": r.title,
                     "issue": r.issue,
+                    "dod_row": r.dod_row,
                     "bytes": r.bytes,
                     "text": self._content(r.text),
                 }
@@ -348,7 +360,16 @@ def _load_reports(d: Path | None) -> list[EvidenceReport]:
             continue
         first = text.lstrip().splitlines()[0] if text.strip() else rid
         title = first.lstrip("#").strip()[:300] or rid
-        num = re.match(r"^([0-9]+)-", rid)
-        out.append(EvidenceReport(rid, title, int(num.group(1)) if num else None, st.st_size, text))
-    out.sort(key=lambda r: (r.issue or 0, r.id))
+        issue, dod_row = evidence_refs(title)
+        out.append(EvidenceReport(rid, title, issue, dod_row, st.st_size, text))
+    # Display order only (the leading number of the id), not an attribution.
+    out.sort(key=lambda r: (int(r.id.split("-", 1)[0]), r.id))
     return out
+
+
+def evidence_refs(title: str) -> tuple[int | None, int | None]:
+    """(issue, dod_row) named by an evidence report's title; see EVIDENCE_DOD_REF_RE."""
+    dod = EVIDENCE_DOD_REF_RE.search(title)
+    rest = EVIDENCE_DOD_REF_RE.sub(" ", title)
+    issue = EVIDENCE_ISSUE_REF_RE.search(rest)
+    return (int(issue.group(1)) if issue else None, int(dod.group(1)) if dod else None)

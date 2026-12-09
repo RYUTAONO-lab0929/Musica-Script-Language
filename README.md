@@ -4,9 +4,10 @@
 AI agents program musical thought, compositional principles, tuning, sound design and space — and
 render the result to real audio without depending on MIDI or any particular DAW.
 
-> Status: **v0.1 vertical slice** (pre-release). Text → AST → Music IR → audio works end-to-end with the
-> built-in DSP runtime. Theory engine, composer profiles, plugin/Ableton runtimes and UI are in progress —
-> see [ROADMAP](docs/ROADMAP.md) and the GitHub Issues.
+> Status: **pre-release** (v1.0.0 is not released yet). Text → AST → Music IR → audio works end-to-end with the
+> built-in DSP runtime, together with the theory engine, six knowledge profiles, exports, the AI agents, the local API
+> and the UI. Commercial plugins on a real machine and the Ableton Live link are not verified yet. See
+> [Definition of Done](docs/DEFINITION_OF_DONE.md), [ROADMAP](docs/ROADMAP.md) and the GitHub Issues.
 
 ## What works today (verified by tests)
 
@@ -32,6 +33,14 @@ uv run pytest
 ```
 
 Requires [uv](https://docs.astral.sh/uv/) and libsndfile (bundled with the `soundfile` wheel on macOS).
+`musica check` prints nothing and exits 0 when the file has no diagnostics.
+
+The UI (optional) needs Node.js 22 or newer and pnpm; see [ui/README.md](ui/README.md):
+
+```bash
+uv run musica serve                       # local API on http://127.0.0.1:8765
+cd ui && pnpm install && pnpm dev         # Studio on http://127.0.0.1:3000
+```
 
 ## A taste of the language
 
@@ -65,10 +74,21 @@ piece "Hello, MusicaScript" {
 | `musica compile FILE [-o ir.json]` | emit Music IR |
 | `musica render FILE -o out.wav [--stems DIR] [--report r.json]` | render with the standalone runtime |
 | `musica export FILE [--format midi,musicxml,mei,pdf,report] -o DIR` | symbolic exports + provenance report (electronic pieces skip score/MIDI with a reason; PDF only via an installed MuseScore/LilyPond) |
-| `musica analyze out.wav` | measure rendered audio |
+| `musica analyze out.wav [--v2] [--png spec.png]` | measure rendered audio (`--v2` adds BS.1770 loudness/LRA and structure; `--png` writes a spectrogram) |
 | `musica fmt FILE [-w]` | format source |
 | `musica compose "PROMPT" -o DIR [--provider claude-code]` | natural language → MusicaScript → WAV |
 | `musica repair FILE -o DIR [--provider claude-code]` | AI fixes a draft that does not compile → WAV |
+| `musica compose-team "PROMPT" -o DIR [--profile ID]` | multi-role AI agent (historian … critic) → MusicaScript → WAV |
+| `musica validate FILE --ruleset NAME [--json]` | check `.msc` or `.ir.json` against a theory ruleset |
+| `musica schema [-o FILE]` | print or write the Music IR JSON Schema |
+| `musica profiles list\|show\|validate` | composer / period / culture knowledge profiles |
+| `musica assets scan\|list\|show\|analyze\|search\|vocabulary` | local asset registry (read-only scan of allow-listed roots) |
+| `musica plugins params\|discover` | VST3/AU plugin runtime (local only) |
+| `musica corpus index\|query\|show\|stats` | local index over external corpora (read-only) |
+| `musica ref list\|show\|new\|add-item\|build\|export-obsidian` | reference dossiers |
+| `musica serve [--allow-provider P] [--allow-origin ORIGIN]` | local HTTP API for the UI (loopback only) |
+
+`musica --help` and `musica COMMAND --help` list every option.
 
 ## Documentation
 

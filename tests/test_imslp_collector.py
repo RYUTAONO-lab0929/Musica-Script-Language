@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import gzip
 import http.client
 import io
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from musicascript.datasets.imslp import __main__ as imslp_cli
 from musicascript.datasets.imslp import collector as collector_mod
 from musicascript.datasets.imslp import storage as storage_mod
 from musicascript.datasets.imslp.collector import CollectorConfig, collect, store_file
@@ -927,3 +929,171 @@ def test_download_server_errors_in_a_row_stop_the_run(tmp_path: Path) -> None:
         collector_mod._downloads(client, g, con, cfg)
     statuses = [r[0] for r in con.execute("SELECT status FROM files ORDER BY id")]
     assert statuses == ["failed", "failed", "failed", "metadata"]
+
+
+# --- issue #52: CLI storage errors, absent pages, quarantine race -------------------------
+
+
+def test_cli_rejects_root_outside_volumes_without_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for cmd in (["status"], ["verify"], ["collect", "--composer", "X"]):
+        assert imslp_cli.main(["--root", str(tmp_path), *cmd]) == imslp_cli.EXIT_STORAGE
+        err = capsys.readouterr().err
+        assert err.startswith("error: storage root") and "/Volumes/<volume>" in err
+        assert "Traceback" not in err
+    assert not (tmp_path / "imslp_state.sqlite3").exists()  # nothing written
+
+
+def test_cli_reports_unconfirmed_external_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(root: Path) -> StorageGuard:  # what StorageGuard does when diskutil fails
+        raise ValueError("could not confirm /Volumes/X is external (diskutil)")
+
+    monkeypatch.setattr(imslp_cli, "StorageGuard", refuse)
+    rc = imslp_cli.main(["--root", "/Volumes/X/IMSLP", "import-file", "a.pdf", "--file-name", "a"])
+    assert rc == imslp_cli.EXIT_STORAGE
+    assert "could not confirm /Volumes/X is external" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("cmd", [["status"], ["collect", "--composer", "X"]])
+def test_cli_reports_unavailable_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cmd: list[str],
+) -> None:
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda root: guard(tmp_path / "gone"))
+    assert imslp_cli.main(["--root", "/Volumes/X/IMSLP", *cmd]) == imslp_cli.EXIT_STORAGE
+    err = capsys.readouterr().err
+    assert "storage root missing" in err and "Traceback" not in err
+
+
+def test_cli_status_with_injected_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda root: guard(tmp_path))
+    assert imslp_cli.main(["--root", "/Volumes/X/IMSLP", "status"]) == 0
+    assert json.loads(capsys.readouterr().out)["works_parsed"] == 0
+
+
+def test_pages_absent_from_response_are_not_cached(tmp_path: Path) -> None:
+    """A requested page id the response leaves out entirely is incomplete, not cacheable."""
+    fake = FakeIMSLP()
+    absent = [True]
+
+    def drops_page_2(
+        req: urllib.request.Request, timeout: float
+    ) -> tuple[int, dict[str, str], bytes]:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query))
+        if "pageids" in q and absent[0]:
+            fake.calls.append(req.full_url)
+            pages: dict[str, object] = {}
+            if "1" in q["pageids"].split("|"):
+                pages["1"] = {"pageid": 1, "title": "P1", "revisions": [{"revid": 9, "*": WORK}]}
+            return 200, {}, json.dumps({"query": {"pages": pages}}).encode()
+        return fake(req, timeout)
+
+    cfg = CollectorConfig(root=tmp_path, composers=["X"], max_works=None)
+    client = make_client(tmp_path, fake, [])
+    client.transport = drops_page_2
+    s = collect(cfg, client=client, guard=guard(tmp_path))
+    assert (s["works_parsed"], s["works_missing"], s["works_listed_pending"]) == (1, 0, 1)
+    assert sum("pageids" in u for u in fake.calls) == 2  # batch, then page 2 alone
+    assert collector_mod._incomplete_pages({"query": {"pages": {}}}, [2]) == {2}
+    absent[0] = False
+    before = sum("pageids" in u for u in fake.calls)
+    client = make_client(tmp_path, fake, [])
+    client.transport = drops_page_2
+    s = collect(cfg, client=client, guard=guard(tmp_path))
+    assert (s["works_parsed"], s["works_missing"], s["works_listed_pending"]) == (2, 0, 0)
+    assert sum("pageids" in u for u in fake.calls) == before + 1  # asked again, not from cache
+
+
+def test_store_lock_blocks_quarantine_of_in_progress_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writer A is still copying into the blob (O_EXCL-copy fallback) while B stores it."""
+    g, con, fid, src = _file_row(tmp_path)
+    blob = _blob(tmp_path)
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(PDF[:10])  # A's partial copy: wrong hash, no row references it yet
+    monkeypatch.setattr(collector_mod, "STORE_LOCK_WAIT_S", 0.0)
+    with collector_mod._store_lock(tmp_path):  # A holds the lock while it copies
+        with pytest.raises(CollectorStopped, match="another process is writing"):
+            store_file(g, con, fid, src, "imported")
+        assert blob.read_bytes() == PDF[:10]  # B did not touch A's copy
+        assert not (tmp_path / "quarantine").exists()
+        blob.write_bytes(PDF)  # A finishes
+    assert store_file(g, con, fid, src, "imported") == "duplicate"
+    assert not (tmp_path / "quarantine").exists()
+
+
+def test_store_lock_flock_is_exclusive_and_released(tmp_path: Path) -> None:
+    slept: list[float] = []
+    fd = os.open(tmp_path / collector_mod.STORE_LOCK, os.O_CREAT | os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)  # another holder (separate open file)
+        with pytest.raises(CollectorStopped):
+            with collector_mod._store_lock(tmp_path, wait_s=1.0, poll_s=0.25, sleep=slept.append):
+                pass
+        assert slept  # it waited before giving up
+    finally:
+        os.close(fd)
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):
+        pass
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):  # released on exit
+        pass
+
+
+def test_store_lock_marker_fallback_without_flock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_flock(fd: int, op: int) -> None:
+        raise OSError(errno.ENOTSUP, "Operation not supported")  # e.g. some exFAT/FAT setups
+
+    monkeypatch.setattr(collector_mod.fcntl, "flock", no_flock)
+    marker = tmp_path / collector_mod.STORE_LOCK_MARKER
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):
+        assert marker.exists()
+        with pytest.raises(CollectorStopped, match="remove that file"):
+            with collector_mod._store_lock(tmp_path, wait_s=0.0):
+                pass
+        assert marker.exists()  # the failed attempt does not release the holder's marker
+    assert not marker.exists()
+    g, con, fid, src = _file_row(tmp_path)
+    marker.write_text("pid 1\n")  # stale marker after a crash: fail closed, never break it
+    monkeypatch.setattr(collector_mod, "STORE_LOCK_WAIT_S", 0.0)
+    with pytest.raises(CollectorStopped):
+        store_file(g, con, fid, src, "imported")
+    assert not _blob(tmp_path).exists()
+    marker.unlink()
+    assert store_file(g, con, fid, src, "imported") == "stored"
+
+
+def test_quarantine_without_rename_excl_never_overwrites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_rename_excl(monkeypatch)
+
+    class FixedClock:
+        @staticmethod
+        def now(tz: object) -> object:
+            import datetime as dt
+
+            return dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+
+    monkeypatch.setattr(collector_mod, "datetime", FixedClock)
+    qdir = tmp_path / "quarantine"
+    qdir.mkdir()
+    taken = qdir / "b.pdf.20260101T000000.0"
+    taken.write_bytes(b"earlier")  # e.g. quarantined by another process this second
+    blob = tmp_path / "b.pdf"
+    blob.write_bytes(b"bad")
+    moved = collector_mod._quarantine(tmp_path, blob)
+    assert moved.name == "b.pdf.20260101T000000.1" and moved.read_bytes() == b"bad"
+    assert taken.read_bytes() == b"earlier" and not blob.exists()
+    with pytest.raises(FileNotFoundError):  # blob already gone: no empty placeholder left
+        collector_mod._quarantine(tmp_path, blob)
+    assert sorted(p.name for p in qdir.iterdir()) == [taken.name, moved.name]

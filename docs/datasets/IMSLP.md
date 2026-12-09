@@ -69,6 +69,7 @@ SQLite database is closed on every exit path.
   files/<sha256[:2]>/<sha256>.<ext>   # content-addressed files (manual imports only)
   incoming/             # temporary
   quarantine/           # bad unreferenced blobs moved aside (never deleted)
+  store.lock            # flock()ed while a blob is published or quarantined
   logs/collector-YYYYMMDD.log
 ```
 
@@ -83,7 +84,16 @@ blob fails verification, only that just-created blob is removed.
 
 A pre-existing blob with wrong content is never deleted: if a file row references it, it is
 reported and left untouched; if nothing references it (e.g. a partial copy left by a crash),
-it is moved to `<root>/quarantine/` and the good copy is stored. `verify` re-hashes every
+it is moved to `<root>/quarantine/` and the good copy is stored. Checking, quarantining,
+publishing and re-verifying a blob all happen while holding an exclusive lock on the storage
+root, so a concurrent `collect` or `import-file` never mistakes another writer's in-progress
+copy (the `O_EXCL`-copy path) for a bad blob, and never moves aside a good blob published after
+it looked. The lock is `flock()` on `<root>/store.lock` (released by the kernel if the process
+dies); on a volume without `flock()` an `O_CREAT|O_EXCL` marker `<root>/store.lock.excl` is used
+instead. A writer waits up to 10 minutes for the lock and then stops safely. A crash can leave
+the marker behind; the error then names it, and it must be removed by hand once no other
+collector or import is running. Quarantine targets are reserved without overwriting
+(`RENAME_EXCL`, else an `O_EXCL` placeholder that the rename replaces). `verify` re-hashes every
 referenced blob and also reports orphans (anything under `files/` no row references, including
 leftover `.part-*` files) and blobs whose content hash does not match their name.
 
@@ -97,9 +107,9 @@ only for rows whose `parser_version` differs from the current parser.
 - works: title, opus/catalogue number, composition year, instrumentation, genre/tags, piece
   style, key, language, source URL, revision id, status (`listed` / `parsed` / `redirect` /
   `missing` — only pages the API flags `missing`/`invalid`), parser version. Pages returned
-  without content because the API response size limit was hit stay `listed`: they are asked for
-  again in smaller requests in the same run, and such incomplete responses are never cached, so
-  a later run retries them
+  without content because the API response size limit was hit, and requested pages absent from
+  the response altogether, stay `listed`: they are asked for again in smaller requests in the
+  same run, and such incomplete responses are never cached, so a later run retries them
 - files: kind (`score` / `recording` / `midi` / `other`), file name, section, description,
   edition (publisher information), editor, arranger, image type, performers, recording year
   (only when a recording/year field exists), licence, notes, format, MIME, size, IMSLP SHA-1,
@@ -119,6 +129,11 @@ python -m musicascript.datasets.imslp --root ... verify
 # a file a person downloaded from IMSLP in a browser (after accepting the disclaimer):
 python -m musicascript.datasets.imslp --root ... import-file ~/Downloads/X.pdf --file-name X.pdf
 ```
+
+If the storage root is rejected (not under `/Volumes/<volume>`, an internal disk, diskutil
+cannot confirm the volume is external) or unavailable (not mounted, root missing, free space
+below the reserve), every command prints a one-line `error: storage root ... is not usable: ...`
+to stderr and exits with status 3, without a traceback.
 
 `import-file` rejects the file unless its size and SHA-1 match IMSLP's metadata and it passes a
 format check (PDF header and `%%EOF`, MIDI `MThd`, audio decodable to the last block via

@@ -90,6 +90,14 @@ piece "Hello, MusicaScript" {
 
 `musica --help` and `musica COMMAND --help` list every option.
 
+**AI providers and cost.** `compose` and `repair` default to `--provider auto`, which never uses a paid
+API: it picks `claude-code` (the local `claude` CLI, counted against your own Claude plan) when it is
+installed, and otherwise the non-AI `rule-based` fallback. The paid APIs `anthropic` and `openai` (billed
+to `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) run only when you name them, e.g. `--provider anthropic`; if a
+key is set but `auto` leaves it unused, one line on stderr says so. `compose-team` defaults to the
+non-AI `scripted-fake` dry run. The HTTP server never accepts `auto`, and enables an AI provider only
+when started with `musica serve --allow-provider NAME`.
+
 ## Documentation
 
 [Product spec](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Language](docs/LANGUAGE_SPEC.md) ·

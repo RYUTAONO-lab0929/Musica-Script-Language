@@ -899,4 +899,77 @@ describe('a superseded /analyze (#170)', () => {
     expect(api.analyze).toHaveBeenCalledTimes(1)
     expect(s.state.output?.spectrogramError).toBe('job is running, not completed')
   })
+
+  describe('retrySpectrogram (#174)', () => {
+    const ID = 'b'.repeat(32)
+    async function failed(analyze: Api['analyze']) {
+      const s = createStudio(fakeApi({ analyze }), { pollIntervalMs: 0 })
+      await s.loadJob(withMix(ID), false)
+      expect(s.state.output?.spectrogramError).not.toBeNull()
+      return s
+    }
+
+    it('re-runs analyze for the shown output and clears the error', async () => {
+      let n = 0
+      const analyze = vi.fn(() => (++n <= 2 ? Promise.reject(superseded()) : Promise.resolve(answer(ID))))
+      const s = await failed(analyze)
+      expect(analyze).toHaveBeenCalledTimes(2) // the first try and analyzeShown's own retry
+      await s.retrySpectrogram()
+      expect(analyze).toHaveBeenCalledTimes(3)
+      expect(analyze).toHaveBeenLastCalledWith(ID)
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+      expect(s.state.output?.spectrogramError).toBeNull()
+      expect(s.state.spectrogramRetrying).toBe(false)
+    })
+
+    it('shows the new error when it fails again', async () => {
+      const analyze = vi.fn(() => Promise.reject(new ApiError('boom', 500)))
+      const s = await failed(analyze)
+      await s.retrySpectrogram()
+      expect(analyze).toHaveBeenCalledTimes(2)
+      expect(s.state.output?.spectrogramError).toBe('boom')
+      expect(s.state.spectrogramRetrying).toBe(false)
+    })
+
+    it('runs one request at a time', async () => {
+      const pending = deferred<Answer>()
+      let n = 0
+      const analyze = vi.fn(() => (++n === 1 ? Promise.reject(new ApiError('boom', 500)) : pending.promise))
+      const s = await failed(analyze)
+      const first = s.retrySpectrogram()
+      expect(s.state.spectrogramRetrying).toBe(true)
+      expect(s.state.output?.spectrogramError).toBeNull() // cleared while it runs
+      await s.retrySpectrogram() // ignored
+      expect(analyze).toHaveBeenCalledTimes(2)
+      pending.resolve(answer(ID))
+      await first
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+    })
+
+    it('does nothing without an error or without an output', async () => {
+      const analyze = vi.fn(async () => answer(ID))
+      const s = createStudio(fakeApi({ analyze }), { pollIntervalMs: 0 })
+      await s.retrySpectrogram()
+      await s.loadJob(withMix(ID), false)
+      await s.retrySpectrogram()
+      expect(analyze).toHaveBeenCalledTimes(1)
+    })
+
+    it('drops the answer when another output replaced the one being retried', async () => {
+      const pending = deferred<Answer>()
+      let n = 0
+      const analyze = vi.fn((id: string) => {
+        if (id !== ID) return Promise.resolve(answer(id))
+        return ++n === 1 ? Promise.reject(new ApiError('boom', 500)) : pending.promise
+      })
+      const s = await failed(analyze)
+      const retrying = s.retrySpectrogram()
+      await s.loadJob(withMix('c'.repeat(32)), false)
+      pending.reject(superseded())
+      await retrying
+      expect(s.state.output?.jobId).toBe('c'.repeat(32))
+      expect(s.state.output?.spectrogramError).toBeNull()
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+    })
+  })
 })

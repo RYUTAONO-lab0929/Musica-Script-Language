@@ -94,6 +94,8 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
      *  show the same job (#134, #149). It ends with the source swap: the job's IR and spectrogram
      *  may still be loading, and a later job simply replaces that output (#149). */
     opening: false,
+    /** True while the shown output's spectrogram is being fetched again (retrySpectrogram). */
+    spectrogramRetrying: false,
   })
 
   let checkTimer: ReturnType<typeof setTimeout> | null = null
@@ -407,15 +409,35 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       shown.irError = 'this job has no Music IR file'
     }
     if (files?.mix) {
-      tasks.push(
-        // another view's /analyze can supersede this one: retry while it is still shown (#170)
-        analyzeShown(() => api.analyze(job.id), () => state.output === shown).then(
-          (a) => { if (a) shown.spectrogram = markRaw(a.spectrogram) },
-          (e) => { shown.spectrogramError = message(e) },
-        ),
-      )
+      tasks.push(fetchSpectrogram(shown))
     }
     return { swap, rest: Promise.all(tasks) }
+  }
+
+  /** Fetch the spectrogram of `shown` (a reactive output) and store it, or the error, on it.
+   *  Another view's /analyze can supersede this one: it is retried while `shown` is still the
+   *  output on screen (#170). Never rejects. */
+  function fetchSpectrogram(shown: LoadedOutput): Promise<void> {
+    return analyzeShown(() => api.analyze(shown.jobId), () => state.output === shown).then(
+      (a) => { if (a) shown.spectrogram = markRaw(a.spectrogram) },
+      (e) => { shown.spectrogramError = message(e) },
+    )
+  }
+
+  /** Run the spectrogram request again for the output that is shown now (#174). Does nothing
+   *  unless that request failed, or while a retry is already running. The error is cleared
+   *  while it runs; if the output is replaced meanwhile, the answer is dropped (analyzeShown). */
+  async function retrySpectrogram() {
+    const shown = state.output
+    if (!shown?.mixUrl || !shown.spectrogramError || state.spectrogramRetrying) return
+    shown.spectrogramError = null
+    state.spectrogramRetrying = true
+    try {
+      await fetchSpectrogram(shown)
+    }
+    finally {
+      state.spectrogramRetrying = false
+    }
   }
 
   /** Show a past job and put its source in the editor. Refused while a job runs (its result
@@ -492,6 +514,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     cancel,
     loadJob,
     openHistoryItem,
+    retrySpectrogram,
     hasUnsavedSource,
     refreshHistory,
     revealLine,

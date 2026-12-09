@@ -225,6 +225,7 @@ test('#149: the job panel shows the warnings the renderer reported for this test
 })
 
 test('#170: a superseded /analyze of the shown job is retried, not reported', async ({ page }) => {
+  const violations = cspViolations(page)
   // The first /analyze answers 409 "superseded" (as when the Analysis view asks for another job
   // while this one runs); the retry reaches the real backend.
   let superseded = 0
@@ -248,4 +249,5 @@ test('#170: a superseded /analyze of the shown job is retried, not reported', as
   await expect(page.getByTestId('spectrogram')).toBeVisible()
   expect(superseded).toBe(1)
   await expect(page.getByText(/superseded/)).toHaveCount(0)
+  expect(violations).toEqual([])
 })

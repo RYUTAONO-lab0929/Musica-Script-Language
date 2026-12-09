@@ -41,6 +41,7 @@ from musicascript.theory import (
     isorhythm_from_track,
     modes,
     normal_form,
+    normalize_style,
     pitch_classes,
     prime_form,
     rhythm,
@@ -66,6 +67,12 @@ class ToolRef:
     description: str
     tunings: frozenset[str] | None = None
     styles: frozenset[str] | None = None
+
+    def __post_init__(self) -> None:
+        # Same canonical tags as `Ruleset.styles`, so a profile tag is compared the same way
+        # whether it is checked against a ruleset or an analysis tool.
+        if self.styles is not None:
+            object.__setattr__(self, "styles", frozenset(normalize_style(t) for t in self.styles))
 
 
 _EDO12 = frozenset({"edo12"})

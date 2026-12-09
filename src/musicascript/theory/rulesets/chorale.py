@@ -268,6 +268,7 @@ def _range_for(meta: dict[str, ParamValue], track: str) -> tuple[float, float, s
 def _voice_range(view: ScoreView) -> list[Violation]:
     out: list[Violation] = []
     ref = view.ir.tuning.reference_hz
+    ref_label = view.ir.tuning.reference_label.strip()
     for t in view.tracks:
         rng = _range_for(view.meta, t.id)
         if rng is None:
@@ -291,8 +292,8 @@ def _voice_range(view: ScoreView) -> list[Violation]:
                     kind="soft",
                     location=n.location(),
                     reason=(
-                        f"{midi_name(n.midi)} ({n.freq:.2f} Hz, A4 = {ref:g} Hz) in '{t.id}' "
-                        f"is {side} the range {bounds} ({src})"
+                        f"{midi_name(n.midi)} ({n.freq:.2f} Hz, {ref_label} = {ref:g} Hz) "
+                        f"in '{t.id}' is {side} the range {bounds} ({src})"
                     ),
                     fix_candidates=(
                         "transpose the note by an octave into the range",

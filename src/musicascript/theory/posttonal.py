@@ -24,7 +24,7 @@ from fractions import Fraction
 from typing import Any
 
 from musicascript.ir.models import MusicIR
-from musicascript.theory.core import RulesetScopeError, normalize_style
+from musicascript.theory.core import RulesetScopeError, style_in_scope, style_scope_hint
 from musicascript.theory.pcset import pc_of_note
 from musicascript.theory.rhythm import IsoEvent, IsorhythmAnalysis, detect_isorhythm
 from musicascript.theory.view import ScoreView, tuning_key
@@ -42,9 +42,10 @@ def check_style_scope(ir: MusicIR, styles: frozenset[str], what: str) -> None:
     A piece that declares no `meta.style` is accepted (the caller chose the tool).
     """
     style = ir.meta.get("style")
-    if style is not None and normalize_style(style) not in styles:
+    if not style_in_scope(style, styles):
         raise RulesetScopeError(
-            f"{what} is scoped to styles {sorted(styles)}, but the piece declares style {style!r}"
+            f"{what} is scoped to styles {sorted(styles)}, but the piece declares style "
+            f"{style!r}{style_scope_hint(style)}"
         )
 
 
@@ -56,7 +57,9 @@ def pitch_classes(ir: MusicIR, track: str) -> list[int]:
             f"12-tone pitch classes need a 12-EDO piece; this piece uses {tk}. "
             "Use pcset functions with modulus=<n> on integer steps of the piece's own EDO."
         )
-    return [pc_of_note(n) for n in ScoreView(ir).track(track).notes]
+    view = ScoreView(ir)
+    view.require_reference()
+    return [pc_of_note(n) for n in view.track(track).notes]
 
 
 def isorhythm_from_track(ir: MusicIR, track: str, *, scaled: bool = True) -> dict[str, Any]:

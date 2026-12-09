@@ -12,9 +12,10 @@ from musicascript.theory.core import (
     RulesetScopeError,
     Violation,
     is_allowed,
-    normalize_style,
     parse_allow,
     rule_applies,
+    style_in_scope,
+    style_scope_hint,
 )
 from musicascript.theory.view import GRID_TOLERANCE_CENTS, ScoreView, tuning_key
 
@@ -30,12 +31,11 @@ def check_scope(ir: MusicIR, ruleset: Ruleset) -> None:
             f"but the piece uses {key}; choose a ruleset declared for this tuning"
         )
     style = ir.meta.get("style")
-    if ruleset.styles is not None and style is not None:
-        if normalize_style(style) not in ruleset.styles:
-            raise RulesetScopeError(
-                f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
-                f"but the piece declares style {style!r}"
-            )
+    if ruleset.styles is not None and not style_in_scope(style, ruleset.styles):
+        raise RulesetScopeError(
+            f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
+            f"but the piece declares style {style!r}{style_scope_hint(style)}"
+        )
 
 
 def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
@@ -66,7 +66,7 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
         counts["excepted" if v.excepted else v.kind] += 1
     not_analysed = _not_analysed(view) if rs.uses_12edo else []
     counts["not_analysed"] = len(not_analysed)
-    return {
+    report: dict[str, Any] = {
         "report_version": REPORT_VERSION,
         "piece": ir.title,
         "ruleset": rs.name,
@@ -88,6 +88,10 @@ def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:
         "violations": [v.to_dict() for v in found],
         "not_analysed": not_analysed,
     }
+    if rs.uses_12edo and view.reference_problem is not None:
+        # only present when there is something to say, so existing reports are unchanged
+        report["diagnostics"] = [{"severity": "info", "reason": view.reference_problem}]
+    return report
 
 
 def _not_analysed(view: ScoreView) -> list[dict[str, Any]]:

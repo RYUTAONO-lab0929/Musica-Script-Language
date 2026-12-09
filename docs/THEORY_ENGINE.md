@@ -30,8 +30,25 @@ Before any rule runs, `validate()` refuses (raises `RulesetScopeError`) when:
   just-intonation piece), or
 - the ruleset declares `styles`, the piece sets `meta.style`, and that tag is not in scope.
 
-Style tags are normalised before comparison (`"Common-Practice"` → `common_practice`);
-`Rule.scope` and `Ruleset.styles` are normalised the same way at construction.
+**Style tags** (`normalize_style`, `style_tags`, `style_in_scope` in `theory.core`):
+
+- A tag is compared in canonical form: lower case, runs of spaces / `-` / `_` folded to one
+  `_` (`"Common Practice"`, `"common-practice"`, `"COMMON__practice"` → `common_practice`).
+  `Rule.scope`, `Ruleset.styles`, the analysis-tool scopes of the knowledge bindings and a
+  knowledge profile's `scope.styles` (`twelve-tone` = `twelve_tone`) are normalised the
+  same way.
+- A style may be one string or a list/tuple of tags (`["Baroque", "common practice"]`, as a
+  Python caller or a `style=` argument passes it). A list is in scope only if **every** tag is
+  in scope — `["baroque", "serial"]` is refused by common-practice rulesets — the same subset
+  rule the knowledge loader applies to profiles. One-tag lists behave like the string.
+- An empty list declares a style without naming one and is refused by every style-scoped
+  ruleset or tool, with a hint to pass the tag as a string. In a `.msc` file this is what
+  `meta { style: ["baroque"] }` currently produces: the compiler keeps only numbers in `meta`
+  lists (and the IR's `meta` cannot hold a list of strings); write `style: "baroque"`.
+- Fugue and canon construction write the style into the generated IR's `meta.style`, which
+  holds one string: a single tag is written as is, several tags (all common-practice tags,
+  since anything else is refused) are written as `common_practice`.
+
 This is how "Baroque rules are not applied to modern music" is enforced: a refusal, not a
 silently misleading report. If `meta.style` is absent, only the tuning gate applies.
 
@@ -39,13 +56,47 @@ silently misleading report. If `meta.style` is absent, only the tuning gate appl
 
 Built from Music IR: per track, note events sorted by onset; pitch as frequency (Hz) plus a
 *derived* nearest 12-EDO step (MIDI numbering, computed relative to the piece's own
-`tuning.reference_hz`, so `edo(12, a4: 415hz)` still names its A4 as 69) and its cents
-deviation. The 12-EDO derivations may only be used by rulesets with `uses_12edo=True`, which
-must declare `tunings={"edo12"}` (checked at construction).
+`tuning.reference_hz` **and `tuning.reference_label`**: `edo(12, a4: 415hz)` still names its
+A4 as 69, and a hand-written IR with `reference_label: "C4"` names its `reference_hz` as 60)
+and its cents deviation. The label is a spelled note (`A4`, `C4`, `Bb3`, `F#5`; the letter
+may be lower case, `a4`). It is read on every tuning (on `edo19` a `C4` label also gives 60),
+but only 12-EDO rulesets use the derived steps. Note names in reasons, roman numerals and
+pitch classes follow the label, and the `voice_range` reason names the reference as
+`<label> = <Hz>`.
+
+A label that is not a note name (`""`, `"A"`, `"A10"`, `"concert A"`) never stops analysis:
+the steps then assume `reference_hz` is A4 (MIDI 69). On a 12-EDO piece
+`ScoreView.reference_problem` says so, a 12-EDO ruleset's report carries it as one
+`diagnostics` entry (severity `info`; the key is present only then), and the APIs whose
+result *is* pitch classes or note names (`analyze_harmony`, `pitch_classes`,
+`fugue.subject_from_track`) raise `TheoryError` instead of guessing. Interval rules
+(parallels, crossing, spacing, overlap) and `generic.ranges` do not depend on the label;
+`leading_tone`, `row_adherence` and the conventional SATB `voice_range` do, which is what
+the diagnostic warns about.
+
+The 12-EDO derivations may only be used by rulesets with `uses_12edo=True`, which must
+declare `tunings={"edo12"}` (checked at construction).
 
 Inside a 12-EDO piece, notes more than **10 cents** off the grid (`C5+49c`, `530hz`, ...) are
 never rounded into 12-EDO: `ScoreView.grid_slices` excludes them, and the report lists them
 under `not_analysed` (severity `info`, with location and cents deviation).
+
+### Off-grid notes between grid notes
+
+An off-grid note is never rounded, but what it does to the grid notes *around* it depends on
+what each rule compares (decided in #41):
+
+| Rules | What they compare | Off-grid note in between |
+|---|---|---|
+| `parallel_fifths` / `parallel_octaves` / `contrary_parallels` (basic, chorale), chorale `overlap` | motion of two voices between consecutive common sonorities | **breaks the chain**: the voice pair is not compared across it. The rules judge how the voices *moved*; through a microtone the motion between the grid notes is not the motion that was heard, and the 12-EDO rules cannot classify the microtone itself. (A rest does not break the chain: parallels across a rest are flagged, see below.) |
+| chorale `leading_tone`, roman numerals | adjacent onsets | the slice holding the off-grid note gets `roman: null`, so a dominant → tonic step through it is not checked |
+| `voice_crossing`, `spacing`, `voice_range` | one sonority / one note at a time | not affected: the off-grid note is just absent from its slice |
+| `serial.twelve_tone.row_adherence` | order of pitch classes in a voice | an **unknown pitch class**: each candidate row form may skip it (an extra note) or take it as its next member (a microtonally inflected row note), but only if that member is one of the two 12-EDO pitch classes it lies between (`Ab4+45c` may be Ab or A, never C). It never causes a violation, and the grid notes on either side are not forced to be consecutive row members; a wrong grid note after it is still reported. Repeated pitch classes are recognised across it (`G4, G4+30c, G4`) |
+| `generic.ranges` (`out_of_range`, `extreme_leap`) | frequencies | tuning-neutral: off-grid notes are analysed like any other note |
+
+Before #41 the serial rule dropped off-grid notes and compared the neighbouring grid notes
+as consecutive, so an inflected row member (`Ab4+45c` for the row's Ab) made the next,
+correct note a violation.
 
 Vertical slices are the onset-synchronous sonorities across tracks; each track contributes its
 highest sounding note (a track = one voice). They are built in one sweep over sorted onsets
@@ -250,8 +301,8 @@ only: off-grid notes that were skipped; also counted in `counts.not_analysed`).
 
 - Polyphonic tracks are reduced to the highest note per slice; inner notes of a chord track
   are not checked for parallels.
-- Off-grid notes are skipped, not analysed microtonally; a voice whose note is off-grid is
-  absent from that slice for 12-EDO rules.
+- Off-grid notes are not analysed microtonally; a voice whose note is off-grid is absent from
+  that slice for 12-EDO rules (see "Off-grid notes between grid notes" for chains).
 - Range meta values must be in Hz (note names inside meta lists are not compiled to Hz).
 - Validation reports rule conformance only; it does not and cannot certify artistic value or
   what a historical composer "would" have accepted.

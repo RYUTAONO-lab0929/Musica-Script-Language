@@ -414,6 +414,8 @@ def _validate(file: str, ruleset: str, as_json: bool) -> int:
             loc = v["location"]
             line = loc["line"] if loc["line"] is not None else "?"
             print(f"{file}:{line}: {v['severity']} [{v['rule']}] {v['reason']}")
+        for d in report.get("diagnostics", ()):
+            print(f"{file}: {d['severity']} {d['reason']}")
         c = report["counts"]
         verdict = "passed" if report["passed"] else "FAILED"
         print(

@@ -14,6 +14,9 @@ from musicascript.theory.core import (
     RulesetScopeError,
     TheoryError,
     Violation,
+    normalize_style,
+    style_in_scope,
+    style_tags,
 )
 from musicascript.theory.engine import check_scope, validate
 from musicascript.theory.harmony import (
@@ -77,11 +80,14 @@ __all__ = [
     "interval_class_vector",
     "isorhythm_from_track",
     "normal_form",
+    "normalize_style",
     "parse_key",
     "pitch_classes",
     "prime_form",
     "roman_numeral",
     "ruleset_names",
+    "style_in_scope",
+    "style_tags",
     "tuning_key",
     "validate",
 ]

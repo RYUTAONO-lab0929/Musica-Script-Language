@@ -31,6 +31,7 @@ from pydantic import BaseModel, ValidationError
 
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms, rule_index
 from musicascript.knowledge.models import Profile, Source, SourceRegistry
+from musicascript.theory import normalize_style
 
 ENTRY_POINT_GROUP = "musicascript.profiles"
 MAX_FILE_BYTES = 1_000_000
@@ -175,7 +176,8 @@ def check_profile(profile: Profile, sources: Mapping[str, Source], file: str) ->
     rules = rule_index()
     algos = known_algorithms()
     tunings = set(profile.scope.tunings)
-    styles = set(profile.scope.styles)
+    # normalised like theory style tags (`twelve-tone` == `twelve_tone`)
+    styles = {normalize_style(t) for t in profile.scope.styles}
 
     def err(where: str, msg: str) -> None:
         issues.append(Issue("error", file, where, msg))

@@ -25,6 +25,13 @@ function when(t: number) {
       </button>
     </div>
     <p
+      v-if="state.busy && state.history.length"
+      class="hint"
+      data-testid="history-busy"
+    >
+      Opening a past job is disabled while a job runs.
+    </p>
+    <p
       v-if="state.historyError"
       class="error-text"
     >
@@ -47,7 +54,7 @@ function when(t: number) {
         <button
           type="button"
           class="item"
-          :disabled="h.status !== 'completed' && h.status !== 'failed'"
+          :disabled="state.busy || (h.status !== 'completed' && h.status !== 'failed')"
           :aria-label="`Open ${h.kind} job ${h.id.slice(0, 8)}, ${h.status}, ${when(h.created_at)}`"
           @click="openHistoryItem(h.id)"
         >

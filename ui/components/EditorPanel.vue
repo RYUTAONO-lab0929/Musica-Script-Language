@@ -15,7 +15,16 @@ const markers = computed(() => markersByLine(state.diagnostics))
 const diags = computed(() => sortDiagnostics(state.diagnostics))
 const errorCount = computed(() => state.diagnostics.filter(d => d.severity === 'error').length)
 const warnCount = computed(() => state.diagnostics.filter(d => d.severity === 'warning').length)
+// The button reflects the last known diagnostics; render() itself re-checks the exact text
+// first, so a keystroke inside the /check debounce cannot submit unchecked source.
 const canRender = computed(() => !!state.backend && !state.busy && !hasErrors(state.diagnostics))
+// Screen-reader summary: changes (and is announced) only when the outcome changes,
+// not on every debounced "checking…" while typing.
+const announcement = computed(() => {
+  if (state.checkError) return `Check failed: ${state.checkError}`
+  if (errorCount.value) return `${errorCount.value} error${errorCount.value > 1 ? 's' : ''}`
+  return warnCount.value ? `No errors, ${warnCount.value} warning${warnCount.value > 1 ? 's' : ''}` : 'No errors'
+})
 
 function onInput(e: Event) {
   setSource((e.target as HTMLTextAreaElement).value)
@@ -34,7 +43,8 @@ function syncScroll() {
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
     e.preventDefault()
-    if (canRender.value) void render()
+    // not canRender: the diagnostics shown may be for older text; render() checks this text
+    if (state.backend && !state.busy) void render()
   }
 }
 
@@ -75,9 +85,15 @@ watch(
       </h2>
       <div class="actions">
         <span
-          class="status"
+          class="visually-hidden"
           role="status"
           aria-live="polite"
+          aria-atomic="true"
+          data-testid="check-announcement"
+        >{{ announcement }}</span>
+        <span
+          class="status"
+          aria-hidden="true"
           data-testid="check-status"
         >
           <template v-if="state.checking">checking…</template>

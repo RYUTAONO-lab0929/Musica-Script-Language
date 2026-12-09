@@ -1,8 +1,16 @@
 # MusicaScript Studio (UI)
 
 Local composition app (Nuxt 3 + Vue + TypeScript, client-rendered) for the loopback-only API
-in `src/musicascript/api` (#28). It has no server-side logic of its own: the browser calls the API
-directly, so the API's loopback / Host / Origin / `Sec-Fetch-Site` checks remain the only gate.
+in `src/musicascript/api` (#28). The browser calls the API directly (no proxy), so the API's
+loopback / Host / Origin / `Sec-Fetch-Site` checks remain the only gate.
+
+Its only server code is a Nitro plugin (`server/plugins/csp.ts`) that adds a
+`Content-Security-Policy` header to the page as defence in depth: scripts and styles from the page's
+own origin (plus Nuxt's inline bootstrap script, by hash), and `connect-src` / `media-src` limited to
+the API origin from `NUXT_PUBLIC_API_BASE` (or the loopback defaults when it is unset or not a plain
+http(s) URL; a warning is logged). The header is sent **only by the production Node server**
+(`node .output/server/index.mjs` after `pnpm build`), not by `pnpm dev` (`nuxt dev`) and not by a
+static `nuxt generate` build; serve those behind a server that sets its own CSP if you need one.
 
 ```bash
 uv run musica serve            # API on http://127.0.0.1:8765 (from the repository root)

@@ -154,6 +154,24 @@ def _check_relative_posix(path: str) -> str:
     return path
 
 
+DATASET_ID_SEPARATORS = ("-", "_", ".")
+
+
+def dataset_id_matches(dataset_id: str, source_name: str) -> bool:
+    """True if a `DatasetSource.dataset` id names the corpora MANIFEST source `source_name`.
+
+    MANIFEST names (and the corpus index, #155) may contain `/` (`dcml/bach_solo`), but a
+    dataset id may not. The id is the name itself, or the name with every `/` written as
+    one of `-`, `_` or `.` (`dcml-bach_solo`). Several sources can match one id
+    (`a/b_c` and `a_b/c` both give `a_b_c`); callers must treat that as ambiguous.
+    """
+    if dataset_id == source_name:
+        return True
+    return "/" in source_name and any(
+        source_name.replace("/", sep) == dataset_id for sep in DATASET_ID_SEPARATORS
+    )
+
+
 class DatasetSource(_Strict):
     """A file or directory inside a registered dataset (corpus), never an absolute path."""
 

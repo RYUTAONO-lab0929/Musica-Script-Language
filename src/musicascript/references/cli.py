@@ -194,6 +194,8 @@ def _export_obsidian(store: ReferenceStore, a: argparse.Namespace) -> int:
         _err(str(e))
         return 1
     print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+    for msg in res.report.warnings:
+        print(f"warning: {msg}", file=sys.stderr)
     for msg in res.report.errors:
         _err(msg)
     return 1 if res.report.errors else 0

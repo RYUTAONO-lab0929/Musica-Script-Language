@@ -79,6 +79,16 @@ Rules by kind:
 `corpus_piece` is deliberately generic (a dataset id, a relative path and features). The
 corpus index (#155) fills it without this package depending on that one.
 
+### Dataset ids and MANIFEST names
+
+The corpora `MANIFEST.json`, and the corpus index (#155) that is keyed by it, name a source
+with `/` (`dcml/bach_solo`). A dataset id cannot contain `/`. The single rule is
+`models.dataset_id_matches(id, name)`. An id names a source if it equals the name, or if it
+equals the name with every `/` written as `-`, `_` or `.` (so `dcml-bach_solo` matches).
+Several names can match one id: `a/b_c` and `a_b/c` both give `a_b_c`. Callers must treat
+that as ambiguous. The Obsidian export then leaves the dataset unlinked and prints a
+warning. Use `-` when you write a new id.
+
 ### No absolute local paths
 
 - A dataset path is relative to the dataset root. It uses POSIX separators and has no `..`,
@@ -177,8 +187,9 @@ read-only Obsidian vault over this store. The details are in [OBSIDIAN.md](OBSID
   and `display_title` is the heading and the alias.
 - `request.composer`, item `composer` and `source.dataset` become `[[wikilinks]]` to the
   composer and dataset notes. Composer names go through the normalisation in
-  `references/data/composers.yaml`. A dataset id matches a MANIFEST name directly, or with
-  `/` written as `-`, `_` or `.` (dataset ids cannot contain `/`).
+  `references/data/composers.yaml`. A dataset id is matched to a MANIFEST name by the
+  rule in [Dataset ids and MANIFEST names](#dataset-ids-and-manifest-names). An ambiguous
+  id is left unlinked, with a warning.
 - The licence flags, and for a dossier the items that set each one, are in the front matter
   and the body. Web facts keep their URL, retrieval date and quote.
 - With `--corpora`, the dataset, composer, era, licence and home notes are rebuilt from

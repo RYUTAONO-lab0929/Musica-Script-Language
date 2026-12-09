@@ -25,6 +25,7 @@ from typing import Any
 MEMO_DIR = "メモ"
 MAX_NOTE_BYTES = 4 * 1024 * 1024
 _GENERATED_RE = re.compile(r"^generated:[ \t]*true[ \t]*$", re.MULTILINE)
+_CLOSER_RE = re.compile(r"^---[ \t]*$", re.MULTILINE)
 _KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):[ \t]*(.*?)[ \t]*$")
 
 
@@ -37,13 +38,17 @@ def nfc(text: str) -> str:
 
 
 def front_matter(text: str) -> str | None:
-    """The YAML front matter block (without the `---` lines), or None."""
+    """The YAML front matter block (without the `---` lines), or None.
+
+    The block opens with a first line that is exactly `---` and closes at the next line that
+    is `---` (trailing spaces allowed); `----` or `--- x` do not close it.
+    """
     if not text.startswith("---\n"):
         return None
-    end = text.find("\n---", 3)
-    if end < 0:
+    m = _CLOSER_RE.search(text, 4)
+    if m is None:
         return None
-    return text[4 : end + 1]
+    return text[4 : m.start()]
 
 
 def is_generated(text: str) -> bool:
@@ -93,6 +98,7 @@ class WriteReport:
     pruned: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)  # generated, no longer produced, not pruned
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -102,6 +108,7 @@ class WriteReport:
         d["kept_notes"] = sorted(self.kept)
         d["stale_notes"] = sorted(self.stale)
         d["errors"] = list(self.errors)
+        d["warnings"] = list(self.warnings)
         return d
 
 
@@ -111,10 +118,15 @@ class VaultWriter:
     def __init__(self, root: Path) -> None:
         self.root = root
 
-    def _resolve(self, rel: str) -> Path:
+    def _resolve(self, rel: str, *, starter: bool = False) -> Path:
+        """The path for `rel`. Refuses `メモ/` (except for the starter note), hidden
+        top-level folders, `.`/`..` segments and any symlink on the way."""
         p = PurePosixPath(nfc(rel))
         if p.is_absolute() or any(part in ("", ".", "..") for part in p.parts):
             raise VaultError(f"not a relative note path: {rel}")
+        top = p.parts[0]
+        if top.startswith(".") or (top == MEMO_DIR and not starter):
+            raise VaultError(f"{rel}: {top}/ belongs to the user; not written")
         cur = self.root
         for part in p.parts:
             cur = cur / part
@@ -132,9 +144,10 @@ class VaultWriter:
                     return
                 if old == text:
                     report.unchanged.append(rel)
-                    return
-                _write_atomic(path, text)
-                report.updated.append(rel)
+                else:
+                    _write_atomic(path, text)
+                    report.updated.append(rel)
+                _match_case(path)
             else:
                 _write_atomic(path, text)
                 report.created.append(rel)
@@ -146,7 +159,7 @@ class VaultWriter:
     def write_once(self, rel: str, text: str, report: WriteReport) -> None:
         """Create a user-owned starter note only if its folder does not exist yet."""
         try:
-            path = self._resolve(rel)
+            path = self._resolve(rel, starter=True)
             if path.parent.exists():
                 return
             _write_atomic(path, text)
@@ -192,9 +205,11 @@ class VaultWriter:
         self, scopes: Iterable[str], produced: set[str], report: WriteReport, *, delete: bool
     ) -> None:
         """Report (or with `delete`, remove) generated notes in `scopes` not in `produced`."""
-        keep = {nfc(p) for p in produced}
+        # compare ignoring case: on a case-insensitive file system (APFS, NTFS) the note
+        # written as `Foo.md` may still be the old directory entry `foo.md`
+        keep = {nfc(p).casefold() for p in produced}
         for rel, _ in list(self.generated_notes(scopes)):
-            if rel in keep:
+            if rel.casefold() in keep:
                 continue
             if not delete:
                 report.stale.append(rel)
@@ -215,6 +230,23 @@ class VaultWriter:
             except OSError:
                 return
             d = d.parent
+
+
+def _match_case(path: Path) -> None:
+    """On a case-insensitive file system, give an existing file the name's exact case."""
+    try:
+        names = os.listdir(path.parent)
+    except OSError:
+        return
+    if path.name in names:
+        return
+    want = nfc(path.name).casefold()
+    for n in names:
+        if nfc(n).casefold() == want:
+            tmp = path.with_name(f".{n}.case.tmp")
+            os.rename(path.parent / n, tmp)  # two steps: some file systems ignore a
+            os.rename(tmp, path)  # rename that only changes case
+            return
 
 
 def _write_atomic(path: Path, text: str) -> None:

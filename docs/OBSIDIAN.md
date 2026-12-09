@@ -73,7 +73,9 @@ listed in one of them. Composers that are in no era go to `その他`.
 ## Re-running is safe
 
 - A note is written only if it does not exist yet, or its front matter contains the line
-  `generated: true`. Anything else is yours and is never changed or deleted. That covers
+  `generated: true`. The front matter opens with a first line that is exactly `---` and
+  closes at the next line that is exactly `---` (trailing spaces allowed; `----` does not
+  close it). Anything else is yours and is never changed or deleted. That covers
   `メモ/`, notes without front matter, notes without the line, and notes with
   `generated: false`. To keep a generated note as your own, change the line to
   `generated: false`. The note is then left alone, and links to its name still reach it.
@@ -90,7 +92,15 @@ listed in one of them. Composers that are in no era go to `その他`.
   cannot be read, `参考資料/` is not pruned, so a broken file never removes a note.
 - The starter notes `参考資料/はじめに.md` and `メモ/はじめに.md` are created only when
   their folder does not exist yet.
-- Nothing is written through a symlink inside the vault. Writes are atomic.
+- The writer refuses any path in `メモ/` (except the starter note) or in a hidden
+  top-level folder (`.obsidian`, `.trash`, ...). It refuses `.`/`..` segments and any
+  symlink on the way. Writes are atomic.
+- Paths are compared ignoring case and Unicode normalisation, as macOS (APFS) and Windows
+  do. If a generated note already exists with a different case (`foo.md` for `Foo.md`), it
+  is rewritten and renamed to the new case, and `--prune` does not delete it.
+- A dataset id that matches several MANIFEST sources (see REFERENCES.md, "Dataset ids and
+  MANIFEST names") is left unlinked and reported under `warnings`. Warnings do not change
+  the exit code.
 
 ## What goes into a note
 
@@ -101,7 +111,24 @@ listed in one of them. Composers that are in no era go to `その他`.
   MANIFEST string that looks like an absolute path is replaced by a placeholder, and the text
   of every note is checked with the library's path detector before it is written. A note that
   fails the check is not written and is reported.
-- Text from the library is escaped, so a title or quote cannot create a link, a tag or HTML.
+- Text from the library and from the MANIFEST (titles, quotes, request fields, paths, file
+  names, dataset notes, licence names) is put on one line per line of input and escaped:
+  - a backslash goes before `` \ [ ] < > | ` * _ # ~ = ``, so the text cannot make a link,
+    tag, code span, table cell, HTML tag, emphasis or highlight;
+  - `%` and `$` become `&#37;` and `&#36;`, because Obsidian finds `%%` comments and `$`
+    formulas before backslash escapes apply. An unclosed `%%` would hide the rest of
+    the note;
+  - paths and file names are written as escaped text, not as code spans. A backslash
+    does not escape anything inside a code span, so `` a`[[x]]`b `` could otherwise leave
+    a live link.
+- URLs are written as `<...>` autolinks only if they start with `http://` or `https://`.
+  Every character outside URL syntax (`<`, `>`, spaces, `[`, `]`, `|`, `` ` ``, `$`,
+  non-ASCII) and every `%` that does not start an escape is percent-encoded, so the
+  autolink cannot end early and cannot contain `%%`. Any other value is escaped text.
+- Link aliases cannot hold escapes. In them, `[`, `]` and `|` become spaces, and `%` and `$`
+  become the full-width `％` and `＄`.
+- Front-matter strings are JSON-quoted. `[[` and `]]` from the library or the MANIFEST are
+  split to `[ [` and `] ]`, so a property never becomes a link.
 
 ## File names
 
@@ -109,7 +136,7 @@ listed in one of them. Composers that are in no era go to `その他`.
   `safe_slug`). Ids are stable and unique, and `aliases` carries the readable title for
   search and link completion.
 - Other notes keep readable names. Characters that break file names or links
-  (`\ / : * ? " < > | # ^ [ ]`, control characters) become `-`. Leading dots and trailing
+  (`\ / : * ? " < > | # ^ [ ] % $`, control characters) become `-`. Leading dots and trailing
   dots or spaces are removed, and names are capped at 200 bytes. Windows device names get
   a `_` (`CON` → `CON_`, `nul.txt` → `nul_.txt`).
 - Obsidian resolves `[[name]]` across the whole vault, and macOS and Windows ignore case, so

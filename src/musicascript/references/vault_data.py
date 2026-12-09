@@ -101,7 +101,7 @@ def vault_data() -> VaultData:
 # ------------------------------------------------------------------ note names
 # Characters that break a file name on some OS or an Obsidian [[link]] (as the first
 # vault generator replaced them), plus control characters.
-_NOTE_BAD = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f\x7f]')
+_NOTE_BAD = re.compile(r'[\\/:*?"<>|#^\[\]%$\x00-\x1f\x7f]')
 _WINDOWS_RESERVED = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
     | {f"{p}{n}" for p in ("COM", "LPT") for n in [*"123456789", "¹", "²", "³"]}
@@ -115,7 +115,8 @@ def note_name(text: str) -> str:
     Unlike `safe_slug` (used for ids), this keeps case, spaces and punctuation so names
     match the existing vault (e.g. `J.S. Bach`, `CC BY-NC-SA 4.0`). It also:
 
-    - replaces `\\ / : * ? " < > | # ^ [ ]` and control characters with `-`;
+    - replaces `\\ / : * ? " < > | # ^ [ ] % $` and control characters with `-` (`%%`
+      would open an Obsidian comment inside a link, `$` a formula);
     - strips leading dots and trailing dots and spaces (hidden or invalid on Windows);
     - renames Windows device names (`CON`, `nul.txt`, `COM1`, ...) to `CON_`, `nul_.txt`;
     - caps the UTF-8 length at 200 bytes.

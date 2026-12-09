@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -17,8 +18,8 @@ import pytest
 
 from musicascript.cli import main
 from musicascript.references import ReferenceItem, ReferenceStore, RequestDescriptor
-from musicascript.references.models import looks_like_local_path
-from musicascript.references.obsidian import ExportError, export_obsidian
+from musicascript.references.models import dataset_id_matches, looks_like_local_path
+from musicascript.references.obsidian import DatasetLink, ExportError, Links, export_obsidian
 from musicascript.references.vault_data import (
     ComposerData,
     NameRegistry,
@@ -26,7 +27,12 @@ from musicascript.references.vault_data import (
     note_name,
     vault_data,
 )
-from musicascript.references.vault_writer import front_matter_fields, is_generated
+from musicascript.references.vault_writer import (
+    VaultWriter,
+    WriteReport,
+    front_matter_fields,
+    is_generated,
+)
 
 T0 = datetime.datetime(2026, 12, 9, 12, 0, tzinfo=datetime.UTC)
 NC_SA = {"id": "CC-BY-NC-SA-4.0", "non_commercial": True, "share_alike": True}
@@ -178,6 +184,7 @@ def test_composer_data_rejects_composer_in_two_eras() -> None:
         ("...hidden", "hidden"),
         ("trailing. ", "trailing"),
         ("a#b^c[d]|e", "a-b-c-d--e"),
+        ("50%% $x", "50-- -x"),
         ("", "untitled"),
         ("x" * 300, "x" * 200),
         ("あ" * 100, "あ" * 66),
@@ -455,7 +462,7 @@ def test_no_absolute_paths_in_output(env: tuple[Path, ReferenceStore, Path]) -> 
     assert front_matter_fields(lieder)["local_path"] is None
     assert "ローカルパスらしき文字列を含むため省略" in lieder
     suites = (vault / "データ集/DCML（和声分析つき楽譜）/dcml - synth_suites.md").read_text("utf-8")
-    assert "`dcml/synth_suites/`" in suites
+    assert "| dcml/synth\\_suites/ |" in suites
 
 
 def test_symlink_in_the_way_is_not_followed(
@@ -501,3 +508,138 @@ def test_cli_export(env: tuple[Path, ReferenceStore, Path], capsys: Any) -> None
     assert str(vault) not in json.dumps(out) + json.dumps(out2)
     missing = str(vault.parent / "missing")
     assert main([*args, "--corpora", missing]) == 1
+
+
+# ------------------------------------------------- escaping (review of PR #169)
+def _bodies(vault: Path) -> dict[str, str]:
+    """Note text after the front matter."""
+    out = {}
+    for rel, data in snapshot(vault).items():
+        text = data.decode()
+        if text.startswith("---\n"):
+            text = text.split("\n---\n", 1)[1]
+        out[rel] = text
+    return out
+
+
+def test_comments_math_and_autolinks_cannot_break_notes(tmp_path: Path) -> None:
+    store = ReferenceStore(tmp_path / "refs", clock=lambda: T0)
+    d, _ = store.open_dossier(RequestDescriptor(target="waltz $x$ %%"))
+    fact = ReferenceItem.create(
+        kind="web_fact",
+        source={"type": "url", "url": "https://e.org/a>%%[[x]]|`"},
+        license=NC_SA,
+        retrieved_at="2026-12-09T10:00:00Z",
+        excerpt="%% hidden $5 and $6",
+        confidence="low",
+    )
+    store.append(d.id, [fact])
+    vault = tmp_path / "vault"
+    export_obsidian(vault, store)
+    bodies = _bodies(vault)
+    for rel, body in bodies.items():
+        assert "%%" not in body and "$" not in body, rel
+    item = bodies[f"参考資料/items/{fact.id}.md"]
+    assert "&#37;&#37; hidden &#36;5" in item
+    assert "<https://e.org/a%3E%25%25%5B%5Bx%5D%5D%7C%60>" in item
+    assert item.index("## ライセンス") > item.index("## 引用・抜粋")
+    assert "- 非営利のみ: はい" in item
+    dossier = bodies[f"参考資料/{d.id}.md"]
+    assert dossier.startswith("# waltz &#36;x&#36; &#37;&#37;\n")
+    assert "## ライセンス" in dossier
+
+
+def test_paths_with_backticks_cannot_create_links(env: tuple[Path, ReferenceStore, Path]) -> None:
+    vault, store, corpora = env
+    evil = piece(path="scores/a`[[evil]]`b.mscx", sha256="d" * 64)
+    store.add_items([evil])
+    export_obsidian(vault, store, corpora)
+    item = (vault / "参考資料" / "items" / f"{evil.id}.md").read_text("utf-8")
+    assert "evil" in item
+    assert all("evil" not in t for t in _LINK_RE.findall(item))
+    test_every_wikilink_resolves((vault, store, corpora))
+
+
+def test_manifest_text_is_escaped(tmp_path: Path) -> None:
+    m = json.loads(json.dumps(MANIFEST))
+    src = m["sources"][0]
+    src["notes"] = "line one %% [[x]]\nline two | `code`"
+    src["licence_name"] = "CC | [[y]] %%"
+    src["url"] = "https://e.org/x>y"
+    corpora = write_manifest(tmp_path / "corpora", m)
+    vault = tmp_path / "vault"
+    res = export_obsidian(vault, make_store(tmp_path / "refs"), corpora)
+    assert res.report.errors == []
+    rel = "データ集/DCML（和声分析つき楽譜）/dcml - synth_suites.md"
+    text = (vault / rel).read_text("utf-8")
+    body = _bodies(vault)[rel]
+    assert "> line one &#37;&#37; \\[\\[x\\]\\]\n> line two \\| \\`code\\`" in body
+    assert "%%" not in body
+    assert all(t != "x" and t != "y" for t in _LINK_RE.findall(body))
+    row = next(ln for ln in body.splitlines() if ln.startswith("| ライセンス |"))
+    assert row.count(" | ") == 1 and row.endswith(" |")
+    assert "| 入手元 | <https://e.org/x%3Ey> |" in body
+    assert front_matter_fields(text)["licence"] == "CC | [ [y] ] %%"
+
+
+# ------------------------------------------------------ writer (review of PR #169)
+def test_front_matter_closer_must_be_exact() -> None:
+    assert is_generated("---\ngenerated: true\n---\nbody\n")
+    assert is_generated("---\ngenerated: true\n---  \nbody\n")
+    assert not is_generated("---\ngenerated: true\n----\nbody\n")
+    assert not is_generated("---\ngenerated: true\n--- x\nbody\n")
+    assert not is_generated("---\ntype: x\n---\ngenerated: true\n")
+    assert front_matter_fields("---\na: 1\n----\nb: 2\n---\n") == {"a": 1, "b": 2}
+
+
+def test_writer_refuses_memo_and_hidden_folders(tmp_path: Path) -> None:
+    w = VaultWriter(tmp_path)
+    r = WriteReport()
+    for rel in ("メモ/x.md", ".obsidian/x.md", ".trash/x.md", "a/../b.md"):
+        w.write(rel, "---\ngenerated: true\n---\n", r)
+    assert len(r.errors) == 4 and r.created == []
+    assert not (tmp_path / "メモ").exists() and not (tmp_path / ".obsidian").exists()
+    w.write_once("メモ/はじめに.md", "# メモ\n", r)
+    assert r.created == ["メモ/はじめに.md"]
+
+
+def test_prune_keeps_a_note_rewritten_in_another_case(tmp_path: Path) -> None:
+    # default temp dir: case-insensitive APFS on macOS, case-sensitive on Linux CI
+    w = VaultWriter(tmp_path)
+    r = WriteReport()
+    w.write("参考資料/foo.md", "---\ngenerated: true\n---\nold\n", r)
+    new = "---\ngenerated: true\n---\nnew\n"
+    w.write("参考資料/Foo.md", new, r)
+    w.prune(["参考資料"], {"参考資料/Foo.md"}, r, delete=True)
+    assert os.listdir(tmp_path / "参考資料") == ["Foo.md"]
+    assert (tmp_path / "参考資料" / "Foo.md").read_text("utf-8") == new
+    assert r.errors == []
+
+
+def test_dataset_id_rule_and_ambiguity() -> None:
+    assert dataset_id_matches("dcml/bach_solo", "dcml/bach_solo")
+    assert dataset_id_matches("dcml-bach_solo", "dcml/bach_solo")
+    assert dataset_id_matches("dcml.bach_solo", "dcml/bach_solo")
+    assert not dataset_id_matches("bach_solo", "dcml/bach_solo")
+    assert not dataset_id_matches("dcml-x", "dcml-y")
+    links = Links(datasets={"a/b_c": DatasetLink("n1", None), "a_b/c": DatasetLink("n2", None)})
+    assert links.dataset("a-b_c") == ("a/b_c", links.datasets["a/b_c"])
+    assert links.dataset("a_b_c") is None
+    assert len(links.warnings) == 1 and "several" in next(iter(links.warnings))
+
+
+def test_ambiguous_dataset_is_left_unlinked_with_a_warning(tmp_path: Path) -> None:
+    m = json.loads(json.dumps(MANIFEST))
+    m["sources"] += [
+        {"name": "a/b_c", "licence_name": "CC0 1.0", "composers": []},
+        {"name": "a_b/c", "licence_name": "CC0 1.0", "composers": []},
+    ]
+    corpora = write_manifest(tmp_path / "corpora", m)
+    store = make_store(tmp_path / "refs")
+    src = {"type": "dataset", "dataset": "a_b_c", "path": "x.mscx"}
+    it = piece(path="x.mscx", sha256="e" * 64, source=src)
+    store.add_items([it])
+    res = export_obsidian(tmp_path / "vault", store, corpora)
+    assert res.report.errors == [] and any("a_b_c" in w for w in res.report.warnings)
+    text = (tmp_path / "vault" / "参考資料" / "items" / f"{it.id}.md").read_text("utf-8")
+    assert "- データ集: a\\_b\\_c" in text

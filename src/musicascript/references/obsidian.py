@@ -35,6 +35,7 @@ from musicascript.references.models import (
     ReferenceItem,
     UrlSource,
     UserSource,
+    dataset_id_matches,
     licence_summary,
     looks_like_local_path,
     merge_item,
@@ -107,21 +108,22 @@ class Links:
     composers: dict[str, str] = field(default_factory=dict)  # canonical name -> note
     datasets: dict[str, DatasetLink] = field(default_factory=dict)  # MANIFEST name -> note
 
-    def dataset(self, dataset_id: str) -> tuple[str, DatasetLink] | None:
-        """Match a dossier dataset id to a MANIFEST name.
+    warnings: set[str] = field(default_factory=set)
 
-        Dataset ids cannot contain `/`, so `dcml/bach_solo` may be stored as itself,
-        `dcml-bach_solo`, `dcml_bach_solo`, `dcml.bach_solo` or (if unique) `bach_solo`.
+    def dataset(self, dataset_id: str) -> tuple[str, DatasetLink] | None:
+        """The MANIFEST source a dossier dataset id names (`dataset_id_matches`), or None.
+
+        An id that matches more than one MANIFEST name is ambiguous: it is left unlinked and
+        recorded in `warnings`.
         """
-        if dataset_id in self.datasets:
-            return dataset_id, self.datasets[dataset_id]
-        for sep in ("-", "_", "."):
-            for name, link in sorted(self.datasets.items()):
-                if name.replace("/", sep) == dataset_id:
-                    return name, link
-        tail = [n for n in sorted(self.datasets) if n.rsplit("/", 1)[-1] == dataset_id]
-        if len(tail) == 1:
-            return tail[0], self.datasets[tail[0]]
+        hits = sorted(n for n in self.datasets if dataset_id_matches(dataset_id, n))
+        if len(hits) == 1:
+            return hits[0], self.datasets[hits[0]]
+        if len(hits) > 1:
+            self.warnings.add(
+                f"dataset id {dataset_id!r} matches several MANIFEST sources "
+                f"({', '.join(hits)}); left unlinked"
+            )
         return None
 
 
@@ -151,15 +153,40 @@ def link(target: str, label: str | None = None) -> str:
 
 
 def _link_label(text: str) -> str:
-    return re.sub(r"[\[\]|\n\r]+", " ", text).strip() or "-"
+    # `%` and `$` become full-width: an alias cannot hold escapes, and `%%` would open a
+    # comment, `$` a formula
+    label = re.sub(r"[\[\]|\n\r]+", " ", text).replace("%", "％").replace("$", "＄")
+    return label.strip() or "-"
 
 
-_MD_ESCAPE = re.compile(r"([\\\[\]<>|`*_#])")
+_MD_ESCAPE = re.compile(r"([\\\[\]<>|`*_#~=])")
 
 
-def md(text: str) -> str:
-    """Inline text from the library, escaped so it cannot form links, tags or HTML."""
-    return _MD_ESCAPE.sub(r"\\\1", " ".join(text.split()))
+def md(text: object) -> str:
+    """Inline text from the library or MANIFEST, on one line, escaped.
+
+    Backslash escapes stop links, tags, code, tables and HTML; `%` and `$` become the
+    character references `&#37;` and `&#36;`, so `%%` cannot open an Obsidian comment and
+    `$` cannot open a formula (Obsidian finds those before backslash escapes apply).
+    """
+    s = _MD_ESCAPE.sub(r"\\\1", " ".join(str(text).split()))
+    return s.replace("%", "&#37;").replace("$", "&#36;")
+
+
+_URL_UNSAFE = re.compile(r"%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~:/?#@!&'()*+,;=%]")
+
+
+def url_md(url: object) -> str:
+    """An http(s) URL as an autolink `<...>` or, for anything else, escaped text.
+
+    Every character outside the URL syntax (`<`, `>`, spaces, `[`, `]`, `|`, `$`, `` ` ``,
+    non-ASCII, ...) and every `%` that does not start an escape is percent-encoded, so the
+    autolink cannot end early and `%%` cannot appear.
+    """
+    if not isinstance(url, str) or not re.match(r"^https?://\S+$", url):
+        return md(url) if url else "-"
+    enc = _URL_UNSAFE.sub(lambda m: "".join(f"%{b:02X}" for b in m.group().encode()), url)
+    return f"<{enc}>"
 
 
 def quote_block(text: str) -> list[str]:
@@ -313,7 +340,8 @@ def build_corpora_notes(
     used_eras = [e for e in cd.era_names if any(cd.era_of(c) == e for c in by_composer)]
     for era in used_eras:
         cs = sorted(c for c in by_composer if cd.era_of(c) == era)
-        lines = ["---", "generated: true", "type: 時代", "tags: [時代]", "---", "", f"# {era}", ""]
+        lines = ["---", "generated: true", "type: 時代", "tags: [時代]", "---", ""]
+        lines += [f"# {md(era)}", ""]
         lines += [f"- {link(links.composers[c])}（{len(by_composer[c])} 個）" for c in cs]
         notes.append(Note(f"{ERAS_DIR}/{eras[era]}.md", "\n".join([*lines, ""])))
     notes += _index_notes(sources, vd, registry)
@@ -367,39 +395,40 @@ def _dataset_note(s: _Source, vd: VaultData, registry: NameRegistry, links: Link
         "---",
         "generated: true",
         "type: データ集",
-        f"name: {yq(s.name)}",
-        f"category: {yq(s.category)}",
-        f"licence: {yq(e.get('licence_name'))}",
-        f"licence_url: {yq(e.get('licence_url'))}",
-        f"non_commercial: {yq(nc)}",
-        f"share_alike: {yq(e.get('share_alike'))}",
-        f"source_url: {yq(e.get('url'))}",
-        f"retrieved_at: {yq(e.get('retrieved_at'))}",
-        f"commit: {yq(e.get('commit'))}",
-        f"status: {yq(e.get('status'))}",
-        f"local_path: {yq(local)}",
-        f"composers: {yq(s.composers)}",
-        "tags: [データ集, " + yq(s.category) + "]",
+        f"name: {fq(s.name)}",
+        f"category: {fq(s.category)}",
+        f"licence: {fq(e.get('licence_name'))}",
+        f"licence_url: {fq(e.get('licence_url'))}",
+        f"non_commercial: {fq(nc)}",
+        f"share_alike: {fq(e.get('share_alike'))}",
+        f"source_url: {fq(e.get('url'))}",
+        f"retrieved_at: {fq(e.get('retrieved_at'))}",
+        f"commit: {fq(e.get('commit'))}",
+        f"status: {fq(e.get('status'))}",
+        f"local_path: {fq(local)}",
+        f"composers: {fq(s.composers)}",
+        "tags: [データ集, " + fq(s.category) + "]",
         "---",
         "",
     ]
     retrieved_at = e.get("retrieved_at")
     retrieved = retrieved_at if isinstance(retrieved_at, str) else ""
+    notes = e.get("notes")
     composer_lines = [f"- {link(links.composers[c])}" for c in s.composers]
     body = [
-        f"# {s.name}",
+        f"# {md(s.name)}",
         "",
-        f"> {e.get('notes') or ''}",
+        *quote_block(notes if isinstance(notes, str) else ""),
         "",
         "| 項目 | 内容 |",
         "|---|---|",
         f"| 種類 | {link(cat_note)} |",
-        f"| ライセンス | {link(s.licence_note)} ({e.get('licence_name')}) |",
+        f"| ライセンス | {link(s.licence_note)} ({md(e.get('licence_name'))}) |",
         f"| 非営利のみ | {yes_no(nc)} |",
-        f"| 入手元 | {e.get('url')} |",
-        f"| 取得日 | {retrieved[:10]} |",
+        f"| 入手元 | {url_md(e.get('url'))} |",
+        f"| 取得日 | {md(retrieved[:10])} |",
         f"| 大きさ | {human(_int(e.get('size_bytes')))} |",
-        f"| 場所（corpora からの相対パス） | `{local or '-'}` |",
+        f"| 場所（corpora からの相対パス） | {md(local or '-')} |",
         "",
         "## 作曲家・伝統",
         "",
@@ -407,7 +436,7 @@ def _dataset_note(s: _Source, vd: VaultData, registry: NameRegistry, links: Link
         "",
         "## 主なファイル",
         "",
-        *([f"- {k}: {v}" for k, v in main_exts.items()] or ["- -"]),
+        *([f"- {k}: {md(v)}" for k, v in main_exts.items()] or ["- -"]),
         "",
         "## 使うときの注意",
         "",
@@ -441,8 +470,8 @@ def _composer_note(c: str, era: str, era_note: str, datasets: list[str], links: 
             "---",
             "generated: true",
             "type: 作曲家",
-            f"name: {yq(c)}",
-            f"era: {yq(era)}",
+            f"name: {fq(c)}",
+            f"era: {fq(era)}",
             "tags: [作曲家]",
             "---",
             "",
@@ -472,12 +501,12 @@ def _index_notes(sources: list[_Source], vd: VaultData, registry: NameRegistry) 
         by_cat[s.category].append(s.note)
     for lic, ds in sorted(by_licence.items()):
         lines = ["---", "generated: true", "type: ライセンス", "tags: [ライセンス]", "---", ""]
-        lines += [f"# {lic}", "", *[f"- {link(d)}" for d in sorted(ds)], ""]
+        lines += [f"# {md(lic)}", "", *[f"- {link(d)}" for d in sorted(ds)], ""]
         notes.append(Note(f"{LICENCES_DIR}/{lic}.md", "\n".join(lines)))
     for cat, ds in sorted(by_cat.items()):
         ja = registry.claim("category", cat, vd.category_label(cat))
         lines = ["---", "generated: true", "type: 種類", "tags: [種類]", "---", ""]
-        lines += [f"# {ja}", "", *[f"- {link(d)}" for d in sorted(ds)], ""]
+        lines += [f"# {md(ja)}", "", *[f"- {link(d)}" for d in sorted(ds)], ""]
         notes.append(Note(f"{DATASETS_DIR}/{ja}/{ja}.md", "\n".join(lines)))
     return notes
 
@@ -606,7 +635,7 @@ def _dataset_ref(src: DatasetSource, links: Links) -> tuple[str, str | None]:
     """(inline dataset text, path relative to the corpora root if known)."""
     hit = links.dataset(src.dataset)
     if hit is None:
-        return f"`{src.dataset}`", None
+        return md(src.dataset), None
     name, dl = hit
     corpora_path = None
     if dl.local_path is not None:
@@ -735,15 +764,15 @@ def _item_note(
         src_fm.append(f"corpora_path: {fq(corpora_path)}")
         src_lines += [f"- データ集: {ds_text}"]
         if src.path:
-            src_lines.append(f"- データ集の中の場所: `{src.path}`")
+            src_lines.append(f"- データ集の中の場所: {md(src.path)}")
         if corpora_path:
-            src_lines.append(f"- corpora からの相対パス: `{corpora_path}`")
+            src_lines.append(f"- corpora からの相対パス: {md(corpora_path)}")
     elif isinstance(src, UrlSource):
         src_fm.append(f"url: {fq(src.url)}")
-        src_lines.append(f"- URL: <{src.url}>")
+        src_lines.append(f"- URL: {url_md(src.url)}")
     elif isinstance(src, UserSource):
         src_fm.append(f"filename: {fq(src.filename)}")
-        src_lines.append(f"- ファイル名: `{md(src.filename)}`")
+        src_lines.append(f"- ファイル名: {md(src.filename)}")
     src_lines.append(f"- 取得日: {it.retrieved_at.date().isoformat()}")
     if it.sha256:
         src_lines.append(f"- sha256: `{it.sha256}`")
@@ -834,7 +863,7 @@ def _reference_index(lib: Library, names: dict[str, str], registry: NameRegistry
             "tags: [参考資料]",
             "---",
             "",
-            f"# {index}",
+            f"# {md(index)}",
             "",
             "## ドシエ（依頼ごと）",
             "",
@@ -916,6 +945,7 @@ def export_obsidian(
     else:
         links = links_from_vault(writer) if vault.is_dir() else Links()
     notes += build_reference_notes(lib, registry, links)
+    report.warnings += sorted(links.warnings)
 
     vault.mkdir(parents=True, exist_ok=True)
     # starter notes first: they are only created while their folder does not exist yet

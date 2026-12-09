@@ -38,16 +38,17 @@ Before any rule runs, `validate()` refuses (raises `RulesetScopeError`) when:
   knowledge profile's `scope.styles` (`twelve-tone` = `twelve_tone`) are normalised the
   same way.
 - A style may be one string or a list/tuple of tags (`["Baroque", "common practice"]`, as a
-  Python caller or a `style=` argument passes it). A list is in scope only if **every** tag is
+  Python caller, a `style=` argument or a `.msc` `meta { style: [...] }` passes it; Music IR
+  0.6.0 keeps meta lists of strings). A list is in scope only if **every** tag is
   in scope — `["baroque", "serial"]` is refused by common-practice rulesets — the same subset
   rule the knowledge loader applies to profiles. One-tag lists behave like the string.
 - An empty list declares a style without naming one and is refused by every style-scoped
-  ruleset or tool, with a hint to pass the tag as a string. In a `.msc` file this is what
-  `meta { style: ["baroque"] }` currently produces: the compiler keeps only numbers in `meta`
-  lists (and the IR's `meta` cannot hold a list of strings); write `style: "baroque"`.
-- Fugue and canon construction write the style into the generated IR's `meta.style`, which
-  holds one string: a single tag is written as is, several tags (all common-practice tags,
-  since anything else is refused) are written as `common_practice`.
+  ruleset or tool, with a hint to name at least one tag. (Before issue #111 the compiler kept
+  only numbers in `meta` lists, so `meta { style: ["baroque"] }` arrived empty; it now arrives
+  as `["baroque"]`, and a list mixing numbers and strings is compile error MS214.)
+- Fugue and canon construction write the style into the generated IR's `meta.style`: a
+  single tag as a string, several tags (all common-practice tags, since anything else is
+  refused) as the sorted list of normalised tags.
 
 This is how "Baroque rules are not applied to modern music" is enforced: a refusal, not a
 silently misleading report. If `meta.style` is absent, only the tuning gate applies.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from musicascript.agent.team import run_theory
-from musicascript.ir.models import MusicIR, ParamValue
+from musicascript.ir.models import MetaValue, MusicIR
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS
 from musicascript.lang.compiler import compile_source
 from musicascript.theory import (
@@ -35,8 +35,8 @@ def piece(parts: str, meta: str = "", decl: str = "tempo 60") -> MusicIR:
 
 
 def with_meta(ir: MusicIR, **meta: object) -> MusicIR:
-    """`meta` values the IR schema cannot hold (string lists), as a Python caller passes them."""
-    new: dict[str, ParamValue | object] = {**ir.meta, **meta}
+    """`ir` with extra `meta` entries, as a Python caller passes them."""
+    new: dict[str, MetaValue | object] = {**ir.meta, **meta}
     return ir.model_copy(update={"meta": new})
 
 
@@ -84,10 +84,10 @@ def test_style_list_is_a_set_of_tags_not_a_stringified_list() -> None:
 
 
 def test_empty_style_list_is_refused_with_a_hint() -> None:
-    # The compiler keeps only numbers in meta lists, so `style: ["baroque"]` arrives as [].
-    ir = piece(FIFTHS, meta='style: ["baroque"]')
+    # An empty list names no tag (since #111 a list of strings reaches the IR intact).
+    ir = piece(FIFTHS, meta="style: []")
     assert ir.meta["style"] == []
-    with pytest.raises(RulesetScopeError, match='Pass the tag as a string, e.g. style: "baroque"'):
+    with pytest.raises(RulesetScopeError, match='Name at least one, e.g. style: "baroque"'):
         validate(ir, CP)
     assert validate(ir, "generic.ranges")["passed"]  # unscoped rulesets are unaffected
 

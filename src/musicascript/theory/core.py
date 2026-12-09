@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 if TYPE_CHECKING:
     from musicascript.theory.view import ScoreView
@@ -175,9 +175,8 @@ def style_scope_hint(style: object) -> str:
     """Extra advice for a refusal caused by `style` (empty list declarations)."""
     if style_tags(style) == frozenset():
         return (
-            "; the style is an empty list, which names no tag. Pass the tag as a string, "
-            'e.g. style: "baroque" (in a .msc meta block a list of strings currently arrives '
-            "empty, because the compiler keeps only numbers in meta lists)"
+            "; the style is an empty list, which names no tag. Name at least one, "
+            'e.g. style: "baroque" or style: ["baroque", "classical"]'
         )
     return ""
 
@@ -191,6 +190,15 @@ def rule_applies(rule: Rule, style: object) -> bool:
 
 def severity_of(kind: RuleKind) -> str:
     return _SEVERITY[kind]
+
+
+def is_range_pair(value: object) -> TypeGuard[list[float]]:
+    """True for a meta `[low, high]` of two numbers (IR meta lists may also hold strings)."""
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(x, int | float) and not isinstance(x, bool) for x in value)
+    )
 
 
 def parse_allow(value: object) -> frozenset[str]:

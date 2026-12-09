@@ -1993,12 +1993,37 @@ def _speakers(piece: A.Piece, ctx: _Ctx) -> IR.SpeakerLayout | None:
 
 # Track controls applied by the mixer, never by the instrument: the bare names minus the
 # layout trajectory targets (which also exist as qualified instrument parameters, IR 0.3.0).
+# Must equal runtime.plugin.params.MIXER_TARGETS; lang does not import the runtime, so a test
+# asserts the two stay equal.
 _MIXER_CONTROLS = frozenset(TRACK_CONTROLS) - IR.LAYOUT_TARGETS
+# Plugin device params read by the plugin host itself (= runtime.plugin.params.RESERVED_KEYS,
+# also asserted by a test): never a plugin parameter, so never a control target.
+_PLUGIN_HOST_PARAMS = frozenset({"component"})
+
+
+def _suffixed_key_hint(param: str, inst_name: str) -> str:
+    # A plugin parameter whose reported name maps to a reserved key gets a suffix, which
+    # depends on the order the plugin reports its parameters (`unique_keys`).
+    return (
+        f"a plugin parameter named '{param}' is usually keyed '{param}_2' "
+        f"('{shorten(inst_name)}.{param}_2'); `musica plugins params` lists the exact keys"
+    )
+
+
+def _plugin_host_param_error(stmt: A.ControlStmt, param: str, inst_name: str, ctx: _Ctx) -> None:
+    # read by the plugin host when it loads the plugin, never forwarded to it
+    ctx.err(
+        "MS280",
+        f"'{shorten(stmt.target)}': {param} is a plugin host setting, not an instrument parameter",
+        stmt.span,
+        f"set it in the instrument declaration; {_suffixed_key_hint(param, inst_name)}",
+    )
 
 
 def _control(
     stmt: A.ControlStmt, inst_kind: str, inst_name: str, ctx: _Ctx
 ) -> IR.ControlCurve | None:
+    is_plugin = inst_kind.startswith("plugin.")
     if "." in stmt.target:
         # <instrument>.<param>: always the instrument parameter, never a track control
         owner, _, param = stmt.target.rpartition(".")
@@ -2019,16 +2044,14 @@ def _control(
                 "not an instrument parameter",
                 stmt.span,
                 f"write a bare '{param}'"
-                + (
-                    f"; a plugin parameter named '{param}' is keyed '{param}_2' "
-                    f"('{shorten(inst_name)}.{param}_2')"
-                    if inst_kind.startswith("plugin.")
-                    else ""
-                ),
+                + (f"; {_suffixed_key_hint(param, inst_name)}" if is_plugin else ""),
             )
             return None
+        if is_plugin and param in _PLUGIN_HOST_PARAMS:
+            _plugin_host_param_error(stmt, param, inst_name, ctx)
+            return None
         spec = DEVICES.get(inst_kind, {}).get(param)
-        if spec is None and inst_kind.startswith("plugin."):
+        if spec is None and is_plugin:
             spec = Param("num", None)
         if spec is None or spec.type not in ("db", "num", "hz", "time"):
             ctx.err("MS280", f"{inst_kind} has no numeric parameter '{shorten(param)}'", stmt.span)
@@ -2043,7 +2066,7 @@ def _control(
             "declare e.g. 'speakers ring8' with 'channels 8'"
             + (
                 f", or write '{shorten(inst_name)}.{stmt.target}' for the plugin parameter"
-                if inst_kind.startswith("plugin.")
+                if is_plugin
                 else ""
             ),
         )
@@ -2058,8 +2081,11 @@ def _control(
             "change the standalone render",
             stmt.span,
         )
+    if is_plugin and stmt.target in _PLUGIN_HOST_PARAMS:
+        _plugin_host_param_error(stmt, stmt.target, inst_name, ctx)
+        return None
     spec = TRACK_CONTROLS.get(stmt.target) or DEVICES.get(inst_kind, {}).get(stmt.target)
-    if spec is None and inst_kind.startswith("plugin."):
+    if spec is None and is_plugin:
         # plugin parameter: name and range are checked by runtime.plugin against what the
         # real plugin reports (never invented here)
         spec = Param("num", None)

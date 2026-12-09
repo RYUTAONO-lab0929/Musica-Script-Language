@@ -589,6 +589,73 @@ def test_dotted_mixer_control_on_builtin_instrument_has_no_plugin_hint() -> None
     assert [(c.target, c.device) for c in ir.tracks[0].controls] == [("gain", None)]
 
 
+# ------------------------------------------------------------------ #115
+def test_compiler_reserved_keys_match_the_plugin_runtime() -> None:
+    """lang never imports the runtime, so the compiler keeps copies of the reserved keys."""
+    from musicascript.lang import compiler
+    from musicascript.runtime.plugin.params import MIXER_TARGETS, RESERVED_KEYS
+
+    assert compiler._MIXER_CONTROLS == MIXER_TARGETS
+    assert compiler._PLUGIN_HOST_PARAMS == RESERVED_KEYS
+
+
+def _plugin_piece(control: str, layout: str = "") -> str:
+    return (
+        f'piece "x" {{ {layout}instrument k = plugin.someid(component: "Synth") '
+        f"part p on k {{ at 0s: seq [C4:1s] {control} }} }}"
+    )
+
+
+@pytest.mark.parametrize("dotted", [True, False])
+@pytest.mark.parametrize("layout", ["", "channels 8 speakers ring8 "])
+def test_reserved_component_key_is_rejected_on_plugin_instruments(
+    dotted: bool, layout: str
+) -> None:
+    """`component` picks the AU component / VST3 sub-plugin; as a control it used to compile
+    to a `component` curve that failed only at render time."""
+    target = "k.component" if dotted else "component"
+    with pytest.raises(MusicaError) as e:
+        compile_source(_plugin_piece(f"{target}: 0.5", layout))
+    hits = [d for d in e.value.diagnostics if d.code == "MS280"]
+    assert len(hits) == 1, e.value.diagnostics
+    assert f"'{target}'" in hits[0].message and "plugin host setting" in hits[0].message
+    assert hits[0].hint is not None and "'k.component_2'" in hits[0].hint
+    # the declaration parameter itself is still accepted, and so is the suffixed key
+    ir, _ = compile_source(_plugin_piece("k.component_2: 0.5", layout))
+    assert [(c.target, c.device) for c in ir.tracks[0].controls] == [("component_2", "k")]
+
+
+@pytest.mark.parametrize("key", ["gain", "pan", "azimuth", "component"])
+def test_every_reserved_key_is_rejected_as_a_qualified_plugin_control(key: str) -> None:
+    from musicascript.runtime.plugin.params import MIXER_TARGETS, RESERVED_KEYS
+
+    assert key in MIXER_TARGETS | RESERVED_KEYS
+    with pytest.raises(MusicaError) as e:
+        compile_source(_plugin_piece(f"k.{key}: 0.5"))
+    hits = [d for d in e.value.diagnostics if d.code == "MS280"]
+    assert len(hits) == 1, e.value.diagnostics
+    assert hits[0].hint is not None
+    # the suffix is order-dependent: the hint says "usually" and points to the exact key list
+    assert "usually" in hits[0].hint and "musica plugins params" in hits[0].hint
+
+
+def test_suffix_of_a_reserved_key_depends_on_report_order() -> None:
+    """What the MS280 hint's "usually gain_2" refers to."""
+    from musicascript.runtime.plugin.params import unique_keys
+
+    assert unique_keys(["Gain", "Mix"]) == ["gain_2", "mix"]
+    assert unique_keys(["Gain 2", "Gain"]) == ["gain_2", "gain_3"]
+    assert unique_keys(["Component"]) == ["component_2"]
+
+
+def test_component_is_not_reserved_on_builtin_instruments() -> None:
+    """Built-in instruments have no `component`: the generic MS280, no plugin hint."""
+    with pytest.raises(MusicaError) as e:
+        compile_source(_HEAD + _PART + "    s.component: 0.5\n  }\n}\n")
+    hits = [d for d in e.value.diagnostics if d.code == "MS280"]
+    assert len(hits) == 1 and "no numeric parameter" in hits[0].message
+
+
 def test_speaker_report_lists_only_the_elevation_trajectory() -> None:
     """A device-qualified `elevation` is a plugin parameter, not the (ignored) trajectory."""
     ir = _compile(

@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
-from .collector import CollectorConfig, _signals, collect, status, store_file, verify_store
+from .collector import (
+    STORE_LOCK_WAIT_S,
+    CollectorConfig,
+    _signals,
+    collect,
+    status,
+    store_file,
+    verify_store,
+)
 from .storage import CollectorStopped, StorageGuard, open_db
 from .verify import CorruptFile
 
@@ -19,6 +28,13 @@ def _storage_error(root: Path, exc: Exception) -> int:
     return EXIT_STORAGE
 
 
+def _seconds(text: str) -> float:
+    value = float(text)
+    if not value >= 0 or value == float("inf"):  # also rejects NaN
+        raise argparse.ArgumentTypeError(f"expected a finite number of seconds >= 0: {text}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m musicascript.datasets.imslp")
     ap.add_argument(
@@ -26,6 +42,14 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         type=Path,
         help="storage root on an external volume, e.g. /Volumes/X/MusicaScript-Datasets/IMSLP",
+    )
+    ap.add_argument(
+        "--lock-wait",
+        type=_seconds,
+        default=None,
+        metavar="SECONDS",
+        help="how long import-file, collect --allow-downloads and verify wait for the store "
+        f"lock held by another process before stopping with exit 3 (default {STORE_LOCK_WAIT_S:g})",
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect", help="collect metadata (files only with --allow-downloads)")
@@ -63,6 +87,16 @@ def main(argv: list[str] | None = None) -> int:
             guard.check()
     except (ValueError, CollectorStopped) as exc:
         return _storage_error(args.root, exc)
+    guard.lock_wait_s = args.lock_wait
+    # Anything else the storage side raises (read-only volume, missing permissions, a
+    # database that cannot be opened or written) is also a one-line error, exit 3.
+    try:
+        return _command(args, guard)
+    except (CollectorStopped, OSError, sqlite3.Error) as exc:
+        return _storage_error(args.root, exc)
+
+
+def _command(args: argparse.Namespace, guard: StorageGuard) -> int:
     if args.cmd == "collect":
         cfg = CollectorConfig(
             root=args.root,
@@ -70,18 +104,22 @@ def main(argv: list[str] | None = None) -> int:
             max_works=args.max_works or None,
             try_downloads=args.allow_downloads and not args.no_downloads,
         )
-        try:
-            summary = collect(cfg, guard=guard)
-        except CollectorStopped as exc:  # before the run started (e.g. volume unmounted)
-            return _storage_error(args.root, exc)
+        summary = collect(cfg, guard=guard)  # stops safely by itself once running
         print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0
     con = open_db(guard.root)
+    try:
+        return _db_command(args, guard, con)
+    finally:
+        con.close()
+
+
+def _db_command(args: argparse.Namespace, guard: StorageGuard, con: sqlite3.Connection) -> int:
     if args.cmd == "status":
         print(json.dumps(status(con, guard.root), indent=2, ensure_ascii=False))
         return 0
     if args.cmd == "verify":
-        problems = verify_store(con, guard.root)
+        problems = verify_store(con, guard.root, wait_s=guard.lock_wait_s)
         for line in problems:
             print(line)
         print(json.dumps({"checked": True, "bad": len(problems)}))
@@ -96,9 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with _signals():  # SIGINT/SIGTERM: stop at the next checkpoint, releasing the lock
             outcome = store_file(guard, con, rows[0]["id"], args.path, "imported")
-    except CollectorStopped as exc:  # storage became unusable, lock busy or stop requested
-        return _storage_error(args.root, exc)
-    except (CorruptFile, OSError) as exc:
+    except (CorruptFile, OSError) as exc:  # the given file is unreadable or fails checks
         print(f"rejected: {exc}", file=sys.stderr)
         return 1
     print(outcome)

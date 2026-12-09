@@ -67,35 +67,62 @@ SQLite database is closed on every exit path.
   imslp_state.sqlite3   # WAL, synchronous=FULL; composers, works, files, events
   cache/api/            # gzip API responses (resume without refetch)
   files/<sha256[:2]>/<sha256>.<ext>   # content-addressed files (manual imports only)
-  incoming/             # temporary
+  incoming/             # temporary: downloads and staging copies (<blob>.part-<pid>)
   quarantine/           # bad unreferenced blobs moved aside (never deleted)
-  store.lock            # flock()ed while a blob is published or quarantined
+  store.lock            # flock()ed: exclusive while a blob is published, shared by verify
   logs/collector-YYYYMMDD.log
 ```
 
-Existing files are never overwritten. A new blob is first copied to a temporary
-`<blob>.part-<pid>` in the same directory and flushed (`F_FULLFSYNC` on macOS, else `fsync`),
-then published without overwriting: an atomic `renamex_np(RENAME_EXCL)` on macOS, else
-`os.link` (fails if the target exists), else — on volumes with neither, e.g. some exFAT/FAT
-setups — a copy into a file created with `O_CREAT|O_EXCL`. Only that last path can leave a
-partial blob after a crash or power loss. The directory is fsynced after publishing. If another
-writer created the same blob meanwhile, it is re-verified and treated as a duplicate. If the new
-blob fails verification, only that just-created blob is removed.
+Existing files are never overwritten. A new file is first hashed and checked, then copied to a
+staging file `incoming/<blob>.part-<pid>` on the same volume, flushed (`F_FULLFSYNC` on macOS,
+else `fsync`) and hashed again; all of this happens **before** the store lock is taken. Under
+the lock the staged copy is published without overwriting: an atomic `renamex_np(RENAME_EXCL)`
+on macOS, else `os.link` (fails if the target exists), else — on volumes with neither, e.g.
+some exFAT/FAT setups — a plain rename once the blob is confirmed absent (safe because every
+writer publishes only while holding the lock). Only if even that rename fails because the
+staging directory is on another device is the blob copied into a file created with
+`O_CREAT|O_EXCL`; that is the one path that can leave a partial blob after a crash or power
+loss, and the one path where the new blob is re-hashed (and only that just-created blob is
+removed if it does not match). The directory is fsynced after publishing. If the same blob
+already exists with the right content, it is a duplicate. A crash can leave a staging file in
+`incoming/`; it is never referenced and can be deleted once nothing is running.
 
 A pre-existing blob with wrong content is never deleted: if a file row references it, it is
 reported and left untouched; if nothing references it (e.g. a partial copy left by a crash),
-it is moved to `<root>/quarantine/` and the good copy is stored. Checking, quarantining,
-publishing and re-verifying a blob all happen while holding an exclusive lock on the storage
-root, so a concurrent `collect` or `import-file` never mistakes another writer's in-progress
-copy (the `O_EXCL`-copy path) for a bad blob, and never moves aside a good blob published after
-it looked. The lock is `flock()` on `<root>/store.lock` (released by the kernel if the process
+it is moved to `<root>/quarantine/` and the good copy is stored. Checking the existing blob,
+quarantining, publishing and committing the file row all happen while holding an exclusive lock
+on the storage root, so a concurrent `collect` or `import-file` never mistakes another writer's
+in-progress copy (the `O_EXCL`-copy path) for a bad blob, and never moves aside a good blob
+published after it looked. Because copying and hashing the new file happen before the lock, the
+lock is normally held only for a rename and a database commit; it is held for longer only to
+re-hash an existing blob of the same content (a duplicate or a bad leftover) and on the `O_EXCL`
+copy path. The lock is `flock()` on `<root>/store.lock` (released by the kernel if the process
 dies); on a volume without `flock()` an `O_CREAT|O_EXCL` marker `<root>/store.lock.excl` is used
-instead. A writer waits up to 10 minutes for the lock and then stops safely. A crash can leave
-the marker behind; the error then names it, and it must be removed by hand once no other
-collector or import is running. Quarantine targets are reserved without overwriting
-(`RENAME_EXCL`, else an `O_EXCL` placeholder that the rename replaces). `verify` re-hashes every
-referenced blob and also reports orphans (anything under `files/` no row references, including
-leftover `.part-*` files) and blobs whose content hash does not match their name.
+instead. Quarantine targets are reserved without overwriting (`RENAME_EXCL`, else an `O_EXCL`
+placeholder that the rename replaces).
+
+**Waiting for the lock.** A writer (`import-file`, `collect --allow-downloads`) and `verify`
+wait for the lock for up to `--lock-wait SECONDS` (default 600) and then stop safely, exit 3;
+a `collect` that stops this way discards the body it downloaded (the row stays as it was and is
+tried again next run). Raise `--lock-wait` when another long job, such as a `verify` of a large
+store on a slow volume, may hold the lock for longer; `--lock-wait 0` gives up at once.
+
+**Lock markers.** The marker records `pid <n> at <time> host <hostname>`. If it is held when a
+command needs the lock, the error names the marker and what it records. When the marker was
+written on this host, the collector checks whether that pid is still running and says so: if
+the process is gone, the marker is stale and the command stops at once instead of waiting
+(pid reuse can make a stale marker look alive, never the reverse). A marker from another host,
+or one written by an older version without a host, cannot be checked and is reported as such.
+The marker is never removed automatically: remove it by hand once no other collector, import or
+verify is running.
+
+**verify.** `verify` re-hashes every referenced blob and also reports orphans (anything under
+`files/` no row references, including leftover `.part-*` files from older versions) and blobs
+whose content hash does not match their name. It holds the store lock in **shared** mode for
+its whole run (several `verify` runs may overlap; on a marker-only volume it is exclusive), so
+it waits for a writer that is publishing and writers wait for it: a blob being published, or a
+blob whose file row is not committed yet, is never reported as ORPHAN or BAD. Staging copies in
+`incoming/` are not checked.
 
 Existing state databases are upgraded in place on open (`ALTER TABLE ... ADD COLUMN`, e.g. the
 `parser_version` columns); no rows are rewritten or dropped. Stored wikitext is re-parsed offline
@@ -133,10 +160,15 @@ python -m musicascript.datasets.imslp --root ... import-file ~/Downloads/X.pdf -
 If the storage root is rejected (not under `/Volumes/<volume>`, an internal disk, diskutil
 cannot confirm the volume is external) or unavailable (not mounted, root missing, free space
 below the reserve), every command prints a one-line `error: storage root ... is not usable: ...`
-to stderr and exits with status 3, without a traceback. `import-file` does the same if storage
-becomes unusable while it runs, if the store lock stays busy, or if it is stopped by SIGINT/SIGTERM
-(it stops at the next checkpoint and releases the lock); a file that fails verification is
-`rejected: ...` with status 1.
+to stderr and exits with status 3, without a traceback. The same applies when the storage side
+fails in any other way: a read-only volume or missing permissions (creating the directories,
+the log file or the lock file, writing a staging copy or a blob), or a state database that
+cannot be opened or written (`sqlite3.OperationalError`, e.g. "unable to open database file",
+"database is locked"), in `collect`, `status`, `verify` and `import-file` alike. `import-file`
+and `verify` also exit 3 if the store lock stays busy for `--lock-wait` seconds, and
+`import-file` if it is stopped by SIGINT/SIGTERM (it stops at the next checkpoint and releases
+the lock). A file given to `import-file` that cannot be read or fails verification is
+`rejected: ...` with status 1; `verify` exits 1 when it finds problems.
 
 `import-file` rejects the file unless its size and SHA-1 match IMSLP's metadata and it passes a
 format check (PDF header and `%%EOF`, MIDI `MThd`, audio decodable to the last block via

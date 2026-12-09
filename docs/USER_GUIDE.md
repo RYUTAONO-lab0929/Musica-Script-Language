@@ -231,7 +231,9 @@ format, sources and how to add your own pack: [KNOWLEDGE_PROFILES](KNOWLEDGE_PRO
 
 **Always pass `--provider` explicitly.** The default for `compose` and `repair` is `auto`, which
 picks `anthropic` first when `ANTHROPIC_API_KEY` is set, then `claude-code`, then `openai`, then
-`rule-based`. With an API key in your environment, `auto` therefore makes paid API calls.
+`rule-based`. With an API key in your environment, `auto` therefore makes paid API calls. This
+is tracked as a bug in [#243](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/issues/243);
+the fix will make `auto` never pick a paid API.
 
 MusicaScript does not know your prices: reports estimate tokens (characters / 4) and leave
 `est_cost_usd` as `null`. Calls are capped: `compose` and `repair` at most 6 provider calls

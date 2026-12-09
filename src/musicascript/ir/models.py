@@ -515,6 +515,7 @@ class MusicIR(_Strict):
                         f"{where}.controls[{j}].device must be null or the track's instrument"
                     )
             self._check_spatial(where, t)
+        self._check_tempo_order()
         for k in range(1, len(self.form)):
             if self.form[k].start < self.form[k - 1].end - 1e-9:
                 raise ValueError(f"form[{k}]: section starts before section form[{k - 1}] ends")
@@ -538,6 +539,25 @@ class MusicIR(_Strict):
             _check_unique(kind, field, ids)
         for n, b in enumerate(self.buses):
             _check_unique("effect", f"buses[{n}].effects", [e.id for e in b.effects])
+
+    def _check_tempo_order(self) -> None:
+        """#107 item 3: `start_time` must increase with `start_beat` (MUSIC_IR_SPEC "Tempo
+        map"). Segments are taken as `TempoReader` takes them: ordered by `start_beat`, and of
+        several sharing a `start_beat` only the last in the list counts. The message names
+        the two places and the rule, not their values (#217)."""
+        order = sorted(range(len(self.tempo)), key=lambda n: self.tempo[n].start_beat)
+        kept = [
+            n
+            for k, n in enumerate(order)
+            if k + 1 == len(order)
+            or self.tempo[order[k + 1]].start_beat != self.tempo[n].start_beat
+        ]
+        for i, j in zip(kept, kept[1:], strict=False):
+            if not self.tempo[j].start_time > self.tempo[i].start_time:
+                raise ValueError(
+                    f"tempo[{j}].start_time must be after tempo[{i}].start_time: start_time "
+                    "must increase with start_beat"
+                )
 
     def _check_spatial(self, where: str, t: Track) -> None:
         ctrl = {c.target: c for c in t.controls if c.device is None}

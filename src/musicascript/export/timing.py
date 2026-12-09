@@ -8,10 +8,10 @@ until the next segment. A ramp that is defined past the next segment's start kee
 slope and is cut there (with a warning): the next segment always takes over at its own
 `start_beat` / `start_time`. Before the first segment the first `bpm` holds (as the compiler
 holds its initial tempo before beat 0). Of segments sharing a `start_beat` only the last in the
-list counts. `start_time` must increase with `start_beat`; a map that breaks this is read as
-is, with a warning. These rules are the IR's definition of the tempo map
-(docs/MUSIC_IR_SPEC.md, "Tempo map"); every beat-based adapter reads the map through this
-module so that they all agree.
+list counts. `start_time` must increase with `start_beat`; IR validation rejects a map that
+breaks this, and one that bypassed validation is read as is, with a warning. These rules are
+the IR's definition of the tempo map (docs/MUSIC_IR_SPEC.md, "Tempo map"); every beat-based
+adapter reads the map through this module so that they all agree.
 
 Exporters treat one IR beat as one quarter note (the MIDI tempo unit). The language does not
 define a beat's written value; the export report states this assumption.

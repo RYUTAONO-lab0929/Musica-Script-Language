@@ -63,9 +63,11 @@ end_beat}`. Every adapter reads it by the same rule, implemented once in
   from its `start_beat` up to the next segment's `start_beat` (the last one, indefinitely). Its `start_beat` /
   `start_time` pair is authoritative: the next segment takes over at its own `start_beat` and `start_time`,
   whatever the previous curve would have reached.
-- `start_time` must increase with `start_beat` (taken in the order above). A map that breaks this is still read
-  (beat → seconds picks the segment by `start_beat`, seconds → beat by `start_time`, so the two directions disagree
-  near it), and adapters warn about it.
+- `start_time` must increase with `start_beat` (taken in the order above): of two counted segments, the one with
+  the larger `start_beat` has the strictly larger `start_time`. IR validation (`MusicIR`) rejects a map that breaks
+  this, naming the two `tempo[i]` positions and the rule (no values). `TempoReader` itself still reads such a map if
+  it is handed one that bypassed validation (beat → seconds picks the segment by `start_beat`, seconds → beat by
+  `start_time`, so the two directions disagree near it), with a warning.
 - **Before the first segment** its `bpm` holds (constant tempo backwards from its `start_beat` / `start_time`), even
   when that segment is a ramp: a ramp is never extrapolated backwards. This is the compiler's rule before beat 0.
 - Beat-based files start at beat 0. If the map puts beat 0 at a time other than 0 s (e.g. `start_beat` 10 at

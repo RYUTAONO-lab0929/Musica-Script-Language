@@ -20,6 +20,11 @@ class QueryError(ValueError):
     """A query argument could not be understood."""
 
 
+def _like(text: str) -> str:
+    """Escape LIKE wildcards; use with `ESCAPE '\\'`."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _flag(v: Any) -> bool | None:
     return None if v is None else bool(v)
 
@@ -92,19 +97,19 @@ def query(
     params: list[Any] = []
     if composer:
         for word in fold(composer).split():
-            where.append("(' ' || p.composer_norm || ' ') LIKE ?")
-            params.append(f"%{word}%")
+            where.append("p.composer_norm LIKE ? ESCAPE '\\'")
+            params.append(f"%{_like(word)}%")
     for column, text in (("p.title", title), ("p.form", form)):
         if text:
             for word in fold(text).split():
-                where.append(f"corpus_fold({column}) LIKE ?")
-                params.append(f"%{word}%")
+                where.append(f"corpus_fold({column}) LIKE ? ESCAPE '\\'")
+                params.append(f"%{_like(word)}%")
     if meter:
         m = normalize_meter(meter)
         if m is None:
             raise QueryError(f"not a meter: {meter!r}")
-        where.append("p.meters LIKE ?")
-        params.append(f"%|{m}|%")
+        where.append("p.meters LIKE ? ESCAPE '\\'")
+        params.append(f"%|{_like(m)}|%")
     if key:
         k = normalize_key(key)
         if k is None:
@@ -112,11 +117,11 @@ def query(
         where.append("p.key = ?")
         params.append(k)
     if fmt:
-        where.append("p.formats LIKE ?")
-        params.append(f"%|{fmt.lower().lstrip('.')}|%")
+        where.append("p.formats LIKE ? ESCAPE '\\'")
+        params.append(f"%|{_like(fmt.lower().lstrip('.'))}|%")
     if dataset:
-        where.append("(p.dataset = ? OR p.dataset LIKE ?)")
-        params += [dataset, dataset.rstrip("/") + "/%"]
+        where.append("(p.dataset = ? OR p.dataset LIKE ? ESCAPE '\\')")
+        params += [dataset, _like(dataset.rstrip("/")) + "/%"]
     if has_harmony is not None:
         where.append("p.has_harmony = ?")
         params.append(int(has_harmony))

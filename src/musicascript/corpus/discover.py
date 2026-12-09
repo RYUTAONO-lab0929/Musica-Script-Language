@@ -12,7 +12,8 @@ share a fingerprint. Two layouts are recognised:
   is attached to the score with the same stem, or to the only score in its directory;
   otherwise it is a piece on its own.
 
-Hidden directories (`.git`, ...) and symlinks are skipped, so nothing outside the dataset is read.
+Hidden directories (`.git`, ...) and symlinks are skipped in both layouts (DCML paths from
+the TSV are checked by `safe_file`), so nothing outside the dataset is read.
 """
 
 from __future__ import annotations
@@ -75,9 +76,26 @@ def _walk(ds_dir: Path) -> list[str]:
     return out
 
 
+def safe_file(ds_dir: Path, rel: str) -> bool:
+    """True if `rel` is a regular file inside `ds_dir`, reached without any symlink or `..`."""
+    pp = PurePosixPath(rel)
+    if not rel or pp.is_absolute() or "\\" in rel or any(p in ("", ".", "..") for p in pp.parts):
+        return False
+    cur = ds_dir
+    for part in pp.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return False
+    try:
+        cur.resolve().relative_to(ds_dir.resolve())
+    except (ValueError, OSError):
+        return False
+    return cur.is_file()
+
+
 def _dcml_candidates(ds_dir: Path) -> list[Candidate] | None:
     meta = ds_dir / "metadata.tsv"
-    if not meta.is_file():
+    if not meta.is_file() or not safe_file(ds_dir, "metadata.tsv"):
         return None
     rows = read_tsv(meta)
     if not rows or "piece" not in rows[0] or "rel_path" not in rows[0]:
@@ -86,19 +104,20 @@ def _dcml_candidates(ds_dir: Path) -> list[Candidate] | None:
     for row in rows:
         piece = (row.get("piece") or "").strip()
         rel = (row.get("rel_path") or "").strip()
-        if not piece or not rel:
+        # `piece` names one file per companion directory: no separators, not "." or "..".
+        # (Titles such as "Hast du denn, Jesu, dein..." are fine.)
+        if not piece or not rel or "/" in piece or "\\" in piece or piece in (".", ".."):
             continue
-        pp = PurePosixPath(rel)
-        if pp.is_absolute() or ".." in pp.parts:
+        if not safe_file(ds_dir, rel):
             continue
-        fmt = SCORE_EXTENSIONS.get(pp.suffix.lower(), "")
+        fmt = SCORE_EXTENSIONS.get(PurePosixPath(rel).suffix.lower(), "")
         files = [FileRef(rel, "score", fmt or "unknown")]
         for sub, role, fmt2 in (
             ("harmonies", "harmony", "dcml-harmonies"),
             ("notes", "notes", "dcml-notes"),
         ):
             comp = f"{sub}/{piece}.{sub}.tsv"
-            if (ds_dir / comp).is_file():
+            if safe_file(ds_dir, comp):
                 files.append(FileRef(comp, role, fmt2))
         out.append(
             Candidate(

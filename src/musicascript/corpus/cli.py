@@ -6,7 +6,8 @@ lazily only when the `corpus` subcommand runs.
 The corpora root comes from `--root` or the `MUSICASCRIPT_CORPORA_ROOT` environment variable;
 the index defaults to `<root>/_index/corpus_index.sqlite3` (`--db` overrides it).
 
-Exit codes: 0 = ok, 1 = nothing found / piece unknown, 2 = usage or setup error,
+Exit codes: 0 = ok, 1 = nothing found / piece unknown / a dataset could not be scanned (the
+others are still indexed), 2 = usage or setup error (incl. a `--source` matching nothing),
 130 = interrupted (work done so far is kept and the next run resumes).
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
@@ -101,6 +103,12 @@ def run(a: argparse.Namespace) -> int:
     except (ManifestError, QueryError, SchemaError, FileNotFoundError) as e:
         print(f"corpus error: {e}", file=sys.stderr)
         return 2
+    except sqlite3.Error as e:
+        print(f"corpus error: index database: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"corpus error: {type(e).__name__}: {e.strerror or e}", file=sys.stderr)
+        return 2
     return 2
 
 
@@ -139,6 +147,8 @@ def _index(a: argparse.Namespace) -> int:
     elif "index" in out:
         for d in out["index"]["datasets"]:
             state = "missing" if d["missing"] else ("complete" if d["complete"] else "partial")
+            if d["error"]:
+                state = f"failed ({d['error']})"
             print(
                 f"{d['name']}\t{state}\tparsed {d['parsed']}\tunchanged {d['unchanged']}\t"
                 f"ok {d['pieces_ok']}\terror {d['pieces_error']}\tskipped {d['pieces_skipped']}"
@@ -152,7 +162,13 @@ def _index(a: argparse.Namespace) -> int:
             f"features: computed {f['computed']}, errors {f['errors']}, stale {f['stale']}, "
             f"remaining {f['remaining']}"
         )
-    return 130 if interrupted else 0
+    if interrupted:
+        return 130
+    failed = [d["name"] for d in out.get("index", {}).get("datasets", []) if d["error"]]
+    if failed:
+        print(f"corpus error: could not scan {', '.join(failed)}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def _open(a: argparse.Namespace) -> Any:

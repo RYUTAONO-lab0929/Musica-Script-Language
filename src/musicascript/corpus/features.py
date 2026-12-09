@@ -17,7 +17,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from musicascript.corpus.formats import Harmony, harmony, melodic_lines
+from musicascript.corpus.discover import safe_file
+from musicascript.corpus.formats import FormatError, Harmony, harmony, melodic_lines
 
 FEATURES_VERSION = 1
 TOP_N = 40
@@ -67,6 +68,8 @@ def compute(ds_dir: Path, files: Sequence[Mapping[str, str]], fragment: str) -> 
         return out
     by_role: dict[str, list[Mapping[str, str]]] = {}
     for f in files:
+        if not safe_file(ds_dir, f["path"]):
+            raise FormatError(f"unsafe or missing file: {f['path']}")
         by_role.setdefault(f["role"], []).append(f)
     note_sources = by_role.get("notes", []) + by_role.get("score", []) + by_role.get("alt", [])
     for f in note_sources:

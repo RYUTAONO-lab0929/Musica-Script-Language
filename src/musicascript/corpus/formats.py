@@ -32,6 +32,7 @@ from musicascript.corpus.normalize import normalize_key, normalize_meter
 
 MAX_FILE_BYTES = 64 * 1024 * 1024  # larger files are recorded as errors, not read
 MAX_UNZIPPED_BYTES = 128 * 1024 * 1024
+MAX_CONTAINER_BYTES = 1024 * 1024  # META-INF/container.xml of an .mxl
 
 # Format names stored in the index, by file extension.
 SCORE_EXTENSIONS: dict[str, str] = {
@@ -99,6 +100,11 @@ def read_bytes(path: Path) -> bytes:
 
 def read_text(path: Path) -> str:
     data = read_bytes(path)
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError as e:
+            raise FormatError("undecodable UTF-16 text") from e
     for enc in ("utf-8-sig", "latin-1"):
         try:
             return data.decode(enc)
@@ -114,7 +120,9 @@ def _zip_member(path: Path, pick: str) -> bytes:
             names = zf.namelist()
             name: str | None = None
             if pick == "mxl" and "META-INF/container.xml" in names:
-                root = ET.fromstring(zf.read("META-INF/container.xml"))
+                if zf.getinfo("META-INF/container.xml").file_size > MAX_CONTAINER_BYTES:
+                    raise FormatError("mxl container.xml too large")
+                root = _xml(zf.read("META-INF/container.xml"))
                 for el in root.iter():
                     if el.tag.split("}")[-1] == "rootfile" and el.get("full-path"):
                         name = el.get("full-path")

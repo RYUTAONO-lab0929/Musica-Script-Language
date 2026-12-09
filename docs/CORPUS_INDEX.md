@@ -38,15 +38,23 @@ musica corpus stats
   can be repeated.
 - `--limit N` caps how many new or changed candidates are parsed in one run. Unchanged ones
   are not counted. `--limit` with `--features` caps how many pieces get features.
-- Exit codes: 0 = ok, 1 = nothing found or unknown piece, 2 = usage or setup error,
-  130 = interrupted (finished work is kept).
+- Exit codes: 0 = ok; 1 = nothing found, unknown piece, or a dataset could not be scanned
+  (the other datasets are still indexed); 2 = usage or setup error, including a `--source`
+  that matches no manifest entry and an unreadable index database; 130 = interrupted
+  (committed work is kept).
 
 ## How incremental indexing works
 
 1. The manifest is read. Only `status: "done"` sources are used. `local_path` must be
    relative, must not contain `..`, and must stay inside the root.
 2. Each dataset directory is scanned for **candidates** (`discover.py`). Hidden directories
-   such as `.git`, and symlinks, are skipped.
+   are skipped. No symlink is followed in either layout: the generic walk ignores symlinked
+   files and directories, and every DCML path (`metadata.tsv`, each `rel_path`, each companion
+   TSV) is checked with `safe_file`. That check requires a regular file inside the dataset,
+   with no `..` and no symlinked component on the way to it. A DCML `piece` value is rejected
+   if it contains `/` or a backslash, or is `.` or `..`. A title ending in `...` is accepted. The features pass checks the stored paths again before
+   reading them. If a dataset cannot be scanned at all (for example, a malformed
+   `metadata.tsv`), it is reported as failed and the run continues with the next one.
    - **DCML layout** (`metadata.tsv` with `piece` and `rel_path`): one candidate per row. The
      score is `MS3/<piece>.mscx`, with companions `harmonies/<piece>.harmonies.tsv` and
      `notes/<piece>.notes.tsv`. Metadata is read from the TSV row, so the score itself is not
@@ -61,7 +69,9 @@ musica corpus stats
    fingerprint is a hash of the file hashes, the DCML metadata row and the parser version.
    If the fingerprint is unchanged, the candidate is skipped without being parsed.
 4. A changed or new candidate is parsed, and its rows in `pieces` are replaced. Work is
-   committed every 25 candidates, so Ctrl-C or a disconnected disk loses at most that much.
+   committed every 25 candidates and at the end of each dataset. On Ctrl-C, the uncommitted
+   tail is rolled back, so no half-written candidate is ever stored. The next run redoes only
+   the candidates that were not committed.
 5. After a complete scan of a dataset (no `--limit` stop), pieces whose files have disappeared
    are deleted, along with their `files` rows.
 
@@ -109,7 +119,8 @@ only, never note sequences:
   relative to the local key.
 
 If a file changes between the two passes, it is not read again. Its features are marked
-`stale` until `corpus index` runs.
+`stale` until `corpus index` runs. Raising `features.FEATURES_VERSION` makes the next
+`--features` run recompute every piece.
 
 ## Python API
 
@@ -119,6 +130,13 @@ from musicascript.corpus import connect, default_db_path, query, get_piece, stat
 con = connect(default_db_path(root), create=False)
 rows = query(con, composer="bach", key="G", meter="3/4", fmt="kern", limit=20, with_features=True)
 ```
+
+## Resource limits
+
+Files over 64 MiB are recorded as errors and are not read. A zip member (`.mxl`, `.mscz`)
+is not inflated beyond 128 MiB, and an `.mxl` `META-INF/container.xml` beyond 1 MiB. XML is
+parsed by `xml.etree`, which does not fetch external entities or DTDs. UTF-16 text files
+(BOM) are decoded. Other text is decoded as UTF-8, with Latin-1 as the fallback.
 
 ## Dependencies and licences
 

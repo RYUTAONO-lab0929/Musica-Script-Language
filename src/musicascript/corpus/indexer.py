@@ -39,7 +39,7 @@ from musicascript.corpus.formats import (
     read_text,
     rntxt_info,
 )
-from musicascript.corpus.manifest import DatasetSpec, load_manifest, select
+from musicascript.corpus.manifest import DatasetSpec, ManifestError, load_manifest, select
 from musicascript.corpus.normalize import fold, meters_field
 from musicascript.corpus.schema import connect, default_db_path
 
@@ -66,6 +66,7 @@ class DatasetReport:
     removed: int = 0
     complete: bool = False
     missing: bool = False
+    error: str | None = None  # the dataset could not be scanned (e.g. broken metadata.tsv)
 
     def as_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -306,7 +307,11 @@ def _index_dataset(
     if not ds_dir.is_dir() or not _inside(ds_dir, root):
         rep.missing = True
         return rep
-    candidates = discover(ds_dir)
+    try:
+        candidates = discover(ds_dir)
+    except (Exception, RecursionError) as e:  # recorded; the run continues with other datasets
+        rep.error = _safe_message(e, ds_dir)
+        return rep
     rep.candidates = len(candidates)
     hasher = _FileHasher(con, spec.name, ds_dir)
     seen: set[str] = set()
@@ -391,6 +396,8 @@ def index_corpora(
     t0 = time.monotonic()
     specs = load_manifest(root)
     chosen = select(specs, sources)
+    if sources and not chosen:
+        raise ManifestError(f"no manifest source matches {', '.join(sources)}")
     con = connect(db_path or default_db_path(root))
     report = IndexReport()
     run_id = con.execute(
@@ -412,16 +419,17 @@ def index_corpora(
             rep = _index_dataset(con, root, s, budget, progress)
             report.datasets.append(rep)
             con.commit()
-            if not rep.complete and not rep.missing:
+            if not rep.complete and not rep.missing and rep.error is None:
                 report.limit_reached = True
                 break
         status = "limit" if report.limit_reached else "done"
     except KeyboardInterrupt:
+        # Drop the uncommitted tail (at most COMMIT_EVERY candidates, possibly one half-written):
+        # every committed candidate is complete, so the next run redoes exactly the rest.
+        con.rollback()
         report.interrupted = True
         status = "interrupted"
-    finally:
-        report.seconds = time.monotonic() - t0
-        con.commit()
+    report.seconds = time.monotonic() - t0
     con.execute(
         "UPDATE runs SET finished_at=?, status=?, counts=? WHERE id=?",
         (now_iso(), status, json.dumps(report.as_dict()), run_id),
@@ -470,12 +478,16 @@ def compute_features(
     rep = FeatureReport()
     where = (
         "p.status='ok' AND (f.piece_id IS NULL OR f.fingerprint != p.fingerprint "
-        "OR f.status NOT IN ('ok','error'))"
+        "OR f.status NOT IN ('ok','error') "
+        "OR COALESCE(json_extract(f.data, '$.version'), 0) != ?)"
     )
-    params: list[Any] = []
+    params: list[Any] = [feat.FEATURES_VERSION]
     if sources:
         names = [s.name for s in select(load_manifest(root), sources)]
-        where += f" AND p.dataset IN ({','.join('?' * len(names))})" if names else " AND 0"
+        if not names:
+            con.close()
+            raise ManifestError(f"no manifest source matches {', '.join(sources)}")
+        where += f" AND p.dataset IN ({','.join('?' * len(names))})"
         params += names
     pending = con.execute(
         f"""SELECT p.id, p.dataset, p.fragment, p.files, p.fingerprint, d.local_path
@@ -490,7 +502,8 @@ def compute_features(
                 break
             ds_dir = root / row["local_path"]
             files = json.loads(row["files"])
-            status, error, data = "ok", None, "{}"
+            status, error = "ok", None
+            data = json.dumps({"version": feat.FEATURES_VERSION})
             if not _files_unchanged(con, row["dataset"], ds_dir, files):
                 status, error = "stale", "files changed since indexing; run `corpus index`"
                 rep.stale += 1

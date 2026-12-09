@@ -478,11 +478,12 @@ def test_interrupt_keeps_work(corpora: Path, monkeypatch: pytest.MonkeyPatch) ->
     rep = index_corpora(corpora)
     assert rep.interrupted
     con = _db(corpora)
-    assert con.execute("SELECT COUNT(DISTINCT relpath) FROM pieces").fetchone()[0] == 2
+    # dcml/suite was committed when its dataset finished; the uncommitted tail was rolled back
+    assert con.execute("SELECT COUNT(DISTINCT relpath) FROM pieces").fetchone()[0] == 1
     assert con.execute("SELECT status FROM runs").fetchone()[0] == "interrupted"
     con.close()
     monkeypatch.setattr(ix, "_parse_candidate", real)
-    assert index_corpora(corpora).parsed == 5  # resumes with the 5 candidates left
+    assert index_corpora(corpora).parsed == 6  # resumes with the 6 candidates left
 
 
 # --------------------------------------------------------------------------- features
@@ -585,3 +586,190 @@ def test_real_corpora_smoke(tmp_path: Path) -> None:
     con = connect(db, create=False)
     assert len(query(con, composer="bach", limit=100)) == 50
     con.close()
+
+
+# --------------------------------------------------------------------------- review fixes (#164)
+
+
+def _outside(tmp_path: Path) -> Path:
+    out = tmp_path / "outside"
+    out.mkdir(exist_ok=True)
+    (out / "secret.mscx").write_text(MSCX.replace("Lied", "SECRET"), encoding="utf-8")
+    (out / "x.harmonies.tsv").write_text(DCML_HARM, encoding="utf-8")
+    (out / "x.notes.tsv").write_text(DCML_NOTES, encoding="utf-8")
+    return out
+
+
+def test_dcml_symlinks_and_dotdot_are_not_followed(corpora: Path, tmp_path: Path) -> None:
+    out = _outside(tmp_path)
+    dcml = corpora / "dcml/suite"
+    (dcml / "MS3/link.mscx").symlink_to(out / "secret.mscx")
+    (dcml / "harmonies/p02.harmonies.tsv").symlink_to(out / "x.harmonies.tsv")
+    meta = DCML_META
+    meta += "p02\t1: 2/4\t\t2\t4.0\t5\t3\tc\tX\tLinked\t\tMS3/link.mscx\tPiano\t\n"
+    meta += "../../../outside/x\t1: 2/4\t\t2\t4.0\t5\t3\tc\tX\tDotdot\t\tMS3/p01.mscx\tPiano\t\n"
+    meta += "p04\t1: 2/4\t\t2\t4.0\t5\t3\tc\tX\tEscape\t\t../../outside/secret.mscx\tPiano\t\n"
+    (dcml / "metadata.tsv").write_text(meta, encoding="utf-8")
+    index_corpora(corpora)
+    compute_features(corpora)
+    con = _db(corpora)
+    rows = con.execute(
+        "SELECT relpath, title, files FROM pieces WHERE dataset='dcml/suite'"
+    ).fetchall()
+    assert [(r["relpath"], r["title"]) for r in rows] == [("MS3/p01.mscx", "Suite: Gigue")]
+    assert ".." not in rows[0]["files"]
+    con.close()
+    dump = "\n".join(sqlite3.connect(default_db_path(corpora)).iterdump())
+    assert "SECRET" not in dump and "outside" not in dump
+
+
+def test_dcml_piece_names_with_ellipsis_are_kept(corpora: Path) -> None:
+    dcml = corpora / "dcml/suite"
+    name = "090 Hast du denn, Jesu, dein..."
+    (dcml / f"MS3/{name}.mscx").write_text(MSCX, encoding="utf-8")
+    (dcml / f"harmonies/{name}.harmonies.tsv").write_text(DCML_HARM, encoding="utf-8")
+    row = f"{name}\t1: 4/4\t\t2\t4.0\t5\t3\tG\tX\tChoral\t\tMS3/{name}.mscx\tPiano\t\n"
+    (dcml / "metadata.tsv").write_text(DCML_META + row, encoding="utf-8")
+    index_corpora(corpora)
+    con = _db(corpora)
+    piece = get_piece(con, f"dcml/suite:MS3/{name}.mscx")
+    assert piece is not None and piece["has_harmony"]
+    assert [f["role"] for f in piece["files"]] == ["score", "harmony"]
+    con.close()
+
+
+def test_symlinked_dcml_metadata_is_ignored(corpora: Path, tmp_path: Path) -> None:
+    out = _outside(tmp_path)
+    dcml = corpora / "dcml/suite"
+    (out / "metadata.tsv").write_text(DCML_META, encoding="utf-8")
+    (dcml / "metadata.tsv").unlink()
+    (dcml / "metadata.tsv").symlink_to(out / "metadata.tsv")
+    index_corpora(corpora)
+    con = _db(corpora)
+    # without a usable metadata.tsv the directory is scanned generically (no symlinks)
+    rows = query(con, dataset="dcml")
+    assert [r["path"] for r in rows] == ["MS3/p01.mscx"]
+    assert rows[0]["title"] == "Lied"  # read from the score, not from the outside TSV
+    con.close()
+
+
+def test_features_refuse_unsafe_paths(corpora: Path, tmp_path: Path) -> None:
+    from musicascript.corpus import features as feat
+    from musicascript.corpus.formats import FormatError
+
+    _outside(tmp_path)
+    with pytest.raises(FormatError, match="unsafe"):
+        feat.compute(
+            corpora / "dcml/suite",
+            [{"path": "../../../outside/x.notes.tsv", "role": "notes", "format": "dcml-notes"}],
+            "",
+        )
+
+
+def test_mxl_container_bomb_is_rejected(corpora: Path) -> None:
+    bomb = corpora / "fake/scores/bomb.mxl"
+    with zipfile.ZipFile(bomb, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/container.xml", "<c>" + " " * (8 * 1024 * 1024) + "</c>")
+        zf.writestr("score.xml", MUSICXML)
+    assert bomb.stat().st_size < 100_000
+    index_corpora(corpora)
+    con = _db(corpora)
+    row = con.execute("SELECT status, error FROM pieces WHERE relpath='bomb.mxl'").fetchone()
+    assert row["status"] == "error" and "container.xml too large" in row["error"]
+    con.close()
+
+
+def test_broken_metadata_tsv_fails_only_that_dataset(
+    corpora: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    meta = corpora / "dcml/suite/metadata.tsv"
+    meta.write_text(DCML_META + "p09\t" + "x" * 200_000 + "\n", encoding="utf-8")
+    rep = index_corpora(corpora)
+    by = {d.name: d for d in rep.datasets}
+    assert by["dcml/suite"].error and "Traceback" not in by["dcml/suite"].error
+    assert not by["dcml/suite"].complete
+    assert by["fake/scores"].complete and by["fake/scores"].pieces_ok == 5
+    assert main(["corpus", "index", "--root", str(corpora), "--quiet"]) == 1
+    captured = capsys.readouterr()
+    assert "failed (" in captured.out and "could not scan dcml/suite" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_interrupt_mid_candidate_leaves_no_partial_pieces(
+    corpora: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.corpus.indexer as ix
+
+    abc = corpora / "fake/scores/tunes.abc"
+    tunes = "".join(f"X:{i}\nT:Tune {i}\nC:Comp {i}\nK:D\nabc|\n" for i in range(1, 6))
+    abc.write_text(tunes, encoding="utf-8")
+    real_fold = ix.fold
+    calls = {"n": 0}
+
+    def flaky_fold(text: str | None) -> str:
+        if text and text.startswith("Comp"):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise KeyboardInterrupt
+        return real_fold(text)
+
+    monkeypatch.setattr(ix, "fold", flaky_fold)
+    assert index_corpora(corpora).interrupted
+    con = _db(corpora)
+    assert con.execute("SELECT COUNT(*) FROM pieces WHERE relpath='tunes.abc'").fetchone()[0] == 0
+    assert con.execute("SELECT status FROM runs").fetchone()[0] == "interrupted"
+    con.close()
+    monkeypatch.setattr(ix, "fold", real_fold)
+    index_corpora(corpora)
+    con = _db(corpora)
+    assert con.execute("SELECT COUNT(*) FROM pieces WHERE relpath='tunes.abc'").fetchone()[0] == 5
+    con.close()
+
+
+def test_cli_database_errors_are_clean(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bad = tmp_path / "bad.sqlite3"
+    bad.write_bytes(b"this is not a sqlite database" * 100)
+    assert main(["corpus", "stats", "--db", str(bad)]) == 2
+    err = capsys.readouterr().err
+    assert "corpus error: index database" in err and "Traceback" not in err
+
+
+def test_unknown_source_is_an_error(corpora: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from musicascript.corpus import ManifestError
+
+    with pytest.raises(ManifestError, match="no manifest source matches"):
+        index_corpora(corpora, sources=["nope"])
+    assert main(["corpus", "index", "--root", str(corpora), "--source", "nope"]) == 2
+    assert "no manifest source matches nope" in capsys.readouterr().err
+    index_corpora(corpora)
+    assert main(["corpus", "index", "--root", str(corpora), "--features", "--source", "x*"]) == 2
+
+
+def test_like_wildcards_are_literal(corpora: Path) -> None:
+    index_corpora(corpora)
+    con = _db(corpora)
+    assert query(con, dataset="dcm_") == []
+    assert query(con, dataset="%") == []
+    assert query(con, fmt="%") == []
+    assert query(con, fmt="ker_") == []
+    assert len(query(con, fmt="kern")) == 1
+    con.close()
+
+
+def test_features_version_change_triggers_rebuild(
+    corpora: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from musicascript.corpus import features as feat
+
+    index_corpora(corpora)
+    assert compute_features(corpora).computed == 6
+    assert compute_features(corpora).computed == 0
+    monkeypatch.setattr(feat, "FEATURES_VERSION", feat.FEATURES_VERSION + 1)
+    assert compute_features(corpora).computed == 6
+    assert compute_features(corpora).computed == 0
+
+
+def test_utf16_kern_is_decoded(corpora: Path) -> None:
+    (corpora / "fake/scores/chorale.krn").write_bytes(KERN.encode("utf-16"))
+    (info,) = parse_score(corpora / "fake/scores/chorale.krn", "kern")
+    assert info.composer == "Kern, Test" and info.key == "G major"

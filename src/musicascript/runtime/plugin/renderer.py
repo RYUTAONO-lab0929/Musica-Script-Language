@@ -40,7 +40,7 @@ from musicascript.runtime.standalone.renderer import (
 from . import untrusted
 from .base import PluginError, PluginParamError, PluginUnavailableError, Role
 from .executor import Executor, Job, JobResult, SubprocessExecutor
-from .midi import BEND_RANGE_SEMITONES, NoteSpec
+from .midi import BEND_RANGE_SEMITONES, NoteSpec, plan_midi
 from .params import is_mixer_control
 from .resolve import PLUGIN_KIND_PREFIX, record_parameters, registry_id, resolve_spec
 
@@ -123,6 +123,18 @@ class _Ctx:
             entry["automation_step_frames"] = res.automation_step
         if role == "instrument":
             entry.update(res.midi)
+            # The plan is deterministic, so the parent recomputes this count itself rather
+            # than trusting (or extending) the worker's allow-listed result (#205).
+            notes: list[NoteSpec] = kw.get("notes") or []  # type: ignore[assignment]
+            dropped = plan_midi(notes, self.sr, self.n).dropped_notes
+            if dropped:
+                entry["dropped_notes"] = dropped
+                self.warn(
+                    f"plugin instrument '{dev.id}': {dropped} note(s) were not sent as notes of "
+                    "their own: more notes with different pitch bends started at the same time "
+                    "than there are MIDI channels for them (14), or a note repeated the same key "
+                    "starting at the same time (merged into one note)"
+                )
             if res.midi.get("microtonal_notes"):
                 entry["pitch_bend_range_semitones_assumed"] = BEND_RANGE_SEMITONES
             overlapping = int(res.midi.get("overlapping_bent_notes") or 0)
@@ -131,12 +143,12 @@ class _Ctx:
                 chans = ", ".join(str(c) for c in res.midi.get("channels_used") or [])
                 self.warn(
                     f"plugin instrument '{dev.id}': {overlapping} overlapping microtonal note(s) "
-                    "need their own MIDI channels, so every microtonal note was sent on its own "
-                    f"channel (channels used: {chans}) and channel 1 carries no pitch bend (it "
-                    "can be an MPE lower-zone master channel); they sound at the written pitch "
-                    f"only on a {MULTICHANNEL_REQUIREMENT} that receives on every channel (no "
-                    "MPE configuration message is sent; set the instrument to MPE or "
-                    "multi-channel mode)"
+                    "need their own MIDI channels, so every note was sent on a channel other "
+                    f"than 1 (channels used: {chans}) and channel 1 carries no notes and no pitch "
+                    "bend (it can be an MPE lower-zone master channel); they sound at the "
+                    f"written pitch only on a {MULTICHANNEL_REQUIREMENT} that receives on "
+                    "every channel (no MPE configuration message is sent; set the instrument "
+                    "to MPE or multi-channel mode)"
                 )
         self.plugins.append(entry)
         return res

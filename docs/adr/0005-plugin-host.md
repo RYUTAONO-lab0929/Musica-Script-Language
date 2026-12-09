@@ -129,14 +129,21 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    - **Data path:** audio crosses the process boundary as float32 `.npy` files in the job
      directory (plugin renders are capped at 600 s); results come back as JSON, never
      pickle, because the worker runs vendor code. The job directory is removed afterwards.
-5. **MIDI is internal only.** The IR keeps Hz. Notes within ±1 cent of 12-EDO go to
-   MIDI channel 1 without bends (so single-channel and omni instruments play everything).
-   Overlapping microtonal notes get their own channels (2–16, skipping the GM drum
-   channel 10), which needs a multi-timbral or MPE-capable instrument. A microtonal note
-   that overlaps nothing uses channel 1 with a pitch bend (reset before the next note) only
-   when no note needs another channel; otherwise it also goes to a channel of its own and
-   channel 1 is never bent, because in MPE (lower zone) channel 1 is the zone master and its
-   bend would detune every member-channel note (#193). RPN 0 sets the bend range (±2 semitones) on each bent channel before its
+5. **MIDI is internal only.** The IR keeps Hz. When no microtonal note (more than ±1 cent
+   from 12-EDO) overlaps another note, every note goes to MIDI channel 1 (so single-channel
+   and omni instruments play everything); a lone microtonal note is bent there and the bend
+   is reset before the next note. When some microtonal note overlaps another, every note,
+   12-EDO notes at bend 8192 included, goes to a member channel (2–16, skipping the GM drum
+   channel 10), which needs a multi-timbral or MPE-capable instrument. Channel 1 then
+   carries no notes and no bend, because in MPE (lower zone) channel 1 is the zone master
+   and its bend would detune every member-channel note (#193, #205). With no free channel a
+   note shares a channel already bent to the same value; otherwise a voice that started on
+   an earlier frame is stolen (`stolen_voices`). A voice is never stolen on the frame it
+   started, because its note-off would sort before its note-on and leave it hanging (#205);
+   such a note is dropped instead, and a note repeating the same key, bend and start on one
+   channel is merged into it. Both count as `dropped_notes` in the report, with a warning.
+   Every note-on gets a note-off (notes still sounding at the end of the render end with
+   it). RPN 0 sets the bend range (±2 semitones) on each bent channel before its
    first bend; instruments that ignore RPN 0 keep their own range (reported as an
    assumption). No MPE configuration (RPN 6) is sent. Velocity-0 notes are skipped.
 6. **Parameters are never invented.** Parameter keys/ranges/units come from the loaded

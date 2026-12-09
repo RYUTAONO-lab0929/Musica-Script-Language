@@ -18,7 +18,9 @@ so the engravers are confined like the plugin worker (shared helpers in `musicas
   directories inside the temporary work directory; no API keys, no other variables;
 - macOS: every engraver process runs under `sandbox-exec` with a profile that allows reads
   (the engravers need their own installations) but denies file writes outside the work
-  directory, all outbound network and the preferences daemons (cfprefsd). A probe checks
+  directory, all outbound network and the Mach services in `confine.DENIED_MACH_SERVICES`
+  (preferences, clipboard, nsurlsessiond, keychain, DNS). This protects against accidents,
+  not against a hostile engraver install (docs/SECURITY.md). A probe checks
   that this really works before the first PDF; if it does not, no engraver is started and
   the PDF result fails with "engraver confinement unavailable" (fail closed). The other
   formats are unaffected;

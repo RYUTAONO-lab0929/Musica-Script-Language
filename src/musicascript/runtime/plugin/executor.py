@@ -6,9 +6,11 @@
   in a private temporary job directory, with an allow-listed environment whose HOME, TMPDIR
   and XDG_* point into that directory;
 - on macOS it runs under `sandbox-exec` with a profile that denies file writes outside the
-  job directory and outbound IP networking (see ADR-0005 for exactly what is guaranteed).
-  Before the first job a probe checks that `sandbox-exec` exists, runs and really blocks a
-  write outside the job directory; if not, every job fails with
+  job directory, outbound IP networking and the Mach services in
+  `confine.DENIED_MACH_SERVICES` (see ADR-0005 for exactly what is guaranteed, and what is
+  not: this protects against accidents, not against a malicious plugin). Before the first
+  job a probe checks that `sandbox-exec` exists, runs, really blocks a write outside the job
+  directory and enforces a `mach-lookup` deny; if not, every job fails with
   `ConfinementUnavailableError` (never an unconfined run);
 - it gets its own process group, which is SIGKILLed on timeout (and after it exits), so
   helper processes cannot outlive it;
@@ -40,8 +42,12 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from musicascript.confine import CFPREFSD_SERVICES, private_env, probe_write_confinement
-from musicascript.confine import sb_quote as _sb_quote
+from musicascript.confine import (
+    DENY_IP_NETWORK,
+    confined_profile,
+    private_env,
+    probe_write_confinement,
+)
 from musicascript.ir.models import ControlCurve, ParamValue
 
 from . import untrusted
@@ -282,18 +288,14 @@ def _guard_worker(timeout: float, job_dir: Path) -> None:
 
 
 def sandbox_profile(job_dir: str) -> str:
-    """macOS sandbox profile: writes only inside the job directory, no outbound IP, and no
-    connection to the preferences daemons. `CFPreferences` / `NSUserDefaults` writes are
-    performed by `cfprefsd` on the caller's behalf, outside this profile; a plugin was seen
-    creating its preferences file in the user's real Library that way (#48). Without the
-    daemons a plugin's preference reads find nothing and its writes are dropped."""
-    real = os.path.realpath(job_dir)
-    return (
-        "(version 1)\n(allow default)\n(deny file-write*)\n"
-        f'(allow file-write* (subpath {_sb_quote(real)}) (literal "/dev/null"))\n'
-        "(deny network-outbound (remote ip))\n"
-        f"(deny mach-lookup {CFPREFSD_SERVICES})\n"
-    )
+    """macOS sandbox profile: writes only inside the job directory, no outbound IP or
+    mDNSResponder socket, and no lookup of the Mach services in
+    `confine.DENIED_MACH_SERVICES` (the list the engravers use too). `CFPreferences` /
+    `NSUserDefaults` writes are performed by `cfprefsd` on the caller's behalf, outside the
+    file rules; a plugin was seen creating its preferences file in the user's real Library
+    that way (#48). Without the daemons a plugin's preference reads find nothing and its
+    writes are dropped. Accident protection only, not a security boundary (ADR-0005)."""
+    return confined_profile(job_dir, DENY_IP_NETWORK)
 
 
 def _kill_group(pid: int) -> None:
@@ -335,8 +337,9 @@ _probe_cache: dict[str, str | None] = {}  # sandbox-exec path -> None (works) or
 
 def _probe_confinement(tool: str) -> str | None:
     """Run `tool` like a plugin job with a profile for a scratch job dir and check that it
-    (1) starts, (2) runs the confined command (a write inside the job dir appears) and
-    (3) blocks a write outside it. Returns None if all hold, else the reason."""
+    (1) starts, (2) runs the confined command (a write inside the job dir appears),
+    (3) blocks a write outside it and (4) enforces the `mach-lookup` denies (no preferences
+    write through cfprefsd). Returns None if all hold, else the reason."""
     return probe_write_confinement(tool, sandbox_profile, CONFINEMENT_PROBE_TIMEOUT_S)
 
 
@@ -378,7 +381,7 @@ class SubprocessExecutor:
         if self.confine:
             return (
                 "worker process; sandbox-exec: writes only in a temp job dir, no outbound IP, "
-                "no preferences daemon"
+                "no preferences, clipboard, keychain or DNS daemons"
             )
         return "worker process; no write confinement on this platform"
 

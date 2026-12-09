@@ -105,3 +105,41 @@ def test_malformed_xml_is_still_a_parse_error() -> None:
         safexml.fromstring(b"<a><b></a>")
     with pytest.raises(ET.ParseError):
         safexml.fromstring(b"<!DOCTYPE")
+
+
+# #192 N2: pyexpat cannot read multi-byte encodings and raised a plain ValueError.
+SHIFT_JIS = (
+    '<?xml version="1.0" encoding="Shift_JIS"?>\n'
+    "<score-partwise><work><work-title>さくら</work-title></work></score-partwise>\n"
+).encode("shift_jis")
+
+
+@pytest.mark.parametrize("encoding", ["Shift_JIS", "EUC-JP", "GB2312", "Big5"])
+def test_multibyte_encoding_declaration_is_refused(encoding: str) -> None:
+    doc = SHIFT_JIS.replace(b"Shift_JIS", encoding.encode())
+    with pytest.raises(safexml.UnsafeXML, match="unsupported encoding"):
+        safexml.check_prolog(doc)
+    with pytest.raises(safexml.UnsafeXML, match="unsupported encoding"):
+        safexml.fromstring(doc)
+
+
+@pytest.mark.parametrize("fmt", ["musicxml", "mxl", "mscx"])
+def test_corpus_reader_reports_multibyte_encoding_as_format_error(tmp_path: Path, fmt: str) -> None:
+    doc = SHIFT_JIS if fmt != "mscx" else SHIFT_JIS.replace(b"score-partwise", b"museScore")
+    path = tmp_path / f"score.{fmt}"
+    if fmt == "mxl":
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("score.musicxml", doc)
+    else:
+        path.write_bytes(doc)
+    with pytest.raises(FormatError, match="unsupported encoding"):
+        parse_score(path, fmt)
+    assert "unsupported encoding" in check_mei(doc)[0]
+
+
+def test_single_byte_encoding_declarations_still_parse() -> None:
+    for enc in ("UTF-8", "ISO-8859-1", "US-ASCII"):
+        root = safexml.fromstring(f'<?xml version="1.0" encoding="{enc}"?><a>x</a>'.encode())
+        assert root.text == "x"
+    root = safexml.fromstring('<?xml version="1.0" encoding="UTF-16"?><a>é</a>'.encode("utf-16"))
+    assert root.text == "é"

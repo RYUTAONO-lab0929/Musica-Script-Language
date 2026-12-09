@@ -877,3 +877,47 @@ def test_query_opens_the_index_read_only(
     con.close()
     with pytest.raises(ValueError, match="read-only"):
         connect(db, read_only=True)
+
+
+def test_read_only_open_refuses_a_leftover_wal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#192 N1: an immutable reader would miss rows that are only in a `-wal`, so a read-only
+    open refuses while a `-wal`/`-shm` exists, and a read-write open (the indexer) recovers."""
+    import shutil
+
+    from musicascript.corpus.schema import IndexBusyError, SchemaError
+
+    live = default_db_path(tmp_path / "live")
+    writer = connect(live)
+    writer.execute("PRAGMA wal_autocheckpoint = 0")
+    writer.execute("INSERT INTO meta(key, value) VALUES ('n1', 'committed')")
+    writer.commit()
+    # 1. a writer is running: committed data is still only in the WAL
+    assert live.with_name(live.name + "-wal").stat().st_size > 0
+    with pytest.raises(IndexBusyError, match="-wal and -shm.*musica corpus index"):
+        connect(live, create=False, read_only=True)
+    # 2. a crashed writer: the same files, frozen, with nobody holding the database
+    crashed = default_db_path(tmp_path / "crashed")
+    crashed.parent.mkdir(parents=True)
+    for suffix in ("", "-wal", "-shm"):
+        shutil.copyfile(
+            live.with_name(live.name + suffix), crashed.with_name(crashed.name + suffix)
+        )
+    writer.close()
+    assert not live.with_name(live.name + "-wal").exists()  # a clean close checkpoints
+    ro = connect(live, create=False, read_only=True)
+    assert ro.execute("SELECT value FROM meta WHERE key = 'n1'").fetchone()[0] == "committed"
+    ro.close()
+    crashed.with_name(crashed.name + "-shm").unlink()  # a -wal alone is refused as well
+    with pytest.raises(IndexBusyError, match="-wal file"):
+        connect(crashed, create=False, read_only=True)
+    assert issubclass(IndexBusyError, SchemaError)  # one-line `corpus error:` in the CLI
+    assert main(["corpus", "stats", "--root", str(tmp_path / "crashed")]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("corpus error:") and "-wal file" in err and "not found" not in err
+    connect(crashed).close()  # what the indexer does: open read-write, checkpoint on close
+    assert not crashed.with_name(crashed.name + "-wal").exists()
+    ro = connect(crashed, create=False, read_only=True)
+    assert ro.execute("SELECT value FROM meta WHERE key = 'n1'").fetchone()[0] == "committed"
+    ro.close()

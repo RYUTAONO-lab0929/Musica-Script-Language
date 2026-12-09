@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,8 +22,47 @@ AI_PROVIDERS = ("claude-code", "anthropic", "openai")
 # multiple of the source limit. Source fields themselves are still capped at MAX_SOURCE_BYTES.
 MAX_REQUEST_BYTES = 8 * MAX_SOURCE_BYTES
 
-# Browser origins allowed by CORS: the local Nuxt dev server on any port, nothing remote.
-LOCAL_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$"
+# Browser origins allowed by CORS and the cross-site guard (#192 L1): only the Studio UI on its
+# configured port (`pnpm dev` in ui/package.json and the built Nuxt server both use 3000),
+# reached as 127.0.0.1 or localhost. Local web apps on other ports are refused. Further exact
+# origins are an operator opt-in (`musica serve --allow-origin`, validated by `parse_origin`).
+UI_PORT = 3000
+DEFAULT_UI_ORIGINS = (f"http://127.0.0.1:{UI_PORT}", f"http://localhost:{UI_PORT}")
+# Hosts an opt-in origin may name: loopback only, like the server itself.
+ORIGIN_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+class OriginError(ValueError):
+    """An `--allow-origin` value is not an exact loopback origin."""
+
+
+def parse_origin(value: str) -> str:
+    """Validate an opt-in browser origin and return it the way browsers send `Origin`.
+
+    Accepted: `http(s)://HOST[:PORT]` with HOST in ORIGIN_HOSTS, and nothing else: no path,
+    query, fragment, credentials or wildcard. Scheme and host are lower-cased and a default
+    port (80 / 443) is dropped, because browsers omit it from the `Origin` header.
+    """
+    if not value.isascii() or any(c in value for c in "*?#@\\ \t\r\n"):
+        raise OriginError(f"not an exact origin: {value!r}")
+    u = urllib.parse.urlsplit(value)
+    scheme = u.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or not u.netloc or u.path or u.query or u.fragment:
+        raise OriginError(f"not an origin (expected scheme://host:port): {value!r}")
+    try:
+        port = u.port
+    except ValueError:
+        raise OriginError(f"bad port in origin: {value!r}") from None
+    if u.netloc.endswith(":") or port == 0:
+        raise OriginError(f"bad port in origin: {value!r}")
+    host = u.hostname or ""
+    host = f"[{host}]" if ":" in host else host
+    if host not in ORIGIN_HOSTS:
+        raise OriginError(f"origin host must be one of {', '.join(ORIGIN_HOSTS)}: {value!r}")
+    if port is None or port == _DEFAULT_PORTS[scheme]:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
 
 
 def default_jobs_dir() -> Path:
@@ -66,7 +106,9 @@ class Settings:
     # History listing: largest page a client may ask for.
     max_history_page: int = 100
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
-    cors_origin_regex: str = LOCAL_ORIGIN_REGEX
+    # Exact browser origins allowed by CORS and LocalRequestGuard (#192 L1). Only the server
+    # operator can add to it (`musica serve --allow-origin`); never a request.
+    allowed_origins: tuple[str, ...] = DEFAULT_UI_ORIGINS
     # Evidence reports (docs/evidence/*.md) shown by the Composer Library: only available when
     # the server runs from a source checkout. None: no reports.
     evidence_dir: Path | None = field(default_factory=default_evidence_dir)

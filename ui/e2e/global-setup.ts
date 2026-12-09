@@ -61,6 +61,8 @@ function seedAssets(home: string, env: NodeJS.ProcessEnv) {
 
 export default async function globalSetup() {
   const port = process.env.E2E_API_PORT ?? '8766'
+  // the built UI runs on its own port, so the API must allow that exact origin (#192 L1)
+  const uiOrigin = `http://127.0.0.1:${process.env.E2E_UI_PORT ?? '3123'}`
   const home = mkdtempSync(join(tmpdir(), 'musicascript-e2e-'))
   const { ANTHROPIC_API_KEY: _a, OPENAI_API_KEY: _o, ...rest } = process.env
   const env: NodeJS.ProcessEnv = { ...rest, MUSICASCRIPT_HOME: home }
@@ -74,7 +76,8 @@ export default async function globalSetup() {
     throw e
   }
 
-  const proc = spawn('uv', ['run', 'musica', 'serve', '--host', '127.0.0.1', '--port', port], {
+  const args = ['run', 'musica', 'serve', '--host', '127.0.0.1', '--port', port, '--allow-origin', uiOrigin]
+  const proc = spawn('uv', args, {
     cwd: REPO_ROOT,
     env,
     stdio: ['ignore', 'inherit', 'inherit'],

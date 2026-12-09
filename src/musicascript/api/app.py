@@ -64,7 +64,7 @@ from .jobs import (
 from .library import EVIDENCE_ID_RE, PROFILE_ID_MAX, PROFILE_ID_RE, PROFILE_KINDS, Library
 from .models import AnalyzeBody, ComposeBody, RenderBody, SourceBody
 from .security import BodyLimitMiddleware, LocalRequestGuard, Redactor
-from .settings import AI_PROVIDERS, Settings
+from .settings import AI_PROVIDERS, Settings, parse_origin
 
 API_VERSION = "0.3.0"
 # Distributions reported by GET /diagnostics/system (names only; never paths).
@@ -111,12 +111,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = cfg
     app.add_middleware(
         CORSMiddleware,
-        allow_origin_regex=cfg.cors_origin_regex,
+        allow_origins=list(cfg.allowed_origins),
         allow_methods=["GET", "POST"],
         allow_headers=["content-type"],
         allow_credentials=False,
     )
-    app.add_middleware(LocalRequestGuard, origin_regex=cfg.cors_origin_regex)
+    app.add_middleware(LocalRequestGuard, origins=cfg.allowed_origins)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(cfg.allowed_hosts))
     app.add_middleware(BodyLimitMiddleware, max_bytes=cfg.max_request_bytes)
 
@@ -690,11 +690,14 @@ def serve(
     max_jobs_gib: float | None = 4.0,
     job_ttl_days: float | None = 7.0,
     max_render_bytes: int | None = None,
+    allow_origins: tuple[str, ...] = (),
 ) -> None:
     """Run the API with uvicorn. Only loopback addresses are accepted. LLM providers are
     usable only if listed in `enabled_providers` (server-side opt-in, never per request).
     Job output retention: total size and age limits (None or 0 = no limit).
-    `max_render_bytes`: audio-buffer budget of one render job (None = the default, #188)."""
+    `max_render_bytes`: audio-buffer budget of one render job (None = the default, #188).
+    `allow_origins`: exact loopback browser origins allowed besides the Studio UI (#192 L1);
+    each is checked by `parse_origin` (raises `OriginError`, a ValueError)."""
     import uvicorn
 
     if not is_loopback(host):
@@ -714,6 +717,10 @@ def serve(
         if max_render_bytes <= 0:
             raise ValueError("max_render_bytes must be > 0")
         settings = dataclasses.replace(settings, max_render_bytes=max_render_bytes)
+    if allow_origins:
+        extra = tuple(parse_origin(o) for o in allow_origins)
+        origins = tuple(dict.fromkeys(settings.allowed_origins + extra))
+        settings = dataclasses.replace(settings, allowed_origins=origins)
     app = create_app(settings)
     uvicorn.run(app, host=host, port=port, log_level="info", access_log=True)
 

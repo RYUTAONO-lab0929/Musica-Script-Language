@@ -409,6 +409,104 @@ def test_host_allow_list_and_cors(client: TestClient) -> None:
     assert client.get("/health", headers={"host": "[::1]:8765"}).status_code == 400
 
 
+def _cors_probe(client: TestClient, origin: str) -> tuple[int, str | None, int]:
+    """(GET status, its allow-origin header, POST /check status) for a browser `origin`."""
+    r = client.get("/health", headers={"origin": origin})
+    post = client.post("/check", json={"source": "x"}, headers={"origin": origin})
+    return r.status_code, r.headers.get("access-control-allow-origin"), post.status_code
+
+
+def test_cors_allows_only_the_studio_ui_origin(client: TestClient) -> None:
+    """#192 L1: the Studio UI origin is allowed; another local port is not."""
+    for ui in ("http://127.0.0.1:3000", "http://localhost:3000"):
+        status, allow, _ = _cors_probe(client, ui)
+        assert status == 200 and allow == ui
+    for other in (
+        "http://127.0.0.1:3001",
+        "http://localhost:8080",
+        "http://localhost",
+        "http://[::1]:3000",
+        "https://127.0.0.1:3000",
+        "http://127.0.0.1:3000/",
+    ):
+        status, allow, post_status = _cors_probe(client, other)
+        assert (status, allow, post_status) == (403, None, 403), other
+        pre = client.options(
+            "/render", headers={"origin": other, "access-control-request-method": "POST"}
+        )
+        assert pre.status_code == 403 and "access-control-allow-origin" not in pre.headers
+
+
+def test_cors_opt_in_origin(tmp_path: Path, home: Path) -> None:
+    extra = "http://127.0.0.1:3123"
+    origins = (*Settings().allowed_origins, extra)
+    with _make_client(tmp_path, allowed_origins=origins) as c:
+        status, allow, _ = _cors_probe(c, extra)
+        assert status == 200 and allow == extra
+        assert _cors_probe(c, "http://127.0.0.1:3000")[:2] == (200, "http://127.0.0.1:3000")
+        assert _cors_probe(c, "http://127.0.0.1:3124") == (403, None, 403)
+
+
+def test_parse_origin_accepts_only_exact_loopback_origins() -> None:
+    from musicascript.api.settings import OriginError, parse_origin
+
+    ok = {
+        "http://127.0.0.1:3123": "http://127.0.0.1:3123",
+        "HTTP://LocalHost:4000": "http://localhost:4000",
+        "http://[::1]:5173": "http://[::1]:5173",
+        "https://localhost:443": "https://localhost",
+        "http://127.0.0.1:80": "http://127.0.0.1",
+        "http://localhost": "http://localhost",
+    }
+    for raw, want in ok.items():
+        assert parse_origin(raw) == want, raw
+    for bad in (
+        "*",
+        "http://*:3000",
+        "http://localhost:*",
+        "http://127.0.0.1:3000/",
+        "http://127.0.0.1:3000/ui",
+        "http://127.0.0.1:3000?x=1",
+        "http://127.0.0.1:3000#x",
+        "http://user@127.0.0.1:3000",
+        "http://127.0.0.1:",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "http://127.0.0.1:abc",
+        "http://127.0.0.2:3000",
+        "http://localhost.evil.example:3000",
+        "http://evil.example",
+        "https://example.com:3000",
+        "ftp://localhost:3000",
+        "null",
+        "127.0.0.1:3000",
+        "",
+        "http://lоcalhost:3000",  # Cyrillic о
+    ):
+        with pytest.raises(OriginError):
+            parse_origin(bad)
+
+
+def test_serve_allow_origin(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    seen: list[tuple[str, ...]] = []
+
+    def fake_run(app: Any, **_: Any) -> None:
+        seen.append(app.state.settings.allowed_origins)
+        app.state.jobs.shutdown()
+
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+    args = ["serve", "--allow-origin", "http://127.0.0.1:3123", "--allow-origin"]
+    assert main([*args, "HTTP://LOCALHOST:3000"]) == 0
+    assert seen == [("http://127.0.0.1:3000", "http://localhost:3000", "http://127.0.0.1:3123")]
+    assert main(["serve"]) == 0
+    assert seen[-1] == ("http://127.0.0.1:3000", "http://localhost:3000")
+    for bad in ("http://*:3000", "http://example.com:3000", "http://127.0.0.1:3000/x"):
+        assert main(["serve", "--allow-origin", bad]) == 2
+    assert len(seen) == 2
+
+
 # ---------------------------------------------------------------- assets
 def test_assets_empty_registry(client: TestClient, home: Path) -> None:
     r = client.get("/assets").json()

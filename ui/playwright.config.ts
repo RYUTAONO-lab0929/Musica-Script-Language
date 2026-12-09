@@ -6,6 +6,7 @@ import { defineConfig, devices } from '@playwright/test'
 const API_PORT = Number(process.env.E2E_API_PORT ?? 8766)
 const UI_PORT = Number(process.env.E2E_UI_PORT ?? 3123)
 process.env.E2E_API_PORT = String(API_PORT)
+process.env.E2E_UI_PORT = String(UI_PORT)
 
 export default defineConfig({
   testDir: './e2e',

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -27,6 +28,39 @@ class Provider(Protocol):
     is_ai: bool
 
     def complete(self, system: str, prompt: str) -> str: ...
+
+
+# Environment passed to the `claude` CLI (#192 L2); everything else in the server's
+# environment (other providers' keys, MUSICASCRIPT_*, NODE_OPTIONS, editor/IDE and other
+# CLAUDE_CODE_* variables) is dropped.
+# - PATH: the CLI is a Node script that starts `node` from PATH.
+# - HOME: where the CLI finds its login and config (~/.claude.json, ~/.claude/).
+# - USER: the account name; the CLI's macOS Keychain lookup of its login may use it.
+# - LANG: text encoding of stdin/stdout.
+# - CLAUDE_CODE_OAUTH_TOKEN: the subscription login token (`claude setup-token`) for machines
+#   without an interactive login.
+# - CLAUDE_CONFIG_DIR: a relocated config/credentials directory, the same role as HOME.
+# Deliberately not passed: ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN. In `-p` mode the CLI
+# uses an API key from the environment whenever one is set, so a key in the server's env
+# would silently switch claude-code to paid API billing instead of the user's Claude plan.
+# Paid API use has its own explicit opt-in: `musica serve --allow-provider anthropic`.
+# Also not passed: proxy and CA variables (HTTPS_PROXY, NODE_EXTRA_CA_CERTS) and cloud-provider
+# switches (CLAUDE_CODE_USE_BEDROCK / _VERTEX and their credentials); those setups are not
+# supported by this provider. Limitations: the CLI still reads its user-level files under HOME
+# (it needs the login there), managed (enterprise policy) settings cannot be skipped, and
+# `--bare` is not used because the CLI checked for this change (2.0.37) does not offer it.
+CLAUDE_CLI_ENV = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CONFIG_DIR",
+)
+
+
+def claude_cli_env() -> dict[str, str]:
+    return {k: v for k in CLAUDE_CLI_ENV if (v := os.environ.get(k)) is not None}
 
 
 @dataclass
@@ -57,6 +91,11 @@ class ClaudeCodeProvider:
             "--tools",
             "",
             "--strict-mcp-config",
+            # #192 L2: load none of the user/project/local setting sources (an empty list),
+            # so no hooks or permissions from them. A CLI too old for this flag exits with
+            # an error (ProviderError) instead of silently loading them.
+            "--setting-sources",
+            "",
             "--output-format",
             "text",
             "--system-prompt",
@@ -65,9 +104,19 @@ class ClaudeCodeProvider:
         if self.model:
             cmd += ["--model", self.model]
         try:
-            r = subprocess.run(
-                cmd, input=prompt, capture_output=True, text=True, timeout=self.timeout, check=False
-            )
+            # #192 L2: an empty temporary cwd (no project CLAUDE.md, .claude/ settings or
+            # project auto-memory) and an allow-listed environment (see CLAUDE_CLI_ENV).
+            with tempfile.TemporaryDirectory(prefix="musicascript-claude-") as cwd:
+                r = subprocess.run(
+                    cmd,
+                    input=prompt,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    check=False,
+                    cwd=cwd,
+                    env=claude_cli_env(),
+                )
         except subprocess.TimeoutExpired as e:
             raise ProviderError(f"claude CLI timed out after {self.timeout}s") from e
         if r.returncode != 0:

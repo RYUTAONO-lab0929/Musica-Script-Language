@@ -21,6 +21,9 @@ pnpm dev                       # http://127.0.0.1:3000
 Open the UI on `127.0.0.1` (talks to `127.0.0.1:8765`) or on `localhost` (talks to
 `localhost:8765`): page and API must be the same *site*, because the API refuses
 `Sec-Fetch-Site: cross-site`. Override the address with `NUXT_PUBLIC_API_BASE`.
+The API only accepts browser requests from the UI on port 3000 (`http://127.0.0.1:3000` and
+`http://localhost:3000`). If you serve the UI on another port, allow that exact origin on the
+API side: `uv run musica serve --allow-origin http://127.0.0.1:4000` (loopback hosts only).
 
 ## Screens
 

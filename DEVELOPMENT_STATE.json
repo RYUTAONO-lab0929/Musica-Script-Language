@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T11:25:58+00:00",
+  "updated_at": "2026-12-09T12:28:37+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,27 +10,27 @@
   },
   "locks": [
     {
-      "issue": "#190 SEC-M3 sandbox hardening (PR #206)",
+      "issue": "#196 dossier UI + read-only /dossiers (PR #226)",
       "worker": "subagent",
-      "branch": "fix/190-sandbox-hardening",
-      "started_at": "2026-12-09T11:25:58+00:00",
-      "heartbeat": "2026-12-09T11:25:58+00:00",
+      "branch": "feat/196-dossier-ui",
+      "started_at": "2026-12-09T12:28:37+00:00",
+      "heartbeat": "2026-12-09T12:28:37+00:00",
       "state": "in review"
     },
     {
-      "issue": "#198 IR id follow-ups (PR #204)",
+      "issue": "#223 exec-path follow-ups (PR #227)",
       "worker": "subagent",
-      "branch": "fix/198-ir-id-followups",
-      "started_at": "2026-12-09T11:25:58+00:00",
-      "heartbeat": "2026-12-09T11:25:58+00:00",
-      "state": "fixing review blocker: reserved-name check must apply to track ids only"
+      "branch": "fix/223-exec-path-followups",
+      "started_at": "2026-12-09T12:28:37+00:00",
+      "heartbeat": "2026-12-09T12:28:37+00:00",
+      "state": "in review"
     },
     {
-      "issue": "#205 plan_midi same-frame stealing + MPE master channel",
+      "issue": "#228 CLI polish",
       "worker": "subagent",
-      "branch": "fix/205-midi-stealing",
-      "started_at": "2026-12-09T11:25:58+00:00",
-      "heartbeat": "2026-12-09T11:25:58+00:00",
+      "branch": "fix/228-cli-polish",
+      "started_at": "2026-12-09T12:28:37+00:00",
+      "heartbeat": "2026-12-09T12:28:37+00:00",
       "state": "in progress"
     }
   ],
@@ -112,7 +112,19 @@
       "#191 SEC-M4 starlette CVE-2025-62727 bump (PR #201)",
       "#188 SEC-M1 render memory budget (PR #199)",
       "#193 MPE master-channel bend (PR #203)",
-      "#157 agent part: dossier grounding, provenance, anti-copy (PR #197; UI in #196)"
+      "#157 agent part: dossier grounding, provenance, anti-copy (PR #197; UI in #196)",
+      "#198 IR id follow-ups (PR #204)",
+      "#190 SEC-M3 sandbox hardening (PR #206)",
+      "#205 plan_midi same-frame stealing + MPE master channel (PR #209)",
+      "#207 422 echo + CLI stdout (PR #213)",
+      "#192 L3-L7 (PR #214)",
+      "#210 engraver post-PDF hang (PR #215)",
+      "#212 MPE packed/spread channel plans (PR #216)",
+      "#192 L1/L2/N1/N2 (PR #219; #192 closed)",
+      "#217 CLI dash + validator wording (PR #220)",
+      "#218 + #192 L8-L10 engraver hardening (PR #221)",
+      "#222 CLI IR error redaction (PR #224)",
+      "#107 item 3 tempo order (PR #225; items 2,4-6 already done in #116)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

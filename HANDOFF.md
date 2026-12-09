@@ -38,12 +38,13 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #190 SEC-M3 sandbox hardening: PR #206 is in independent review. It denies pasteboard, nsurlsessiond, securityd and mDNSResponder, and adds a fail-closed mach-lookup probe. LaunchServices and an exec allow-list were not denied, and are documented as still reachable. Before merging, check that the securityd deny does not break the user's licensed plugins.
-- #198 IR id follow-ups: PR #204 is fixing a review blocker. The Windows reserved-name check must apply only to track ids, stems and part names, because `bus aux` is a normal program. It also adds COM0/LPT0 and redacts dict-key `loc` entries in the 422 detail.
-- #205: plan_midi same-frame voice stealing leaves notes hanging (a pre-existing bug), and all notes should move off the MPE master channel in multichannel plans. In progress.
-- Recently merged since update 22: #195 (#187), #185 (#167), #186 (#48 part), #200 (#189), #201 (#191), #199 (#188), #203 (#193), #197 (#157 agent part). Main CI green.
-- Follow-ups filed: #202 (starlette 1.x advisories, no current exposure), #205, #207 (FastAPI body-422 input echo; `-` on other CLI outputs). #157 stays open for the dossier UI (#196).
-- The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Open it only read-only with `mode=ro&immutable=1`. A plain `mode=ro` once created empty -wal/-shm files; `musica corpus query` still opens it read-write (#192 L5).
+- #196 dossier UI: PR #226 is in review. It adds the Studio dossier input, the anti-copy result panel, and read-only `GET /dossiers` and `GET /dossiers/{id}`. Merging it lets #157 close.
+- #223 exec-path follow-ups: PR #227 is in review.
+- #228 CLI polish (value_error prefix, debug traceback, exit-code doc): in progress.
+- #211 plugin cold-open hang with licensed AUs: **blocked**. Running the user's real plugins was refused by the Claude Code auto-mode safety classifier, so the user must confirm the scope again. It blocks #48 (licensed full render) and the securityd deny verification.
+- Recently merged since update 23: #204, #206, #209, #213, #214, #215, #216, #219, #220, #221, #224, #225. #192 is closed. #107 has only item 1 (MEI RelaxNG) left. Main CI green.
+- The claude-code provider now runs in an empty temp cwd with an env allow-list. It no longer receives ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, so it cannot silently switch to API billing (#219).
+- The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Read-only queries use `mode=ro&immutable=1` and refuse to run while a `-wal` or `-shm` file is present (#214, #219).
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -65,11 +66,12 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - A pre-existing `catalog.sqlite3` from an unknown earlier run sits next to it; left untouched.
 
 ## Blocked / needs user
+- #211: confirm that Claude may run the user's own licensed AUs (inside sandbox-exec with a temp HOME, auval only, no licence bypass) to bisect the cold-open hang.
 - #24/#25: open Ableton Live 12 with a new, empty Set reserved for MusicaScript tests.
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#192 SEC-L items, #196 dossier UI, #202, #207, #107 item 1, #33 release, DoD 25-30, DoD 15 (needs the user's empty Live 12 Set).
+#196/#227/#228 reviews, #211 (needs the user), #202, #107 item 1, #48, #33 release, DoD 25-30, DoD 15 (needs the user's empty Live 12 Set).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

@@ -1,0 +1,26 @@
+// DELIBERATELY BROKEN draft: a hand-written seed for `musica repair` (DoD #10).
+// Planted errors: undefined instrument `belll`, undefined motif `theem`, undefined bus `hal`.
+// It must NOT compile. See docs/evidence/10-real-llm-repair.md.
+piece "Broken draft" {
+  meta { seed: 10, profile: "none" }
+  tempo 96
+  meter 4/4
+  tuning edo(12, a4: 440hz)
+  length 12s
+
+  let theme = seq [D4:1b, F4:1b, A4:1b, C5:2b, rest:1b]
+
+  instrument bell = synth.additive(partials: [1, 0.5, 0.25], attack: 5ms, release: 600ms)
+  instrument air = synth.noise(color: "pink")
+  bus hall = fx.reverb(size: 0.7, mix: 0.3)
+
+  part melody on belll -> hall {
+    at 0b: theme vel 0.7
+    at 6b: transpose(theem, 5st) vel 0.6
+  }
+
+  part wind on air -> hal {
+    at 0s: tone 10s
+    gain: curve(0s: -60dB, 4s: -24dB, 10s: -60dB)
+  }
+}

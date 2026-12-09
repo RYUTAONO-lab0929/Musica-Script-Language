@@ -68,6 +68,7 @@ piece "Hello, MusicaScript" {
 | `musica analyze out.wav` | measure rendered audio |
 | `musica fmt FILE [-w]` | format source |
 | `musica compose "PROMPT" -o DIR [--provider claude-code]` | natural language → MusicaScript → WAV |
+| `musica repair FILE -o DIR [--provider claude-code]` | AI fixes a draft that does not compile → WAV |
 
 ## Documentation
 

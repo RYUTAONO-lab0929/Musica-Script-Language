@@ -182,7 +182,7 @@ describe('history (#81)', () => {
     s.setSource('my unsaved edit')
     await s.openHistoryItem(hist.id)
     expect(confirmDiscard).toHaveBeenCalledTimes(1)
-    expect(api.job).not.toHaveBeenCalled()
+    expect(api.text).not.toHaveBeenCalled()
     expect(s.state.source).toBe('my unsaved edit')
 
     confirmDiscard.mockReturnValue(true)
@@ -344,5 +344,116 @@ describe('PreviewPanel stems (#81)', () => {
     expect(a.attributes('href')).toBe('http://127.0.0.1:8765/jobs/c/files/stems/a.wav')
     expect(a.attributes('download')).toBeUndefined()
     w.unmount()
+  })
+})
+
+describe('review follow-ups (#126)', () => {
+  const diag = { code: 'MS100', severity: 'error', message: 'x', line: 1, column: 1, hint: null }
+  const bad = (src: string) => src.includes(':')
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    const promise = new Promise<T>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+
+  it('submits exactly the checked text when the source changes during the pre-render check', async () => {
+    const gate = deferred<{ ok: boolean, diagnostics: never[] }>()
+    const check = vi.fn().mockImplementationOnce(() => gate.promise)
+    const api = fakeApi({ check, render: vi.fn(async () => job({})) })
+    const s = createStudio(api, { pollIntervalMs: 0, checkDelayMs: 10_000 })
+    s.state.source = 'good'
+    const rendering = s.render()
+    s.setSource('typed during check :') // unchecked, and would have errors
+    gate.resolve({ ok: true, diagnostics: [] })
+    await rendering
+    expect(api.render).toHaveBeenCalledTimes(1)
+    expect(api.render).toHaveBeenCalledWith('good', 48000)
+    expect(s.hasUnsavedSource()).toBe(true) // the newer text is not what was rendered
+    s.dispose()
+  })
+
+  it('does not trust older diagnostics when the debounce fires during an in-flight check', async () => {
+    vi.useFakeTimers()
+    const first = deferred<{ ok: boolean, diagnostics: never[] }>()
+    const check = vi.fn()
+      .mockImplementationOnce(() => first.promise) // /check of the old, valid text
+      .mockImplementation(async (src: string) => ({ ok: !bad(src), diagnostics: bad(src) ? [diag] : [] }))
+    const api = fakeApi({ check, render: vi.fn(async () => job({})) })
+    const s = createStudio(api, { pollIntervalMs: 0, checkDelayMs: 300 })
+    s.state.source = 'old'
+    void s.check()
+    s.setSource('new :')
+    await vi.advanceTimersByTimeAsync(300) // debounce fires: second /check, supersedes the first
+    first.resolve({ ok: true, diagnostics: [] })
+    await s.render()
+    expect(check).toHaveBeenLastCalledWith('new :')
+    expect(api.render).not.toHaveBeenCalled()
+    expect(s.state.diagnostics).toEqual([diag])
+    vi.useRealTimers()
+    s.dispose()
+  })
+
+  it('blocks the render when /check fails', async () => {
+    const api = fakeApi({
+      check: vi.fn(async () => { throw new Error('boom') }),
+      render: vi.fn(async () => job({})),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    s.state.source = 'x'
+    await s.render()
+    expect(api.render).not.toHaveBeenCalled()
+    expect(s.state.notice).toContain('cannot check')
+    expect(s.state.checkError).toContain('boom')
+    // and again with the failure already shown for this text
+    await s.render()
+    expect(api.check).toHaveBeenCalledTimes(1)
+    expect(api.render).not.toHaveBeenCalled()
+  })
+
+  it('does not abort a compose started while the pre-render check runs', async () => {
+    const gate = deferred<{ ok: boolean, diagnostics: never[] }>()
+    const poll = deferred<Job>()
+    const api = fakeApi({
+      check: vi.fn().mockImplementationOnce(() => gate.promise),
+      compose: vi.fn(async () => job({ kind: 'compose', status: 'queued' })),
+      job: vi.fn(() => poll.promise),
+      render: vi.fn(async () => job({})),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    const rendering = s.render()
+    const composing = s.compose()
+    await nextTick()
+    gate.resolve({ ok: true, diagnostics: [] })
+    await rendering
+    expect(api.render).not.toHaveBeenCalled()
+    expect(s.state.busy).toBe(true)
+    poll.resolve(job({ kind: 'compose', status: 'failed', error: { type: 'X', message: 'nope' } }))
+    await composing
+    expect(s.state.jobError).toBe('compose job failed: nope') // the compose was not aborted
+  })
+
+  it('history: keeps text typed while the job loads, and does not ask when the job has no source', async () => {
+    const text = deferred<string>()
+    const confirmDiscard = vi.fn(() => true)
+    const withSource = job({ id: 'b'.repeat(32), files: { mix: null, stems: {}, ir: null, source: '/s.msc' } })
+    const api = fakeApi({ job: vi.fn(async () => withSource), text: vi.fn(() => text.promise) })
+    const s = createStudio(api, { confirmDiscard })
+    s.state.source = 'unsaved'
+    const opening = s.openHistoryItem(withSource.id)
+    await vi.waitFor(() => expect(api.text).toHaveBeenCalled())
+    s.state.source = 'typed while loading'
+    text.resolve('from history')
+    await opening
+    expect(s.state.source).toBe('typed while loading')
+    expect(s.state.notice).toContain('kept your edits')
+
+    const noSource = job({ id: 'c'.repeat(32), status: 'failed', error: { type: 'X', message: 'e' } })
+    vi.mocked(api.job).mockResolvedValueOnce(noSource)
+    confirmDiscard.mockClear()
+    await s.openHistoryItem(noSource.id)
+    expect(confirmDiscard).not.toHaveBeenCalled()
+    expect(s.state.source).toBe('typed while loading')
   })
 })

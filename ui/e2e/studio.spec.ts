@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Dialog, type Page } from '@playwright/test'
 
 // Screenshots go to E2E_SCREENSHOT_DIR when set (kept out of the repository), else test-results/.
 const SHOTS = process.env.E2E_SCREENSHOT_DIR ?? 'test-results'
@@ -109,20 +109,28 @@ test('compose → listen → edit → re-render', async ({ page, request }) => {
 
   // ---- #81: opening a history item asks before discarding unsaved edits
   const openCompose = page.getByRole('button', { name: /^Open compose job/ })
-  page.once('dialog', d => void d.dismiss())
+  // the confirmation comes after the job is fetched: wait for each dialog explicitly
+  let dialog = page.waitForEvent('dialog')
   await openCompose.click()
+  await (await dialog).dismiss()
+  await expect(page.getByTestId('check-announcement')).toHaveText(/^\d+ errors?$/)
   await expect(editor).toHaveValue(/tempo 90 :/)
-  page.once('dialog', d => void d.accept())
+  dialog = page.waitForEvent('dialog')
   await openCompose.click()
+  await (await dialog).accept()
   await expect(editor).toHaveValue(/tempo 132/)
   await expect(page.getByTestId('check-status')).toContainText('no errors')
   // the source came from a job: opening the render job now needs no confirmation
-  page.once('dialog', () => {
-    throw new Error('unexpected confirmation dialog')
-  })
+  const unexpected: string[] = []
+  const onDialog = (d: Dialog) => {
+    unexpected.push(d.message())
+    void d.dismiss()
+  }
+  page.on('dialog', onDialog)
   await page.getByRole('button', { name: /^Open render job/ }).click()
-  await expect(editor).toHaveValue(/tempo 90/)
-  page.removeAllListeners('dialog')
+  await expect(editor).toHaveValue(/tempo 90\n/)
+  page.off('dialog', onDialog)
+  expect(unexpected).toEqual([])
 
   expect(violations).toEqual([])
 })

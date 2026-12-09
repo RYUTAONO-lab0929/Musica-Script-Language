@@ -96,11 +96,22 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
   let pollAbort: AbortController | null = null
   /** The editor text as last loaded from (or submitted to) the backend: anything else is unsaved. */
   let savedSource = state.source
+  /** The text `state.diagnostics` / `state.checkError` describe (null: none checked yet). */
+  let checkedSource: string | null = null
   let renderStarting = false
+  /** Set while a history item loads: the editor text the user agreed to replace. If the user
+   *  types while the job's files are fetched, the source is not replaced. */
+  let replaceGuard: string | null = null
 
-  function loadSource(src: string) {
+  /** Put a job's source in the editor (unless the user edited it while it was loading). */
+  function loadSource(src: string): boolean {
+    if (replaceGuard !== null && state.source !== replaceGuard) {
+      state.notice = 'the editor changed while the job was loading: kept your edits'
+      return false
+    }
     state.source = src
     savedSource = src
+    return true
   }
 
   /** True when the editor holds text that no job on the backend has a copy of. */
@@ -141,10 +152,14 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       if (seq === checkSeq) {
         state.diagnostics = res.diagnostics
         state.checkError = null
+        checkedSource = src
       }
     }
     catch (e) {
-      if (seq === checkSeq) state.checkError = message(e)
+      if (seq === checkSeq) {
+        state.checkError = message(e)
+        checkedSource = src
+      }
     }
     finally {
       if (seq === checkSeq) state.checking = false
@@ -158,17 +173,6 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       checkTimer = null
       void check()
     }, opts.checkDelayMs ?? 300)
-  }
-
-  /** Diagnostics for the current text: runs a pending debounced check now, or waits for the
-   *  in-flight one (a fresh check supersedes it, so the result always matches `state.source`). */
-  async function flushCheck() {
-    if (checkTimer === null && !state.checking) return
-    if (checkTimer) {
-      clearTimeout(checkTimer)
-      checkTimer = null
-    }
-    await check()
   }
 
   async function format() {
@@ -222,22 +226,64 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     return run(() => api.compose(req), true)
   }
 
-  /** Render the editor text. Diagnostics may lag behind typing (debounce / in-flight /check),
-   *  so this checks the exact text first and refuses to submit it while it has errors. */
+  /** Diagnostics for exactly `src`: the shown ones when they are current (checked text, no
+   *  pending debounce, no check running), otherwise a fresh /check of `src`. Its result is
+   *  shown too when the editor still holds `src`. Throws when /check fails. */
+  async function diagnosticsFor(src: string): Promise<Diagnostic[]> {
+    if (checkedSource === src && checkTimer === null && !state.checking) {
+      if (state.checkError) throw new Error(state.checkError)
+      return state.diagnostics
+    }
+    let res: { diagnostics: Diagnostic[] }
+    try {
+      res = await api.check(src)
+    }
+    catch (e) {
+      if (state.source === src) {
+        checkSeq++ // supersede any older in-flight check
+        state.checking = false
+        state.checkError = message(e)
+        checkedSource = src
+      }
+      throw e
+    }
+    if (state.source === src) {
+      checkSeq++
+      if (checkTimer) {
+        clearTimeout(checkTimer)
+        checkTimer = null
+      }
+      state.checking = false
+      state.diagnostics = res.diagnostics
+      state.checkError = null
+      checkedSource = src
+    }
+    return res.diagnostics
+  }
+
+  /** Render the editor text. The diagnostics shown may lag behind typing (debounce or an
+   *  in-flight /check), so the exact text is checked first and only that text is submitted;
+   *  it is refused when it has errors or cannot be checked. */
   async function render() {
     if (state.busy || renderStarting) return
     renderStarting = true
+    const src = state.source
+    let diags: Diagnostic[]
     try {
-      await flushCheck()
+      diags = await diagnosticsFor(src)
+    }
+    catch (e) {
+      state.notice = `cannot check the source, not rendering: ${message(e)}`
+      return
     }
     finally {
       renderStarting = false
     }
-    if (hasErrors(state.diagnostics)) {
+    if (hasErrors(diags)) {
       state.notice = 'fix the errors in the editor before rendering'
       return
     }
-    const src = state.source
+    if (state.busy) return // a compose started while checking: do not abort it
     return run(async () => {
       const job = await api.render(src, state.renderSampleRate)
       savedSource = src // the job keeps a copy (piece.msc) that history can reopen
@@ -261,11 +307,13 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     if (job.status !== 'completed') {
       const err = job.error
       state.jobError = `${job.kind} job ${job.status}${err?.message ? `: ${err.message}` : ''}`
-      if (err?.diagnostics?.length) state.diagnostics = err.diagnostics
+      if (err?.diagnostics?.length) {
+        state.diagnostics = err.diagnostics
+        checkedSource = null // they describe the job's source: re-check before trusting them
+      }
       const last = job.result?.last_source
       if (replaceSource && typeof last === 'string' && last) {
-        loadSource(last)
-        void check()
+        if (loadSource(last)) void check()
       }
       return
     }
@@ -288,8 +336,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       state.jobError = 'compose finished without a rendered piece'
       const last = result.last_source
       if (replaceSource && typeof last === 'string' && last) {
-        loadSource(last)
-        void check()
+        if (loadSource(last)) void check()
       }
       return
     }
@@ -305,8 +352,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     if (replaceSource && files?.source) {
       tasks.push(
         api.text(files.source).then((src) => {
-          loadSource(src)
-          return check()
+          if (loadSource(src)) return check()
         }),
       )
     }
@@ -339,11 +385,6 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       state.notice = 'wait for the running job to finish (or cancel it) before opening another'
       return
     }
-    if (hasUnsavedSource() && !(opts.confirmDiscard ?? defaultConfirm)(
-      'The editor has unsaved changes. Replace them with the source of this job?',
-    )) {
-      return
-    }
     try {
       const job = await api.job(id)
       if (!isFinal(job)) {
@@ -351,13 +392,31 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
         return
       }
       if (state.busy) return // a compose/render started while fetching: its result wins
+      if (jobHasSource(job) && hasUnsavedSource() && !(opts.confirmDiscard ?? defaultConfirm)(
+        'The editor has unsaved changes. Replace them with the source of this job?',
+      )) {
+        return
+      }
       state.jobError = null
       state.notice = null
-      await loadJob(job, true)
+      replaceGuard = state.source
+      try {
+        await loadJob(job, true)
+      }
+      finally {
+        replaceGuard = null
+      }
     }
     catch (e) {
       state.jobError = message(e)
     }
+  }
+
+  /** Whether loading `job` with replaceSource would put a source in the editor. */
+  function jobHasSource(job: Job): boolean {
+    if (job.status === 'completed' && job.files?.source) return true
+    const last = job.result?.last_source
+    return typeof last === 'string' && last !== ''
   }
 
   function dispose() {

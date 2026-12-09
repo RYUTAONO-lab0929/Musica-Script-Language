@@ -500,6 +500,61 @@ def test_hz_literals_share_the_ir_frequency_bound() -> None:
 
 
 @pytest.mark.parametrize(
+    ("body", "fragment"),
+    [
+        ("at 0b: seq [0hz:1b]", "frequency 0 Hz must be > 0 and < 24000 Hz"),
+        ("at 0b: seq [24000hz:1b]", "frequency 24000 Hz must be > 0 and < 24000 Hz"),
+        ("at 0b: transpose(seq [C4:1b], 200st)", "Hz must be > 0 and < 24000 Hz"),
+    ],
+)
+def test_ms240_names_the_open_bounds(body: str, fragment: str) -> None:
+    d = check_source(BASE.format(decl="", body=body))
+    assert d[0].code == "MS240" and fragment in d[0].message
+
+
+CENTS_HUGE = "0, " + ", ".join(str(1300000 + i) for i in range(11))
+HUGE_CENTS = "1" + "0" * 300  # finite, but 2 ** (c / 1200) overflows
+
+
+@pytest.mark.parametrize(
+    ("decl", "body", "expected"),
+    [
+        # finite steps whose ratio 2 ** (c / 1200) overflows (review of #135)
+        ("tuning cents([0, 1300000], a4: 440hz)", "at 0b: seq [^1:1b]", "MS240"),
+        (f"tuning cents([{CENTS_HUGE}], a4: 440hz)", "at 0b: seq [C4:1b]", "MS240"),
+        (f"tuning cents([{CENTS_HUGE}], a4: 440hz, tonic: D4)", "at 0b: seq [^1:1b]", "MS210"),
+        # a note-valued device parameter with an overflowing cents offset
+        (
+            f"bus b = fx.lowpass(cutoff: C4+{HUGE_CENTS}c)",
+            "at 0b: seq [C4:1b]",
+            "MS240",
+        ),
+    ],
+)
+def test_overflowing_pitch_arithmetic_is_a_diagnostic(decl: str, body: str, expected: str) -> None:
+    """M1 follow-up: finite literals whose pitch overflows a float are diagnostics from
+    check_source (never a bare OverflowError) and MusicaError from compile_source."""
+    src = BASE.format(decl=decl, body=body)
+    assert expected in [d.code for d in check_source(src)]
+    with pytest.raises(MusicaError):
+        compile_source(src)
+
+
+@pytest.mark.parametrize(
+    "kind", ["sine", "additive", "subtractive", "fm", "noise", "granular", "pluck"]
+)
+@pytest.mark.parametrize("hz", ["0." + "0" * 309 + "1", "0.5"], ids=["1e-310hz", "0.5hz"])
+def test_sub_audio_hz_pitches_render_finite(kind: str, hz: str) -> None:
+    """Any 0 < f the IR accepts renders (pluck's period is bounded by the note length)."""
+    ir, _ = compile_source(
+        f'piece "t" {{ tempo 240 instrument s = synth.{kind}() '
+        f"part p on s {{ at 0b: seq [{hz}hz:1b] }} }}"
+    )
+    res = render(ir, sr=22050)
+    assert np.all(np.isfinite(res.mix))
+
+
+@pytest.mark.parametrize(
     "event",
     [
         "transpose(seq [C4:1b], 200st)",

@@ -330,7 +330,9 @@ def noise(color: str, n: int, rng: np.random.Generator) -> F:
 def pluck(
     freq: float, n: int, sr: int, decay: float, brightness: float, rng: np.random.Generator
 ) -> F:
-    period = max(2, int(round(sr / freq)))
+    # a period longer than the note never feeds back; bounding it keeps a sub-audio or
+    # denormal freq (IR allows any 0 < freq, sr / freq can be inf) from overflowing int()
+    period = max(2, int(round(min(sr / freq, n + 1))))
     # per-period feedback gain so that amplitude falls 60 dB in `decay` seconds
     g = 10 ** (-3 * period / (sr * max(decay, 1e-3)))
     excite = np.zeros(n)

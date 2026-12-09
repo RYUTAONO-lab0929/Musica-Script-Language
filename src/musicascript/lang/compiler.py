@@ -516,12 +516,15 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
     if isinstance(tonic, A.NotePitch):
         try:
             tonic_hz = T.frequency(tonic.name, tonic.cents, t)
-        except (ValueError, OverflowError) as e:
+        except ValueError as e:
             diags.append(Diagnostic("MS210", "error", str(e), *tonic.span))
+        except OverflowError:
+            msg = "tonic is far outside the audible range"
+            diags.append(Diagnostic("MS210", "error", msg, *tonic.span))
     if tonic_hz is None:
         try:
             tonic_hz = T.frequency("C4", 0, t)
-        except ValueError:
+        except (ValueError, OverflowError):  # e.g. cents([0, 1300000]): 2 ** (c / 1200)
             tonic_hz = ref_hz * 2 ** (-9 / 12)
     return t.model_copy(update={"tonic_hz": tonic_hz})
 
@@ -691,7 +694,7 @@ def _param_value(
         if isinstance(v, A.Quantity) and v.unit == "hz":
             num = v.value
         elif isinstance(v, A.NotePitch):
-            num = T.frequency(v.name, v.cents, ctx.tuning)
+            num = _freq(v, ctx)[0]  # MS240/MS242 instead of OverflowError/ValueError
         elif isinstance(v, A.Number):
             num = v.value
         else:
@@ -749,7 +752,7 @@ def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]
         if isinstance(p, A.HzPitch):
             # the same bound as every other sounding pitch (_in_ir_range, IR `freq`)
             if not 0 < p.hz < 24000:
-                ctx.err("MS240", f"frequency {p.hz}hz is outside 0..24000 Hz", p.span)
+                ctx.err("MS240", f"frequency {p.hz:g} Hz must be > 0 and < 24000 Hz", p.span)
                 return None, None
             return p.hz, None
         if isinstance(p, A.DegreePitch):
@@ -1318,7 +1321,7 @@ def _in_ir_range(f: float, ctx: _Ctx, span: A.Span) -> bool:
         return True
     ctx.err(
         "MS240",
-        f"resulting frequency {f:g} Hz is outside 0..24000 Hz",
+        f"resulting frequency {f:g} Hz must be > 0 and < 24000 Hz",
         span,
         "a transpose/invert or scale degree moved this pitch out of range",
     )

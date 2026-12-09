@@ -428,6 +428,8 @@ pos_dur = st.floats(min_value=1e-4, max_value=30.0)
 freqs = st.floats(min_value=1e-3, max_value=23999.0)
 vels = st.floats(min_value=0.0, max_value=1.0)
 ids = st.text("abcdefghijklmnopqrstuvwxyz_0123456789", min_size=1, max_size=8)
+# #187: track, instrument and bus ids are NAMEs; a bus effect id is `<bus>.<index>`
+names = st.from_regex(r"[a-z_][a-z0-9_]{0,7}", fullmatch=True)
 labels = st.none() | st.text(max_size=12)
 param_values = finite | st.text(max_size=10) | st.lists(finite, max_size=4)
 params = st.dictionaries(ids, param_values, max_size=3)
@@ -546,15 +548,15 @@ def track_controls(
 
 @st.composite
 def music_irs(draw: st.DrawFn) -> MusicIR:
-    inst_ids = draw(st.lists(ids, min_size=1, max_size=3, unique=True))
+    inst_ids = draw(st.lists(names, min_size=1, max_size=3, unique=True))
     instruments = [
         IR.DeviceDef(id=i, kind=draw(st.sampled_from(sorted(DEVICES))), params=draw(params))
         for i in inst_ids
     ]
     buses = []
-    for b in draw(st.lists(ids, max_size=2, unique=True)):
-        fx_ids = draw(st.lists(ids, max_size=3, unique=True))
-        fx = [IR.DeviceDef(id=f"{b}.{f}", kind="fx.gain", params=draw(params)) for f in fx_ids]
+    for b in draw(st.lists(names, max_size=2, unique=True)):
+        n_fx = draw(st.integers(0, 3))
+        fx = [IR.DeviceDef(id=f"{b}.{i}", kind="fx.gain", params=draw(params)) for i in range(n_fx)]
         ctl = [draw(curves("level", device=e.id)) for e in fx]
         buses.append(IR.Bus(id=b, effects=fx, gain_db=draw(finite), controls=ctl))
     layout = draw(
@@ -570,7 +572,7 @@ def music_irs(draw: st.DrawFn) -> MusicIR:
         )
     )
     tracks = []
-    for tid in draw(st.lists(ids, min_size=1, max_size=3, unique=True)):
+    for tid in draw(st.lists(names, min_size=1, max_size=3, unique=True)):
         inst = draw(st.sampled_from(inst_ids))
         tracks.append(
             IR.Track(

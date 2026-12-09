@@ -35,6 +35,17 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | `tracks` | `Track[]` | `{id, instrument, bus, events[], controls[]}` |
 | `provenance` | `Provenance` | compiler id, sha256 of source, profile, notes |
 
+Ids (#187): `Track.id`, `Track.instrument`, `Track.bus`, `Bus.id` and every instrument id match
+`^[A-Za-z_][A-Za-z0-9_]{0,63}$` (the source grammar's NAME, at most 64 characters); a bus effect id may add one
+numeric suffix, `<NAME>.<index>` (the compiler names effects `<bus>.0`, `<bus>.1`, ...). Track, instrument and bus
+ids are unique within their kind, and effect ids within their bus. A track id is the file name of its stem
+(`<stems dir>/<id>.wav`), so these rules keep an id from naming a path: no separators, no `.` / `..`, never empty.
+`runtime.standalone.export` checks every stem name again before writing anything, refuses names that differ only in
+case (one file on a case-insensitive filesystem) and writes each WAV atomically without following a symlink. Before
+#187 the 0.6.0 schema had no id pattern; the patterns were added to 0.6.0 without a version bump, because every IR
+the compiler has emitted already conforms (the grammar only produces NAMEs) and no migration could make an unsafe id
+safe: a hand-written document with one fails validation instead.
+
 `plugin.<registry id>` devices (track instruments and bus effects) are rendered by `runtime.plugin` (ADR-0005). Their `params` keys must be keys the real plugin reported at run time (recorded only in the local registry); values must lie inside the reported range. `component` (string) is reserved: it picks one AU component / VST3 sub-plugin of a bundle. Track control curves whose `target` is a plugin parameter key become continuous plugin automation.
 
 ## Tempo map

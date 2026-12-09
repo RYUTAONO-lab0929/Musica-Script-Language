@@ -230,7 +230,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "render":
             if a.file.endswith(".json"):
-                ir = MusicIR.from_json(_read(a.file))
+                try:
+                    ir = MusicIR.from_json(_read(a.file))
+                except ValueError as e:  # e.g. an unsafe track id (#187)
+                    print(f"render error: invalid Music IR: {e}", file=sys.stderr)
+                    return 2
             else:
                 ir, diags = compile_source(_read(a.file), seed=a.seed)
                 _print_diags(diags, a.file, False)

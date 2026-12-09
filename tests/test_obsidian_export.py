@@ -578,6 +578,42 @@ def test_unescaped_undoes_md() -> None:
     assert looks_like_local_path(unescaped(md("~/x")))
 
 
+def test_md_escapes_ampersand_so_named_references_stay_literal() -> None:
+    import html
+
+    for raw in ("&sol;Users&sol;me&sol;a", "C&colon;&bsol;x", "a &amp; b", "&#37;", "R&B"):
+        out = md(raw)
+        assert unescaped(out) == raw
+        # what reading view shows (character references decoded) is the text as written
+        assert html.unescape(out.replace("\\#", "#")) == raw
+    assert md("&sol;Users&sol;me") == "&amp;sol;Users&amp;sol;me"
+    assert not looks_like_local_path(html.unescape(md("&sol;Users&sol;me&sol;a")))
+
+
+def test_link_alias_maps_ampersand_to_full_width() -> None:
+    from musicascript.references.obsidian import link
+
+    out = link("note", "&sol;Users&sol;me 50% $5 ~x")
+    assert out == "[[note|＆sol;Users＆sol;me 50％ ＄5 ～x]]"
+    assert "&" not in out
+
+
+def test_named_references_never_render_as_paths(tmp_path: Path) -> None:
+    import html
+
+    store = ReferenceStore(tmp_path / "refs", clock=lambda: T0)
+    d, _ = store.open_dossier(RequestDescriptor(target="synthetic &sol;target"))
+    fact = web("see &sol;Users&sol;me&sol;a and C&colon;&bsol;x")
+    store.append(d.id, [fact])
+    vault = tmp_path / "vault"
+    res = export_obsidian(vault, store)
+    assert res.report.errors == []
+    for rel, body in _bodies(vault).items():
+        shown = html.unescape(body)
+        assert "/Users/me" not in shown and "C:\\x" not in shown, rel
+    assert "&amp;sol;Users&amp;sol;me" in _bodies(vault)[f"参考資料/items/{fact.id}.md"]
+
+
 def test_paths_with_backticks_cannot_create_links(env: tuple[Path, ReferenceStore, Path]) -> None:
     vault, store, corpora = env
     evil = piece(path="scores/a`[[evil]]`b.mscx", sha256="d" * 64)

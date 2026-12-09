@@ -81,18 +81,20 @@ CASES: list[tuple[str, str]] = [
     # MS210: unknown tuning (plain and dotted name)
     ("MS210", _piece(f"tuning {N}() part p on i {{ at 0s: seq [C4:1b] }}")),
     ("MS210", _piece(f"tuning a.{N}() part p on i {{ at 0s: seq [C4:1b] }}")),
-    # MS206: the hint names a plugin instrument
+    # MS206: the hint names a plugin instrument. Since #187 an instrument name over 64
+    # characters is MS209 and its parts are not compiled, so MS209 is what fires here.
     (
-        "MS206",
+        "MS209",
         f'piece "x" {{ instrument {N} = plugin.someid() part p on {N} {{ at 0s: seq [C4:1b] distance: 2 }} }}',
     ),
     # MS282 / MS285 / MS288: controls on a plugin parameter with a long name
     ("MS282", PLUGIN + f"part p on k {{ at 0s: seq [C4:1b] {N}: curve(0s: 1hz) }} }}"),
     ("MS285", PLUGIN + f"part p on k {{ at 0s: seq [C4:1b] {N}: 0.5 }} }}"),
     ("MS288", PLUGIN + f"part p on k {{ at 0s: seq [C4:1b] {N}: 0.5 {N}: 0.6 }} }}"),
-    # MS284: <instrument>.<param> out of range (the target holds the instrument name)
+    # MS284: <instrument>.<param> out of range (the target holds the instrument name); as
+    # above, the over-long instrument name is MS209 since #187
     (
-        "MS284",
+        "MS209",
         f'piece "x" {{ instrument {M} = synth.additive() '
         f"part p on {M} {{ at 0s: seq [C4:1b] {M}.inharmonicity: 5 }} }}",
     ),

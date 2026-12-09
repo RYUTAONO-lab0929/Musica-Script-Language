@@ -153,39 +153,43 @@ def link(target: str, label: str | None = None) -> str:
 
 
 def _link_label(text: str) -> str:
-    # `%`, `$` and `~` become full-width: an alias cannot hold escapes, and `%%` would open
-    # a comment, `$` a formula, `~~` a strikethrough
+    # `%`, `$`, `~` and `&` become full-width: an alias cannot hold escapes, and `%%` would
+    # open a comment, `$` a formula, `~~` a strikethrough, `&sol;` a character reference
     label = re.sub(r"[\[\]|\n\r]+", " ", text)
-    label = label.replace("%", "％").replace("$", "＄").replace("~", "～")
+    label = label.replace("%", "％").replace("$", "＄").replace("~", "～").replace("&", "＆")
     return label.strip() or "-"
 
 
 _MD_ESCAPE = re.compile(r"([\\\[\]<>|`*_#=])")
 # characters written as references, not backslash escapes: Obsidian finds `%%` comments
 # and `$` formulas before escapes apply, and `\~` next to another escape reads as `~\`,
-# which the path detector takes for a home path
-_MD_REFS = {"%": "&#37;", "$": "&#36;", "~": "&#126;"}
-_MD_REFS_RE = re.compile("[%$~]")
+# which the path detector takes for a home path. `&` is written as `&amp;` so a named
+# reference in the text (`&sol;Users&sol;me`) shows as written and never as `/Users/me`.
+_MD_REFS = {"&": "&amp;", "%": "&#37;", "$": "&#36;", "~": "&#126;"}
+_MD_REFS_RE = re.compile("[&%$~]")
 
 
 def md(text: object) -> str:
     """Inline text from the library or MANIFEST, on one line, escaped.
 
-    Backslash escapes stop links, tags, code, tables, emphasis and HTML; `%`, `$` and `~`
-    become the character references `&#37;`, `&#36;` and `&#126;`, so `%%` cannot open an
-    Obsidian comment, `$` a formula or `~~` a strikethrough.
+    Backslash escapes stop links, tags, code, tables, emphasis and HTML; `&`, `%`, `$` and
+    `~` become the character references `&amp;`, `&#37;`, `&#36;` and `&#126;`, so a
+    character reference in the text is shown literally, `%%` cannot open an Obsidian
+    comment, `$` a formula or `~~` a strikethrough.
     """
     s = _MD_ESCAPE.sub(r"\\\1", " ".join(str(text).split()))
     return _MD_REFS_RE.sub(lambda m: _MD_REFS[m.group()], s)
 
 
-_UNESCAPE_RE = re.compile(r"\\([\\\[\]<>|`*_#=])|&#(37|36|126);")
+_UNESCAPE_RE = re.compile(r"\\([\\\[\]<>|`*_#=])|&(amp|#37|#36|#126);")
+_UNREFS = {"amp": "&", "#37": "%", "#36": "$", "#126": "~"}
 
 
 def unescaped(text: str) -> str:
     """`text` with the escapes `md()` adds undone, for the absolute-path check, so an
-    escape can never look like a path (or hide one)."""
-    return _UNESCAPE_RE.sub(lambda m: m.group(1) or chr(int(m.group(2))), text)
+    escape can never look like a path (or hide one). One pass, left to right, so
+    `md("&#37;")` (`&amp;#37;`) comes back as `&#37;`, not `%`."""
+    return _UNESCAPE_RE.sub(lambda m: m.group(1) or _UNREFS[m.group(2)], text)
 
 
 _URL_UNSAFE = re.compile(r"%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~:/?#@!&'()*+,;=%]")

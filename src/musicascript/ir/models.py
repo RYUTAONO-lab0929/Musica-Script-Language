@@ -81,6 +81,16 @@ class SynthEvent(_Strict):
 ASSET_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 MAX_SLICES = 4096
 
+# #187: track, instrument and bus ids have the source grammar's NAME shape, capped at 64
+# characters (the compiler's MAX_NAME_LEN). A track id is also a file name (its stem is
+# `<id>.wav`), so it must never hold a path separator, `.`/`..`, a drive letter or be empty.
+NAME_ID_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+# A bus effect is `<bus>.<index>` (the compiler names effects by their place in the chain), so
+# a device id is a NAME with an optional numeric suffix. Instrument ids are plain NAMEs
+# (checked by `MusicIR`; `DeviceDef` serves both).
+DEVICE_ID_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}(\.[0-9]{1,4})?$"
+NameId = Annotated[str, Field(pattern=NAME_ID_PATTERN)]
+
 
 class AudioSlice(_Strict):
     """Which part of an audio event's source region to play (0.4.0).
@@ -204,7 +214,7 @@ class DeviceDef(_Strict):
     registry has reported those parameter names from the real plugin.
     """
 
-    id: str
+    id: str = Field(pattern=DEVICE_ID_PATTERN)
     kind: str
     params: dict[str, ParamValue] = {}
 
@@ -215,7 +225,7 @@ def _shown(name: str | None) -> str:
 
 
 class Bus(_Strict):
-    id: str
+    id: NameId
     effects: list[DeviceDef] = []
     gain_db: float = 0.0
     controls: list[ControlCurve] = []  # 0.2.0: effect-parameter curves (device = effect id)
@@ -319,9 +329,9 @@ class SectionSpan(_Strict):
 
 
 class Track(_Strict):
-    id: str
-    instrument: str
-    bus: str | None = None
+    id: NameId
+    instrument: NameId
+    bus: NameId | None = None
     events: list[Event] = []
     controls: list[ControlCurve] = []
 
@@ -369,6 +379,7 @@ class MusicIR(_Strict):
 
     @model_validator(mode="after")
     def _refs(self) -> MusicIR:
+        self._check_ids()
         inst = {i.id for i in self.instruments}
         buses = {b.id for b in self.buses}
         for t in self.tracks:
@@ -399,6 +410,27 @@ class MusicIR(_Strict):
                 f"speakers but channels is {self.channels}"
             )
         return self
+
+    def _check_ids(self) -> None:
+        """#187: ids are unique within their kind (a track id names its stem file, so two
+        tracks must not share one), and an instrument id is a plain NAME, not `<bus>.<n>`."""
+        for i in self.instruments:
+            if "." in i.id:
+                raise ValueError(f"instrument {shorten(i.id)}: id must be a NAME (no '.')")
+        for kind, ids in (
+            ("instrument", [i.id for i in self.instruments]),
+            ("bus", [b.id for b in self.buses]),
+            ("track", [t.id for t in self.tracks]),
+        ):
+            seen: set[str] = set()
+            for x in ids:
+                if x in seen:
+                    raise ValueError(f"duplicate {kind} id {shorten(x)}")
+                seen.add(x)
+        for b in self.buses:
+            fx = [e.id for e in b.effects]
+            if len(fx) != len(set(fx)):
+                raise ValueError(f"bus {shorten(b.id)}: duplicate effect ids")
 
     def _check_spatial(self, t: Track) -> None:
         ctrl = {c.target: c for c in t.controls if c.device is None}

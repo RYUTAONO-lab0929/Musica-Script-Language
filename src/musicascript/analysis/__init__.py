@@ -90,6 +90,25 @@ def onsets(x: np.ndarray, sr: int, hop: int = 512) -> list[float]:
     return [max(0.0, float(t[p + 1])) for p in peaks]
 
 
+# `true_peak` oversamples at most this many input frames at once (its `block` plus margins).
+_TRUE_PEAK_SPAN = (1 << 18) + 128
+
+
+def analysis_peak_bytes(n_frames: int, channels: int) -> int:
+    """Conservative peak of the temporary memory `analyze` / `evaluate.evaluate` allocate for a
+    float64 signal of `n_frames` x `channels` (#188), the input itself not included.
+
+    Measured with tracemalloc (2-30 s, 1-16 channels, 48 kHz): about 16 full-length mono
+    buffers (the mono mix, its squares, windowed FFT, the STFT for flux and for onsets), one
+    full-length copy per channel (`abs(x)`, `isfinite`) and the 4x oversampled true-peak
+    block with its absolute value, which covers the whole signal when it is shorter than one
+    block (hence up to 8.3 x the input at 16 channels, 16 x at one). This bound is 17 mono
+    buffers + per channel 1 full-length + 8 true-peak-span buffers; it is 1.2-2.5 x the
+    measured peaks."""
+    span = min(n_frames, _TRUE_PEAK_SPAN)
+    return 8 * (17 * n_frames + channels * (n_frames + 8 * span))
+
+
 def analyze(x: np.ndarray, sr: int) -> dict[str, Any]:
     if x.ndim == 1:
         x = x[:, None]

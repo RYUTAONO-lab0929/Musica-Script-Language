@@ -99,33 +99,55 @@ class RenderError(RuntimeError):
     pass
 
 
-def estimate_render_bytes(ir: MusicIR, sr: int, stems: bool = True) -> int:
+def estimate_render_bytes(ir: MusicIR, sr: int, stems: bool = True, analysis: bool = False) -> int:
     """Conservative estimate of the peak float64 audio memory of rendering `ir` at `sr` (#188).
 
     With n = ceil(duration x sr) frames and c output channels, a render holds at once:
     each track's output (n x c), with stems also its ceiling-scaled stem copy (n x c); each
     bus's input and output and the unbussed sum (2 x buses + 1, n x c each); the mix (n x c);
     plus the scratch buffers above. Audio asset material is not counted (it is bounded by
-    the asset files the local registry holds, not by the IR)."""
+    the asset files the local registry holds, not by the IR).
+
+    `analysis=True`: the caller then runs `analyze` / `evaluate` on the mix while the result
+    (mix and stems) is still alive, as the API worker, the CLI and the agent do. The estimate
+    is then the larger of the render peak and that analysis peak (`analysis_peak_bytes`)."""
     n = int(np.ceil(ir.duration * sr))
+    c = ir.channels
     per_track = 2 if stems else 1
     multichannel = per_track * len(ir.tracks) + 2 * len(ir.buses) + 1 + 1 + _SCRATCH_MULTICHANNEL
-    return n * 8 * (ir.channels * multichannel + _SCRATCH_MONO)
+    need = n * 8 * (c * multichannel + _SCRATCH_MONO)
+    if analysis:
+        from musicascript.analysis import analysis_peak_bytes
+
+        held = n * 8 * c * (1 + (len(ir.tracks) if stems else 0))  # the mix and the stems
+        need = max(need, held + analysis_peak_bytes(n, c))
+    return need
+
+
+def _size(b: int) -> str:
+    if b >= 1024**3:
+        return f"{b / 1024**3:.1f} GiB"
+    return f"{b / 1024**2:.1f} MiB" if b >= 1024**2 else f"{b} bytes"
 
 
 def check_render_budget(
-    ir: MusicIR, sr: int, stems: bool = True, max_bytes: int = DEFAULT_MAX_RENDER_BYTES
+    ir: MusicIR,
+    sr: int,
+    stems: bool = True,
+    max_bytes: int = DEFAULT_MAX_RENDER_BYTES,
+    analysis: bool = False,
 ) -> None:
-    """Raise RenderError if rendering `ir` would need more than `max_bytes` (#188).
-    Allocates nothing; call it before rendering."""
-    need = estimate_render_bytes(ir, sr, stems)
+    """Raise RenderError if rendering `ir` (and, with `analysis`, analysing its mix) would
+    need more than `max_bytes` (#188). Allocates nothing; call it before rendering."""
+    need = estimate_render_bytes(ir, sr, stems, analysis)
     if need > max_bytes:
         raise RenderError(
-            f"render would need about {need / 1024**3:.1f} GiB of audio buffers "
+            f"render would need about {_size(need)} of audio buffers "
             f"({ir.duration:g} s x {ir.channels} ch at {sr} Hz, {len(ir.tracks)} tracks, "
-            f"{len(ir.buses)} buses{', with stems' if stems else ''}); the limit is "
-            f"{max_bytes / 1024**3:.1f} GiB. Shorten the piece, use fewer tracks, channels "
-            "or a lower sample rate, or raise the limit (musica render / serve --max-render-gib)"
+            f"{len(ir.buses)} buses{', with stems' if stems else ''}"
+            f"{', with analysis' if analysis else ''}); the limit is {_size(max(max_bytes, 0))}. "
+            "Shorten the piece, use fewer tracks, channels or a lower sample rate, or raise "
+            "the limit (musica render / serve --max-render-gib)"
         )
 
 
@@ -135,6 +157,12 @@ class RenderResult:
     mix: np.ndarray  # (n, channels)
     stems: dict[str, np.ndarray]
     report: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def nbytes(self) -> int:
+        """Bytes held by the mix and the stems (#188: the agent counts the results it keeps
+        against the budget of its next render)."""
+        return int(self.mix.nbytes + sum(s.nbytes for s in self.stems.values()))
 
 
 # Nyquist guard (#137). The IR allows pitches up to 24 kHz at every sample rate, so at 22.05

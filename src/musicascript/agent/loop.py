@@ -18,7 +18,13 @@ from typing import Any
 from musicascript.analysis.evaluate import evaluate, objective_deficit
 from musicascript.lang.compiler import compile_source
 from musicascript.lang.diagnostics import MusicaError
-from musicascript.runtime.standalone.renderer import RenderError, export, render
+from musicascript.runtime.standalone.renderer import (
+    DEFAULT_MAX_RENDER_BYTES,
+    RenderError,
+    check_render_budget,
+    export,
+    render,
+)
 
 from .providers import Provider, ProviderError, get_provider
 from .stopping import TOKEN_ESTIMATE, StopPolicy, StopTracker, est_tokens
@@ -102,6 +108,7 @@ def compose(
     sr: int = 48000,
     stop: StopPolicy | None = None,
     seed_source: str | None = None,
+    max_render_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Run the loop. `max_iters` caps provider calls (compile failures included); when `stop`
     is passed, `max_iters` is ignored and `stop.max_iterations` is the cap instead. After each
@@ -114,7 +121,10 @@ def compose(
     instead of a blank request: the draft is compiled first and, if it fails, its
     diagnostics form the first provider request (repair mode, see `repair`). The draft and
     its diagnostics are recorded under `seed_draft` in the report and in `seed.msc`, so a
-    seeded error is never mistaken for one the model produced."""
+    seeded error is never mistaken for one the model produced.
+
+    `max_render_bytes` (#188; None = the renderer's default) bounds each render with its
+    evaluation, minus what the kept best version already holds."""
     prov = get_provider(provider) if isinstance(provider, str) else provider
     if stop is None:
         stop = StopPolicy(max_iterations=max_iters, patience=2)
@@ -139,6 +149,7 @@ def compose(
                 f"{fence(seed_source)}Revise and return the full program."
             )
     best: tuple[int, str, Any, Any, list[str]] | None = None
+    max_bytes = DEFAULT_MAX_RENDER_BYTES if max_render_bytes is None else max_render_bytes
     stop_reason = "max_iterations"
     t_start = time.monotonic()
     tok_in = tok_out = 0
@@ -174,7 +185,9 @@ def compose(
             continue
         step["warnings"] = [w.to_dict() for w in warnings]
         try:
-            res = render(ir, sr=sr)
+            budget = max_bytes - (best[3].nbytes if best is not None else 0)
+            check_render_budget(ir, sr, True, budget, analysis=True)
+            res = render(ir, sr=sr, max_bytes=budget)
         except RenderError as e:
             step["render_error"] = str(e)
             history.append(step)
@@ -199,6 +212,7 @@ def compose(
             }
         )
         history.append(step)
+        del res  # only `best` keeps a render alive into the next iteration (#188)
         if decision.stop:
             stop_reason = decision.reason
             break

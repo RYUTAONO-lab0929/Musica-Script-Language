@@ -18,6 +18,7 @@ from musicascript.lang.formatter import format_source
 from musicascript.runtime.standalone.renderer import (
     DEFAULT_MAX_RENDER_BYTES,
     RenderError,
+    check_render_budget,
     export,
     render,
 )
@@ -266,9 +267,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "render":
             if a.file.endswith(".json"):
+                from musicascript.ir import MigrationError, load_ir
+
                 try:
-                    ir = MusicIR.from_json(_read(a.file))
-                except ValueError as e:  # e.g. an unsafe track id (#187)
+                    ir = load_ir(_read(a.file))  # older schema versions are migrated
+                except (MigrationError, ValueError) as e:  # e.g. an unsafe track id (#187)
                     print(f"render error: invalid Music IR: {e}", file=sys.stderr)
                     return 2
             else:
@@ -276,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
                 _print_diags(diags, a.file, False)
             if a.ir_out:
                 Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
+            # #188: the budget also covers `analyze` of the mix below
+            check_render_budget(ir, a.sr, bool(a.stems), a.max_render_gib, analysis=True)
             if _uses_plugins(ir):
                 from musicascript.runtime.plugin import render as plugin_render
 
@@ -299,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             for w in list(res.report.get("warnings") or []):  # type: ignore[call-overload]
                 print(f"warning: render: {w}", file=sys.stderr)
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
+            res.stems.clear()  # written; frees them before the analysis
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
             if a.report:
                 Path(a.report).write_text(

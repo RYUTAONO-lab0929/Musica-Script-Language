@@ -29,9 +29,11 @@ from musicascript.ir.models import MusicIR
 from musicascript.lang.compiler import compile_source
 from musicascript.lang.diagnostics import MusicaError
 from musicascript.runtime.standalone.renderer import (
+    DEFAULT_MAX_RENDER_BYTES,
     AssetLoader,
     RenderError,
     RenderResult,
+    check_render_budget,
     export,
     render,
 )
@@ -157,6 +159,7 @@ class TeamRun:
         asset_search: ctx.AssetSearch | None,
         load_asset: AssetLoader | None,
         sr: int,
+        max_render_bytes: int | None = None,
     ) -> None:
         self.request = request
         self.out = out_dir
@@ -168,6 +171,10 @@ class TeamRun:
         # asset ids the roles were shown; only these may be rendered
         self.shown_assets: set[str] = set()
         self.sr = sr
+        # #188: bounds each render with its evaluation, minus the renders kept so far
+        self.max_render_bytes = (
+            DEFAULT_MAX_RENDER_BYTES if max_render_bytes is None else max_render_bytes
+        )
         self.t0 = time.monotonic()
         self.calls = 0
         self.tok_in = 0
@@ -299,7 +306,11 @@ class TeamRun:
         v.warnings = [w.to_dict() for w in warnings]
         v.theory = run_theory(ir, ruleset)
         try:
-            res = render(ir, sr=self.sr, load_asset=self._loader())
+            budget = self.max_render_bytes - sum(
+                x.result.nbytes for x in self.versions if x.result is not None
+            )
+            check_render_budget(ir, self.sr, True, budget, analysis=True)
+            res = render(ir, sr=self.sr, load_asset=self._loader(), max_bytes=budget)
         except (RenderError, AssetError) as e:
             v.render_error = str(e)
             return v
@@ -559,6 +570,7 @@ def compose_team(
     asset_search: ctx.AssetSearch | None | bool = True,
     sr: int = 48000,
     load_asset: AssetLoader | None = None,
+    max_render_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Run the multi-role agent.
 
@@ -574,7 +586,15 @@ def compose_team(
     if search is not None:
         loader = load_asset if load_asset is not None else _registry_loader
     return TeamRun(
-        request, out_dir, prov, budget or Budget(), list(profiles or []), search, loader, sr
+        request,
+        out_dir,
+        prov,
+        budget or Budget(),
+        list(profiles or []),
+        search,
+        loader,
+        sr,
+        max_render_bytes,
     ).run()
 
 

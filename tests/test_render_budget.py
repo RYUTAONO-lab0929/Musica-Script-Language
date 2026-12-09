@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import time
+import tracemalloc
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -159,7 +160,7 @@ def test_demos_fit_well_within_the_default_budget() -> None:
     assert len(demos) >= 13
     for p in demos:
         ir = load_ir(p.read_text(encoding="utf-8"))
-        assert estimate_render_bytes(ir, 48000) <= 0.6 * DEFAULT_MAX_RENDER_BYTES, p
+        assert estimate_render_bytes(ir, 48000, analysis=True) <= 0.6 * DEFAULT_MAX_RENDER_BYTES, p
 
 
 def test_server_default_matches_the_renderer() -> None:
@@ -228,7 +229,7 @@ def test_api_budget_is_a_server_setting(make_client: Any) -> None:
     r = client.post("/render", json={"ir": _ir()})
     job = _wait(client, r.json()["id"])
     assert job["status"] == "failed"
-    assert "the limit is 0.0 GiB" in job["error"]["message"]
+    assert "the limit is 1024 bytes" in job["error"]["message"]
     # and never a request field
     r = client.post("/render", json={"ir": _ir(), "max_render_bytes": 2**50})
     assert r.status_code == 422
@@ -265,7 +266,7 @@ def test_cli_budget_option(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     out = tmp_path / "mix.wav"
     rc = main(["render", str(f), "-o", str(out), "--max-render-gib", "0.000001"])
     assert rc == 2
-    assert "the limit is 0.0 GiB" in capsys.readouterr().err
+    assert "the limit is 1073 bytes" in capsys.readouterr().err
     assert main(["render", str(f), "-o", str(out), "--max-render-gib", "1"]) == 0
     assert out.exists()
 
@@ -276,3 +277,114 @@ def test_cli_budget_option_must_be_positive(bad: str, tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as e:
         main(["render", str(f), "-o", str(tmp_path / "m.wav"), "--max-render-gib", bad])
     assert e.value.code == 2
+
+
+# ---------------------------------------------------------------- analysis after the render
+WIDE_SRC = """piece "wide" {
+  channels 16
+  instrument inst = synth.sine()
+  part melody on inst { at 0s: tone 0.2s at 440hz }
+}
+"""
+
+
+def _wide_ir(duration: float) -> MusicIR:
+    """16 channels, 1 track, no buses: the case where analysis, not the render, dominates."""
+    ir, _ = compile_source(WIDE_SRC)
+    assert (ir.channels, len(ir.tracks), len(ir.buses)) == (16, 1, 0)
+    return ir.model_copy(update={"duration": duration})
+
+
+@pytest.mark.parametrize(
+    ("n", "c"),
+    [(44_100, 16), (44_100, 1), (300_000, 4), (300_000, 1)],  # below / above a true-peak block
+)
+def test_analysis_peak_bound_holds(n: int, c: int) -> None:
+    from musicascript.analysis import analysis_peak_bytes, analyze
+    from musicascript.analysis.evaluate import evaluate
+
+    x = np.random.default_rng(0).standard_normal((n, c)) * 0.1
+    for fn in (analyze, evaluate):
+        tracemalloc.start()
+        try:
+            fn(x, 22050)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak <= analysis_peak_bytes(n, c), (fn.__name__, peak)
+
+
+def test_estimate_with_analysis_covers_the_analysis() -> None:
+    from musicascript.analysis import analysis_peak_bytes
+
+    ir = _wide_ir(2.0)
+    n = int(np.ceil(2.0 * 22050))
+    plain = estimate_render_bytes(ir, 22050)
+    with_analysis = estimate_render_bytes(ir, 22050, analysis=True)
+    held = n * 8 * 16 * 2  # the mix and the one stem
+    assert with_analysis == max(plain, held + analysis_peak_bytes(n, 16)) > plain
+
+
+@pytest.mark.parametrize("duration", [2.0, 12.5])  # 12.5 s at 22.05 kHz exceeds one block
+def test_worker_render_job_peak_stays_within_budget(tmp_path: Path, duration: float) -> None:
+    """The whole render job (load, render, export, analysis) at exactly the estimated budget:
+    it is accepted, and its traced peak does not exceed it."""
+    from musicascript.api import worker
+
+    ir = _wide_ir(duration)
+    budget = estimate_render_bytes(ir, 22050, analysis=True)
+    payload = {"ir_json": ir.to_json(), "sample_rate": 22050, "source": None}
+    tracemalloc.start()
+    try:
+        result = worker._render(tmp_path, payload, None, budget)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert result["analysis"]["channels"] == 16
+    assert peak <= budget, (peak, budget)
+    with pytest.raises(RenderError, match="with analysis"):
+        worker._render(tmp_path, payload, None, budget - 1)
+
+
+# ---------------------------------------------------------------- agent (compose / team)
+def test_api_compose_job_obeys_the_server_budget(make_client: Any) -> None:
+    client = make_client(max_render_bytes=1024)
+    body = {"prompt": "a slow waltz", "max_iters": 1, "sample_rate": 22050}
+    r = client.post("/compose", json=body)
+    assert r.status_code == 202, r.text
+    job = _wait(client, r.json()["id"])
+    assert job["status"] == "completed", job
+    res = job["result"]
+    assert res["ok"] is False and "files" not in res
+    errors = [h.get("render_error", "") for h in res["history"]]
+    assert errors and all("the limit is 1024 bytes" in e for e in errors)
+
+
+def test_compose_counts_the_kept_best_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The best version the loop keeps is subtracted from the next render's budget."""
+    from musicascript.agent import loop
+
+    budgets: list[int] = []
+    real = loop.render
+
+    def spy(ir: MusicIR, **kw: Any) -> Any:
+        budgets.append(kw["max_bytes"])
+        return real(ir, **kw)
+
+    monkeypatch.setattr(loop, "render", spy)
+    big = 2 * 1024**3
+    stop = loop.StopPolicy(max_iterations=2, patience=5, target_deficit=None)
+    loop.compose("a slow waltz", tmp_path, "rule-based", sr=22050, stop=stop, max_render_bytes=big)
+    assert len(budgets) == 2
+    assert budgets[0] == big > budgets[1]
+
+
+def test_team_obeys_the_budget(tmp_path: Path) -> None:
+    from musicascript.agent.team import compose_team
+
+    r = compose_team("a slow waltz", tmp_path, sr=22050, asset_search=False, max_render_bytes=1024)
+    assert r["ok"] is False
+    assert not (tmp_path / "piece.wav").exists()
+    assert "the limit is 1024 bytes" in json.dumps(r, default=str)

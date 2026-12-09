@@ -343,10 +343,23 @@ working copies (spatialiser, bus effects), and the 16 mono buffers cover a track
 as the piece. Asset material is not counted. The largest demo (06: 63 s, 8 ch, 7 tracks, 48 kHz) is estimated at
 4.0 GiB, against a measured tracemalloc peak of 3.4 GiB.
 
-The default budget is **8 GiB** (`DEFAULT_MAX_RENDER_BYTES`). Over it, the render raises `RenderError` naming the
+Callers that analyse the mix while the render result is alive (the API render job, `musica render`, the compose
+loop and the agent team) check with `analysis=True`: the estimate is then the larger of the render peak and the mix
+plus stems plus `analysis.analysis_peak_bytes(n, c)` = `8 × (17n + c × (n + 8 × min(n, 2^18 + 128)))`, a bound on the
+temporaries of `analyze` / `evaluate` (16 mono buffers for the FFT / STFT measures, a copy per channel, the 4×
+oversampled true-peak block; measured with tracemalloc at 1.2–2.5× below it). For short many-channel pieces the
+analysis dominates (16 ch, 1 track: ≈ 8× the mix). `tests/test_render_budget.py` runs a whole render job at exactly
+its estimate and checks the traced peak stays within it. The API job and the CLI also drop the stems once they are
+written, before the analysis. The compose loop keeps its best version's result and the team keeps every rendered
+version's result, so each of their renders gets the budget minus the bytes those kept results hold.
+
+The default budget is **8 GiB** (`DEFAULT_MAX_RENDER_BYTES`), for the CLI and the API alike. It is per render: an API
+server runs up to `max_running_jobs` (default 2) jobs at once, so its worst case is the budget × that (16 GiB by
+default). On a smaller machine lower `musica serve --max-render-gib`; a 4 GiB API default was considered and not
+taken, because the largest demo (06) is estimated at 3.97 GiB and would sit at the limit. Over it, the render raises `RenderError` naming the
 estimate and the limit: `musica render` exits 2, an API render job fails with that message. The budget is set only by
 whoever runs the renderer: `musica render --max-render-gib`, `musica serve --max-render-gib` /
-`Settings.max_render_bytes` for API jobs. A request body cannot set it (`RenderBody` forbids unknown fields) and
+`Settings.max_render_bytes` for API render and compose jobs. A request body cannot set it (`RenderBody` forbids unknown fields) and
 neither can the IR. No `RLIMIT_AS` / `RLIMIT_DATA` is set on the job worker: `RLIMIT_AS` is unreliable on macOS, and
 the limit would be inherited by the plugin host processes the worker starts.
 

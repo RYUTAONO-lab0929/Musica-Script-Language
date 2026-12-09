@@ -66,7 +66,7 @@ def run(
         if kind == "render":
             result = _render(out, payload, plugin_host, max_render_bytes)
         else:
-            result = _compose(out, payload)
+            result = _compose(out, payload, max_render_bytes)
     except Exception as e:  # reported to the client as a failed job
         from musicascript.lang.diagnostics import MusicaError
 
@@ -91,7 +91,12 @@ def _render(
     from musicascript.runtime.plugin import SubprocessExecutor, uses_plugins
     from musicascript.runtime.plugin import render as plugin_render
     from musicascript.runtime.plugin.renderer import Fallback
-    from musicascript.runtime.standalone.renderer import DEFAULT_MAX_RENDER_BYTES, export, render
+    from musicascript.runtime.standalone.renderer import (
+        DEFAULT_MAX_RENDER_BYTES,
+        check_render_budget,
+        export,
+        render,
+    )
 
     warnings: list[dict[str, object]] = []
     if payload.get("source") is not None:
@@ -104,6 +109,8 @@ def _render(
     (out / "piece.ir.json").write_text(ir.to_json(), encoding="utf-8")
     sr = int(payload["sample_rate"])
     max_bytes = DEFAULT_MAX_RENDER_BYTES if max_render_bytes is None else max_render_bytes
+    # #188: the budget covers the whole job, also `analyze` of the mix below
+    check_render_budget(ir, sr, True, max_bytes, analysis=True)
     if uses_plugins(ir):
         # Same path as `musica render`: every plugin job runs in a fresh worker process with
         # an allow-listed env, a temp HOME, sandbox-exec write confinement on macOS (refused,
@@ -124,6 +131,7 @@ def _render(
     else:
         res = render(ir, sr=sr, load_asset=load_asset, max_bytes=max_bytes)
     export(res, out / "mix.wav", out / "stems")
+    res.stems.clear()  # written; frees them before the analysis
     warnings += render_warning_dicts(res.report)
     return {"render": res.report, "analysis": analyze(res.mix, res.sr), "warnings": warnings}
 
@@ -150,7 +158,9 @@ def render_warning_dicts(report: dict[str, Any]) -> list[dict[str, object]]:
     ]
 
 
-def _compose(out: Path, payload: dict[str, Any]) -> dict[str, Any]:
+def _compose(
+    out: Path, payload: dict[str, Any], max_render_bytes: int | None = None
+) -> dict[str, Any]:
     from musicascript.agent.loop import compose
 
     return compose(
@@ -159,4 +169,5 @@ def _compose(out: Path, payload: dict[str, Any]) -> dict[str, Any]:
         provider=payload["provider"],
         max_iters=int(payload["max_iters"]),
         sr=int(payload["sample_rate"]),
+        max_render_bytes=max_render_bytes,
     )

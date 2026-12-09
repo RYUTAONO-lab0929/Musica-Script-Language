@@ -233,7 +233,8 @@ DB の行自体は削除しない（1 ジョブ 1 行、期限切れ後は結果
 `api/` と `api/jobs/` は 0700。
 レンダージョブのメモリ: IR は compile 経由でなくても長さ 1200 s・イベント 5 万個の上限をモデル検証で受け（超過は 422）、
 レンダラは確保前に音声バッファ量を見積もって既定 8 GiB を超えれば `RenderError` でジョブを失敗させる（#188）。
-上限は `musica serve --max-render-gib`（`Settings.max_render_bytes`）でサーバ側だけが変えられ、リクエストからは変えられない。
+見積もりはジョブ内の解析（`analyze` / compose の `evaluate`）も含む。上限は 1 ジョブあたりで、同時実行 `max_running_jobs`（既定 2）と掛けた値（既定 16 GiB）が最悪値。
+上限は `musica serve --max-render-gib`（`Settings.max_render_bytes`）でサーバ側だけが変えられ、リクエストからは変えられない。render / compose の両ジョブに効く。
 詳細は MUSIC_IR_SPEC「Resource limits」。
 
 安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、

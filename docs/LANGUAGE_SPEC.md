@@ -333,7 +333,7 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | Per-note parameter size in the whole IR | 200 000 units (numbers + list elements + text/16 bytes) (MS272) |
 | Pitches per chord | 64 (MS908) |
 | Section instances played by the form | 2 000 (each `* n` ≤ 2 000) |
-| Section and part name length | 64 characters (MS209; a section name is copied into every `form` instance of the IR). Only section and part names: other names (instruments, buses, `let`, `def`) are not capped |
+| Section and part name length | 64 characters (MS209; a section name is copied into every `form` instance of the IR). Only section and part names: other names (instruments, buses, `let`, `def`) are not capped, because the IR copies them a bounded number of times per place the source writes them (an instrument name once per declaration, part and `<instrument>.<param>` control; a bus name also into each of its at most 16 effect ids and 64 control device ids; `let` and `def` names not at all), never once per event or `form` instance, so the 256 KB source limit already bounds them, and a cap would reject programs that compile today. Diagnostics shorten every long name they echo (below) |
 | `audio()` `cuts:` entries in the whole IR | 200 000 (MS298; one list holds at most 4 095, and it is copied into every event that uses it) |
 | Effects / controls per bus | 16 / 64 (also enforced by the standalone runtime) |
 | Channels | 1–16 |
@@ -350,6 +350,8 @@ Identical diagnostics (same code, severity, message and source location) are rep
 section played many times by `form`, or a `repeat`, would otherwise repeat every error and warning of its material.
 An `audio()` call that has failed is not checked again for the same part, so its errors appear once and the
 compiler does not redo the work for every repetition (#78).
+
+A diagnostic that repeats a user-written name (or other user text, such as an asset id or an unexpected token) escapes its control characters (C0/C1 controls and DEL as `\n`, `\r`, `\t` or `\xNN`, U+2028/U+2029 as `\u2028`/`\u2029`), so text such as a string literal holding a newline can never start a line of its own in the output. A name whose escaped form has up to 64 characters is shown in full, a longer one as its first 40 characters followed by `... (<n> chars)`, e.g. `form names unknown section 'nnnn... (100000 chars)'`. Hints that list names (`sections: ...`, `declared instruments: ...`) show at most 16, then `... (<k> more)`. Messages therefore stay short however long a name is (#103).
 
 ## 6. Diagnostics
 

@@ -19,7 +19,7 @@ from lark.exceptions import (
 from lark.tree import Meta
 
 from . import ast as A
-from .diagnostics import Diagnostic, MusicaError
+from .diagnostics import Diagnostic, MusicaError, shorten
 
 MAX_SOURCE_BYTES = 256_000
 
@@ -68,7 +68,7 @@ def _whole(tok: Token, what: str, code: str) -> int:
             Diagnostic(
                 code,
                 "error",
-                f"{what} must be a whole number, got {tok}",
+                f"{what} must be a whole number, got {shorten(str(tok))}",
                 tok.line or 0,
                 tok.column or 0,
             )
@@ -392,7 +392,7 @@ def _syntax_diag(e: UnexpectedInput, source: str) -> Diagnostic:
     if isinstance(e, UnexpectedToken):
         expected = set(e.accepts or e.expected)
         kind = "AT" if e.token.type == "_AT" else e.token.type
-        got = f"unexpected {kind} {str(e.token)!r}"
+        got = f"unexpected {kind} {shorten(str(e.token))!r}"
     elif isinstance(e, UnexpectedCharacters):
         expected = set(e.allowed or ())
         pos = e.pos_in_stream or 0
@@ -410,7 +410,7 @@ def _syntax_diag(e: UnexpectedInput, source: str) -> Diagnostic:
     hint = f"expected one of: {', '.join(nice)}" if nice else None
     spaced = _spaced_unit_near(source, _error_offset(e, source))
     if spaced is not None:
-        number, unit = spaced
+        number, unit = shorten(spaced[0]), spaced[1]
         hint = (
             f"a unit must directly follow its number: write {number}{unit}, not {number} {unit}"
             + (f"; {hint}" if hint else "")

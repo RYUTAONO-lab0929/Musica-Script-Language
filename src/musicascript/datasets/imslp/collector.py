@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -789,7 +790,8 @@ def store_file(
         raise CorruptFile(f"size {size} does not match IMSLP's {row['size_bytes']}")
     check_file(src, row["format"])
     rel = Path("files") / sha256[:2] / f"{sha256}.{row['format']}"
-    staged = guard.root / "incoming" / f"{rel.name}.part-{os.getpid()}"
+    # pid plus a random token: unique even across hosts sharing a marker-only volume
+    staged = guard.root / "incoming" / f"{rel.name}.part-{os.getpid()}-{secrets.token_hex(8)}"
     try:
         try:
             _stage(src, staged, sha256)
@@ -804,16 +806,34 @@ def store_file(
                 con.commit()  # before the lock is released, so `verify` sees no orphan
         finally:
             staged.unlink(missing_ok=True)
-    except OSError as exc:  # `src` was read fine above, so this is the storage side
+    except OSError as exc:  # `_stage` turns errors reading `src` into CorruptFile
         raise CollectorStopped(f"cannot write to the store: {exc}") from exc
     return outcome
 
 
 def _stage(src: Path, staged: Path, sha256: str) -> None:
-    """Copy `src` to `staged` (on the store's volume), flush it and check the copy's hash."""
-    staged.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, staged)
-    _fsync_path(staged)
+    """Copy `src` to a new `staged` file (store's volume), flush it and check the copy's hash.
+
+    Errors reading `src` (e.g. it vanished after hashing) reject the file (CorruptFile);
+    errors writing `staged` are OSErrors, i.e. the storage side.
+    """
+    try:
+        inp = src.open("rb")
+    except OSError as exc:
+        raise CorruptFile(f"cannot read {src}: {exc}") from exc
+    with inp:
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        with staged.open("xb") as out:  # never reuse an existing file
+            while True:
+                try:
+                    chunk = inp.read(1 << 20)
+                except OSError as exc:
+                    raise CorruptFile(f"cannot read {src}: {exc}") from exc
+                if not chunk:
+                    break
+                out.write(chunk)
+            out.flush()
+            _fsync_fd(out.fileno())
     if hashes(staged)[1] != sha256:
         raise CorruptFile("staged copy does not match the source (changed while copying?)")
 
@@ -942,7 +962,10 @@ def _downloads(
             if len(body) > guard.headroom():
                 _skip_space(con, r["id"], len(body))
                 continue
-            tmp.write_bytes(body)
+            try:
+                tmp.write_bytes(body)
+            except OSError as exc:  # the store, not the file: stop, keep the row retryable
+                raise CollectorStopped(f"cannot write to the store: {exc}") from exc
             store_file(guard, con, r["id"], tmp, "downloaded")
         except RobotsDisallowed:
             con.execute("UPDATE files SET status='blocked_robots' WHERE id=?", (r["id"],))

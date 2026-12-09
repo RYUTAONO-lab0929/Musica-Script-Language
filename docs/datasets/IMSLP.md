@@ -67,14 +67,14 @@ SQLite database is closed on every exit path.
   imslp_state.sqlite3   # WAL, synchronous=FULL; composers, works, files, events
   cache/api/            # gzip API responses (resume without refetch)
   files/<sha256[:2]>/<sha256>.<ext>   # content-addressed files (manual imports only)
-  incoming/             # temporary: downloads and staging copies (<blob>.part-<pid>)
+  incoming/             # temporary: downloads and staging copies (<blob>.part-<pid>-<random>)
   quarantine/           # bad unreferenced blobs moved aside (never deleted)
   store.lock            # flock()ed: exclusive while a blob is published, shared by verify
   logs/collector-YYYYMMDD.log
 ```
 
 Existing files are never overwritten. A new file is first hashed and checked, then copied to a
-staging file `incoming/<blob>.part-<pid>` on the same volume, flushed (`F_FULLFSYNC` on macOS,
+staging file `incoming/<blob>.part-<pid>-<random>` (unique even across hosts) on the same volume, flushed (`F_FULLFSYNC` on macOS,
 else `fsync`) and hashed again; all of this happens **before** the store lock is taken. Under
 the lock the staged copy is published without overwriting: an atomic `renamex_np(RENAME_EXCL)`
 on macOS, else `os.link` (fails if the target exists), else — on volumes with neither, e.g.
@@ -167,8 +167,11 @@ cannot be opened or written (`sqlite3.OperationalError`, e.g. "unable to open da
 "database is locked"), in `collect`, `status`, `verify` and `import-file` alike. `import-file`
 and `verify` also exit 3 if the store lock stays busy for `--lock-wait` seconds, and
 `import-file` if it is stopped by SIGINT/SIGTERM (it stops at the next checkpoint and releases
-the lock). A file given to `import-file` that cannot be read or fails verification is
-`rejected: ...` with status 1; `verify` exits 1 when it finds problems.
+the lock). A file given to `import-file` that cannot be read (also if it vanishes or becomes
+unreadable while it is being copied) or fails verification is `rejected: ...` with status 1;
+`verify` exits 1 when it finds problems. In `collect --allow-downloads`, failing to write a
+downloaded body or its blob to the store stops the run safely (the row stays `metadata` and is
+tried again next run); download errors from the server are recorded on the row as before.
 
 `import-file` rejects the file unless its size and SHA-1 match IMSLP's metadata and it passes a
 format check (PDF header and `%%EOF`, MIDI `MThd`, audio decodable to the last block via

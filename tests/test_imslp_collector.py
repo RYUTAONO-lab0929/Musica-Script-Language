@@ -1407,13 +1407,14 @@ def test_staged_copy_that_changed_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     g, con, fid, src = _file_row(tmp_path)
-    real_copy = collector_mod.shutil.copyfile
+    real_fsync = collector_mod._fsync_fd
 
-    def copy_then_corrupt(a: Path, b: Path) -> None:
-        real_copy(a, b)
-        Path(b).write_bytes(PDF[:-1])
+    def fsync_then_corrupt(fd: int) -> None:
+        real_fsync(fd)
+        for p in (tmp_path / "incoming").glob("*.part-*"):
+            p.write_bytes(PDF[:-1])  # e.g. the source changed while it was being copied
 
-    monkeypatch.setattr(collector_mod.shutil, "copyfile", copy_then_corrupt)
+    monkeypatch.setattr(collector_mod, "_fsync_fd", fsync_then_corrupt)
     with pytest.raises(CorruptFile, match="staged copy"):
         store_file(g, con, fid, src, "imported")
     assert not _blob(tmp_path).exists() and not list((tmp_path / "incoming").iterdir())
@@ -1509,6 +1510,65 @@ def test_marker_owner_liveness_message(
         with collector_mod._store_lock(tmp_path, wait_s=1.0, poll_s=0.5, sleep=slept.append):
             pass
     assert slept  # not known to be stale: it waits for the configured time
+
+
+def test_download_temp_write_error_stops_and_keeps_row_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, con, fid, _ = _file_row(tmp_path)
+    con.execute("UPDATE files SET remote_url='https://imslp.org/x.pdf' WHERE id=?", (fid,))
+    con.commit()
+    client = make_client(tmp_path, FakeIMSLP(), [])
+    monkeypatch.setattr(client, "allowed", lambda url: True)  # no robots.txt, no network
+    monkeypatch.setattr(client, "get", lambda url: PDF)  # stubbed body
+    real_write = Path.write_bytes
+
+    def write_bytes(self: Path, data: bytes) -> int:
+        if self.name.startswith("dl-"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    cfg = CollectorConfig(root=tmp_path, composers=[], try_downloads=True)
+    with pytest.raises(CollectorStopped, match="cannot write to the store"):
+        collector_mod._downloads(client, g, con, cfg)
+    row = con.execute("SELECT status, error FROM files WHERE id=?", (fid,)).fetchone()
+    assert (row["status"], row["error"]) == ("metadata", None)  # tried again next run
+    assert not list((tmp_path / "incoming").iterdir())
+
+
+def test_source_read_error_while_staging_is_rejected_not_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, argv = _cli_import_setup(tmp_path, monkeypatch)
+    real_check = collector_mod.check_file
+
+    def check_then_vanish(p: Path, fmt: str) -> None:
+        real_check(p, fmt)
+        p.unlink()  # the source disappears after it was hashed and checked
+
+    monkeypatch.setattr(collector_mod, "check_file", check_then_vanish)
+    assert imslp_cli.main(argv) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("rejected: cannot read") and "not usable" not in err
+    assert not list((tmp_path / "incoming").iterdir())
+
+
+def test_staging_names_are_unique_per_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    g, con, fid, src = _file_row(tmp_path)
+    names: list[str] = []
+    real_stage = collector_mod._stage
+
+    def stage(s: Path, staged: Path, sha: str) -> None:
+        names.append(staged.name)
+        real_stage(s, staged, sha)
+
+    monkeypatch.setattr(collector_mod, "_stage", stage)
+    store_file(g, con, fid, src, "imported")
+    store_file(g, con, fid, src, "imported")
+    assert len(set(names)) == 2
+    pattern = rf"[0-9a-f]{{64}}\.pdf\.part-{os.getpid()}-[0-9a-f]{{16}}"
+    assert all(__import__("re").fullmatch(pattern, n) for n in names)
 
 
 def test_pid_alive_never_signals_a_process_group() -> None:

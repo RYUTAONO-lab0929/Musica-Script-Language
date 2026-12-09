@@ -1249,6 +1249,7 @@ def test_export_ir_musicxml_crash_fails_musicxml_and_pdf_only(
     by = {r.format: r for r in out.results}
     assert by["musicxml"].status == "failed" and by["pdf"].status == "failed"
     assert by["musicxml"].reason == "unexpected error in the MusicXML exporter: ValueError"
+    assert by["pdf"].reason == "no MusicXML to engrave (the MusicXML exporter failed)"
     assert by["midi"].status == "written"
 
 
@@ -1264,3 +1265,184 @@ def test_export_ir_does_not_swallow_interrupts(
     monkeypatch.setattr(export_pkg, "export_midi", stop)
     with pytest.raises(exc):
         export_ir(_fixture("hello"), tmp_path, ["midi", "musicxml"])
+
+
+# ---------------------------------------------------------------- #133: pipeline stages
+@pytest.mark.parametrize("order", [["musicxml", "pdf"], ["pdf", "musicxml"]])
+def test_musicxml_crash_is_cached_and_attributed_to_musicxml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, order: list[str]
+) -> None:
+    import musicascript.export as export_pkg
+
+    calls: list[int] = []
+
+    def boom(ir: MusicIR, score: object = None) -> None:
+        calls.append(1)
+        raise RuntimeError("musicxml bug")
+
+    def no_pdf(xml: bytes) -> None:
+        raise AssertionError("the PDF exporter must not run without MusicXML")
+
+    monkeypatch.setattr(export_pkg, "export_musicxml", boom)
+    monkeypatch.setattr(export_pkg, "export_pdf", no_pdf)
+    out = export_ir(_fixture("hello"), tmp_path, [*order, "report"], source_name="h.json")
+    by = {r.format: r for r in out.results}
+    assert calls == [1]  # built once, for both formats
+    assert by["musicxml"].reason == (
+        "unexpected error in the MusicXML exporter: RuntimeError: musicxml bug"
+    )
+    assert by["pdf"].status == "failed" and by["pdf"].files == []
+    assert by["pdf"].reason == "no MusicXML to engrave (the MusicXML exporter failed)"
+    assert by["report"].status == "written"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "h.export-report.json",
+        "h.export-report.md",
+    ]
+
+
+def test_build_score_crash_fails_score_formats_but_not_midi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.export as export_pkg
+
+    def boom(ir: MusicIR) -> None:
+        raise RuntimeError("score bug \n" + "y" * 500)
+
+    _fake_engraver(tmp_path, monkeypatch, _WRITE_PDF)
+    monkeypatch.setattr(export_pkg, "build_score", boom)
+    outdir = tmp_path / "out"
+    out = export_ir(_fixture("hello"), outdir, FORMATS, source_name="h.json")
+    by = {r.format: r for r in out.results}
+    assert by["midi"].status == "written" and by["report"].status == "written"
+    for fmt in ("musicxml", "mei", "pdf"):
+        assert by[fmt].status == "failed" and by[fmt].files == [], fmt
+        reason = by[fmt].reason or ""
+        assert reason.startswith("unexpected error in the score builder: RuntimeError: score bug")
+        assert "\n" not in reason and len(reason) < 200
+    assert not out.ok
+    assert sorted(p.name for p in outdir.iterdir()) == [
+        "h.export-report.json",
+        "h.export-report.md",
+        "h.mid",
+    ]
+    rep = json.loads((outdir / "h.export-report.json").read_text(encoding="utf-8"))
+    assert {e["format"]: e["status"] for e in rep["exports"]} == {
+        "midi": "written",
+        "musicxml": "failed",
+        "mei": "failed",
+        "pdf": "failed",
+        "report": "written",
+    }
+
+
+def test_build_score_is_not_run_for_an_electronic_piece(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.export as export_pkg
+
+    def boom(ir: MusicIR) -> None:
+        raise AssertionError("no score for an electronic piece")
+
+    monkeypatch.setattr(export_pkg, "build_score", boom)
+    out = export_ir(_fixture("tone_only"), tmp_path, FORMATS)
+    assert out.ok
+    assert {r.format: r.status for r in out.results}["musicxml"] == "skipped"
+
+
+def test_build_report_crash_fails_the_report_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.export as export_pkg
+
+    def boom(*args: object) -> None:
+        raise KeyError("report bug")
+
+    monkeypatch.setattr(export_pkg, "build_report", boom)
+    out = export_ir(_fixture("hello"), tmp_path, ["midi", "musicxml", "report"], source_name="h")
+    by = {r.format: r for r in out.results}
+    assert by["midi"].status == "written" and by["musicxml"].status == "written"
+    assert by["report"].status == "failed" and by["report"].files == []
+    assert by["report"].reason == "unexpected error in the report builder: KeyError: 'report bug'"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["h.mid", "h.musicxml"]
+    assert out.report == {"exports": [r.to_dict() for r in out.results]}
+    # without "report" requested, a report-builder crash fails nothing
+    out = export_ir(_fixture("hello"), tmp_path / "b", ["midi"])
+    assert out.ok and out.results[0].status == "written"
+
+
+def _failing_write(monkeypatch: pytest.MonkeyPatch, suffix: str) -> None:
+    import musicascript.export as export_pkg
+
+    real = export_pkg.safe_write
+
+    def write(path: Path, data: bytes) -> None:
+        if path.name.endswith(suffix):
+            raise ExportError(f"cannot write {path.name}: No space left on device")
+        real(path, data)
+
+    monkeypatch.setattr(export_pkg, "safe_write", write)
+
+
+@pytest.mark.parametrize("suffix", [".export-report.md", ".export-report.json"])
+def test_report_pair_is_written_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    _failing_write(monkeypatch, suffix)
+    out = export_ir(_fixture("hello"), tmp_path, ["midi", "report"], source_name="h.json")
+    midi, rep = out.results
+    assert midi.status == "written"
+    assert rep.status == "failed" and rep.files == []
+    assert rep.reason == f"cannot write h{suffix}: No space left on device"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["h.mid"]  # no half of the pair
+    assert out.report["exports"][-1] == rep.to_dict()
+
+
+def test_report_pair_replaced_from_an_earlier_run_is_removed_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    export_ir(_fixture("hello"), tmp_path, ["report"], source_name="h.json")
+    _failing_write(monkeypatch, ".md")
+    out = export_ir(_fixture("hello"), tmp_path, ["report"], source_name="h.json")
+    assert out.results[0].status == "failed" and out.results[0].files == []
+    # the new JSON (which would claim the pair was written) is not left behind
+    assert not (tmp_path / "h.export-report.json").exists()
+
+
+def test_report_pair_partial_file_that_cannot_be_removed_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _failing_write(monkeypatch, ".md")
+    real_unlink = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name.endswith(".export-report.json"):
+            raise PermissionError(13, "Permission denied")
+        real_unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    out = export_ir(_fixture("hello"), tmp_path, ["report"], source_name="h.json")
+    (rep,) = out.results
+    assert rep.status == "failed"
+    assert rep.files == ["h.export-report.json"]  # matches what is on disk
+    assert rep.reason == (
+        "cannot write h.export-report.md: No space left on device; "
+        "the partial h.export-report.json could not be removed: Permission denied"
+    )
+    assert (tmp_path / "h.export-report.json").is_file()
+
+
+def test_report_content_crash_writes_neither_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.export as export_pkg
+
+    def boom(rep: object) -> str:
+        raise RuntimeError("markdown bug")
+
+    monkeypatch.setattr(export_pkg, "report_markdown", boom)
+    out = export_ir(_fixture("hello"), tmp_path, ["midi", "report"], source_name="h.json")
+    midi, rep = out.results
+    assert midi.status == "written"
+    assert rep.status == "failed" and rep.files == []
+    assert rep.reason == "unexpected error in the report exporter: RuntimeError: markdown bug"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["h.mid"]

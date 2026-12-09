@@ -41,6 +41,7 @@ No invented sources. Composer-specific sources live with each profile in `knowle
 - CompMusic / Dunya data access terms for Hindustani/Carnatic material **[verify]**.
 - CLAP audio-text embeddings for the asset search: model license and Apple Silicon performance **[verify]**.
 - Essentia vs librosa for sample analysis (license: Essentia AGPL-3.0 **[verify]**, librosa ISC **[verify]**).
+- Forte (1973) printed prime forms for the derived cardinalities 7-9, in particular 7-Z18 (computed here as 0123589); and the 6:4:2:3 tenor proportions of Du Fay's *Nuper rosarum flores* cited in #59. Both need a printed source **[verify]** (see docs/THEORY_ENGINE.md, post-tonal conventions).
 
 ## 4. Ableton (MS-051 / #24, 2026-12-08)
 

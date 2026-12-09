@@ -36,7 +36,11 @@ factors. To avoid calling ordinary rhythms "isorhythmic", a talea must be non-tr
 - with `scaled=True`, a statement may be a uniformly scaled copy of the first only for the
   simple factors in `TALEA_FACTORS` (1/3, 1/2, 2/3, 3/2, 2, 3), the factor may change only
   between *sections* of at least two complete statements, and there are at most
-  `MAX_TALEA_SECTIONS` (3) sections (e.g. factors 1, 1, 1/2, 1/2).
+  `MAX_TALEA_SECTIONS` (4) sections (e.g. factors 1, 1, 1/2, 1/2, or four sections with
+  factors 1, 2/3, 1/3, 1/2, the proportions 6:4:2:3). Periods are first searched with
+  at most 3 sections (the earlier limit) and only then with 4, so a smaller period with 4
+  sections never replaces a larger one with at most 3 (a two-section block stated twice
+  stays one talea with two sections).
 
 These thresholds are heuristics of this implementation, not historical rules.
 
@@ -60,7 +64,8 @@ T = TypeVar("T")
 TALEA_FACTORS = frozenset(
     {Fraction(1, 3), Fraction(1, 2), Fraction(2, 3), Fraction(3, 2), Fraction(2), Fraction(3)}
 )
-MAX_TALEA_SECTIONS = 3
+MAX_TALEA_SECTIONS = 4
+_EARLIER_TALEA_SECTIONS = 3  # the limit before #59; searched first (see talea_period)
 
 
 def as_duration(value: object) -> Fraction:
@@ -218,6 +223,22 @@ def talea_period(
     flags = list(rest_flags) if rest_flags is not None else [False] * len(d)
     if len(flags) != len(d):
         raise TheoryError("rest_flags must match durations")
+    if not scaled:
+        return _smallest_talea(d, flags, scaled=False, max_sections=1)
+    # Search with the earlier 3-section limit first, so raising the limit to
+    # MAX_TALEA_SECTIONS never changes a result that was valid before: e.g. a two-section
+    # block (A, A, A/2, A/2) stated twice stays period 4|A| with factors (1, 1), not period
+    # |A| with four sections (1, 1, 1/2, 1/2, 1, 1, 1/2, 1/2).
+    for limit in sorted({min(_EARLIER_TALEA_SECTIONS, MAX_TALEA_SECTIONS), MAX_TALEA_SECTIONS}):
+        found = _smallest_talea(d, flags, scaled=True, max_sections=limit)
+        if found is not None:
+            return found
+    return None
+
+
+def _smallest_talea(
+    d: list[Fraction], flags: list[bool], *, scaled: bool, max_sections: int
+) -> TaleaPeriod | None:
     n = len(d)
     for p in range(2, n // 2 + 1):
         if any(flags[i] != flags[i % p] for i in range(n)):
@@ -236,12 +257,12 @@ def talea_period(
                 ok = False
                 break
             factors.append(f)
-        if ok and (not scaled or _sections_ok(factors, n % p != 0)):
+        if ok and (not scaled or _sections_ok(factors, n % p != 0, max_sections)):
             return TaleaPeriod(p, tuple(factors))
     return None
 
 
-def _sections_ok(factors: list[Fraction], partial_last: bool) -> bool:
+def _sections_ok(factors: list[Fraction], partial_last: bool, max_sections: int) -> bool:
     complete = factors[:-1] if partial_last else factors
     runs: list[list[Fraction]] = []
     for f in complete:
@@ -249,7 +270,7 @@ def _sections_ok(factors: list[Fraction], partial_last: bool) -> bool:
             runs[-1].append(f)
         else:
             runs.append([f])
-    if len(runs) > MAX_TALEA_SECTIONS:
+    if len(runs) > max_sections:
         return False
     if len(runs) > 1 and any(len(r) < 2 for r in runs):
         return False

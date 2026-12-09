@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useStudio } from '~/composables/useStudio'
 import { isFinal } from '~/lib/api'
+import { renderWarnings } from '~/lib/studio'
 
 const { state, cancel } = useStudio()
 
@@ -14,6 +15,7 @@ const progressText = computed(() => {
   if (j.kind === 'compose' && p?.max_iters) return `iteration ${p.iteration ?? 0} / ${p.max_iters}`
   return p?.stage && p.stage !== j.status ? p.stage : ''
 })
+const warnings = computed(() => renderWarnings(job.value))
 const dotClass = computed(() => {
   const s = job.value?.status
   if (!s) return ''
@@ -66,6 +68,21 @@ const dotClass = computed(() => {
           {{ job.id }}
         </p>
       </template>
+      <div
+        v-if="warnings.length"
+        class="warning-text"
+        data-testid="render-warnings"
+      >
+        <p>Render warnings ({{ warnings.length }}):</p>
+        <ul>
+          <li
+            v-for="(w, i) in warnings"
+            :key="i"
+          >
+            {{ w }}
+          </li>
+        </ul>
+      </div>
       <p
         v-if="state.jobError"
         class="error-text"
@@ -92,4 +109,5 @@ const dotClass = computed(() => {
 <style scoped>
 p { margin: 4px 0; }
 .id { font-size: 11px; word-break: break-all; }
+ul { margin: 4px 0; padding-left: 18px; }
 </style>

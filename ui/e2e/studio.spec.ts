@@ -198,3 +198,28 @@ test('timeline shows notes, synth gestures and control curves of a hand-written 
   expect(sel).toContain('seq [A1:4s, A1:4s, F1:4s, E1:4s]')
   await page.screenshot({ path: `${SHOTS}/04-param-control.png`, fullPage: true })
 })
+
+test('#149: the job panel shows the warnings the renderer reported for this test\'s job', async ({ page, request }) => {
+  const violations = cspViolations(page)
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+  // a sine at 20 kHz lies above the Nyquist frequency at 22.05 kHz: the renderer leaves it out
+  // and reports a warning (#137). Only the warnings' presence is asserted, not their wording.
+  const source = 'piece "nyquist" { instrument s = synth.sine() part p on s { at 0s: seq [20000hz:0.5s] } }\n'
+  await page.getByTestId('editor').fill(source)
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+  await page.getByLabel('Render rate (Hz)').selectOption('22050')
+  await page.getByTestId('render-button').click()
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+
+  // the panel lists exactly what the API reports for this test's own job
+  const { src } = await audioMetadata(page)
+  const res = await request.get(src.replace(/\/files\/mix\.wav$/, ''))
+  expect(res.status()).toBe(200)
+  const reported: unknown[] = (await res.json()).result.render.warnings
+  expect(reported.length).toBeGreaterThan(0)
+  const items = page.getByTestId('render-warnings').locator('li')
+  await expect(items).toHaveCount(reported.length)
+  await expect(items.first()).toHaveText(String(reported[0]))
+  expect(violations).toEqual([])
+})

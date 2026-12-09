@@ -6,7 +6,10 @@ and runs at `bpm`; if `bpm_end` differs it ramps linearly *in beats* from `bpm` 
 over `[start_beat, end_beat]` (closed form, same as the compiler), then stays at `bpm_end`
 until the next segment. A ramp that is defined past the next segment's start keeps its
 slope and is cut there (with a warning): the next segment always takes over at its own
-`start_beat` / `start_time`. These rules are the IR's definition of the tempo map
+`start_beat` / `start_time`. Before the first segment the first `bpm` holds (as the compiler
+holds its initial tempo before beat 0). Of segments sharing a `start_beat` only the last in the
+list counts. `start_time` must increase with `start_beat`; a map that breaks this is read as
+is, with a warning. These rules are the IR's definition of the tempo map
 (docs/MUSIC_IR_SPEC.md, "Tempo map"); every beat-based adapter reads the map through this
 module so that they all agree.
 
@@ -60,10 +63,24 @@ class TempoReader:
 
     def __init__(self, segments: list[TempoSegment]) -> None:
         self.warnings: list[str] = []
-        segs = sorted(segments, key=lambda s: s.start_beat)
+        # stable sort, then keep the last of each run of equal start_beat: a segment that
+        # starts where a later one in the list starts governs zero beats and is ignored
+        ordered = sorted(segments, key=lambda s: s.start_beat)
+        segs = [
+            s
+            for i, s in enumerate(ordered)
+            if i + 1 == len(ordered) or ordered[i + 1].start_beat != s.start_beat
+        ]
         if not segs:
             self.warnings.append(f"the IR has no tempo map; {DEFAULT_BPM:g} bpm assumed")
             segs = [TempoSegment(start_beat=0, start_time=0, bpm=DEFAULT_BPM, bpm_end=DEFAULT_BPM)]
+        for a, b in zip(segs, segs[1:], strict=False):
+            if b.start_time <= a.start_time:
+                self.warnings.append(
+                    f"tempo segment at beat {b.start_beat:g} starts at {b.start_time:g} s, not "
+                    f"after the segment at beat {a.start_beat:g} ({a.start_time:g} s); start_time "
+                    "must increase with start_beat, so beat and time positions near it disagree"
+                )
         self.pieces: list[TempoPiece] = []
         for i, s in enumerate(segs):
             nxt = segs[i + 1].start_beat if i + 1 < len(segs) else None
@@ -86,6 +103,12 @@ class TempoReader:
                     ramp = end - s.start_beat
             span = math.inf if nxt is None else nxt - s.start_beat
             self.pieces.append(TempoPiece(s.start_beat, s.start_time, s.bpm, bpm1, ramp, span))
+        origin = self.seconds(0.0)
+        if abs(origin) > 1e-9:
+            self.warnings.append(
+                f"the tempo map puts beat 0 at {origin:g} s, not at 0 s; beat-based exports start "
+                f"at beat 0, so their onsets are offset from the IR times by {-origin:g} s"
+            )
 
     def _by_beat(self, beat: float) -> TempoPiece:
         seg = self.pieces[0]
@@ -103,8 +126,12 @@ class TempoReader:
 
     def seconds(self, beat: float) -> float:
         s = self._by_beat(beat)
+        if beat < s.start_beat:  # before the first segment: its first bpm holds
+            return s.start_time + (beat - s.start_beat) * 60.0 / s.bpm0
         return s.start_time + s.seconds_into(beat - s.start_beat)
 
     def beats(self, t: float) -> float:
         s = self._by_time(t)
+        if t < s.start_time:  # before the first segment: its first bpm holds
+            return s.start_beat + (t - s.start_time) * s.bpm0 / 60.0
         return s.start_beat + s.beats_into(t - s.start_time)

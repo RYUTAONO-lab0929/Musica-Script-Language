@@ -3,12 +3,14 @@
 "Where appropriate": MEI is written only when every pitch can be spelled with a letter,
 octave and an accidental from double flat to double sharp, i.e. the piece's notes are on the
 12-semitone grid (A4 = 440 Hz) within 0.5 cent. Microtonal pieces are skipped with a reason
-(MusicXML keeps their exact deviations instead). The output is checked to be well-formed XML;
-it is not validated against the MEI RelaxNG schema (not bundled).
+(MusicXML keeps their exact deviations instead). The output is parsed back and checked by
+`check_mei`: well-formed XML plus a structural self-check of what this writer emits. It is not
+validated against the MEI RelaxNG schema (not bundled; see docs/ARCHITECTURE.md, Export).
 """
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 
 from musicascript.ir.models import MusicIR
@@ -19,6 +21,13 @@ from .score import Item, Score, build_score, has_notes
 MEI_NS = "http://www.music-encoding.org/ns/mei"
 _DUR = {"whole": "1", "half": "2", "quarter": "4", "eighth": "8", "16th": "16", "32nd": "32"}
 _ACCID = {1: "s", -1: "f", 2: "x", -2: "ff"}
+VALIDATION = (
+    "well-formed XML and a structural self-check (MEI namespace, element nesting, staff and "
+    "measure numbering, attribute values); not validated against the MEI RelaxNG schema"
+)
+_PNAMES = frozenset("abcdefg")
+_TIES = frozenset("imt")
+_OCT = re.compile(r"-?[0-9]+")
 
 
 def _sub(parent: ET.Element, tag: str, text: str | None = None, **attrib: str) -> ET.Element:
@@ -115,6 +124,66 @@ def to_mei(score: Score, ir: MusicIR) -> bytes:
     return ('<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n").encode()
 
 
+def _q(tag: str) -> str:
+    return f"{{{MEI_NS}}}{tag}"
+
+
+def check_mei(data: bytes) -> list[str]:
+    """Problems found in MEI bytes written by `to_mei` (empty list = passed).
+
+    Not schema validation: it checks that the document is well-formed and that the subset of
+    MEI this writer uses is nested, numbered and attributed the way the writer intends.
+    """
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as e:
+        return [f"not well-formed XML: {e}"]
+    errs: list[str] = []
+    if root.tag != _q("mei") or root.get("meiversion") != "5.0":
+        errs.append("root is not an MEI 5.0 <mei> element")
+    if [c.tag for c in root] != [_q("meiHead"), _q("music")]:
+        errs.append("<mei> must contain <meiHead> then <music>")
+    errs += [
+        f"<{el.tag}> is outside the MEI namespace"
+        for el in root.iter()
+        if not el.tag.startswith(f"{{{MEI_NS}}}")
+    ]
+    staves = [sd.get("n") for sd in root.iter(_q("staffDef"))]
+    if staves != [str(i + 1) for i in range(len(staves))] or not staves:
+        errs.append(f"staffDef numbers {staves} are not 1..n")
+    for k, me in enumerate(root.iter(_q("measure"))):
+        if me.get("n") != str(k + 1):
+            errs.append(f"measure {k + 1} is numbered {me.get('n')!r}")
+        if [st.get("n") for st in me.findall(_q("staff"))] != staves:
+            errs.append(f"measure {k + 1} does not have one <staff> per staffDef")
+    durs = set(_DUR.values())
+    accids = set(_ACCID.values())
+    for parent in root.iter():
+        for el in parent:
+            tag = el.tag.removeprefix(f"{{{MEI_NS}}}")
+            if tag not in ("note", "rest", "chord"):
+                continue
+            in_chord = parent.tag == _q("chord")
+            if (el.get("dur") in durs) == in_chord:  # a chord's notes take the chord's dur
+                errs.append(f"<{tag}> has a missing, misplaced or unknown dur {el.get('dur')!r}")
+            if el.get("dots") is not None and not el.get("dots", "").isdigit():
+                errs.append(f"<{tag}> has dots {el.get('dots')!r}")
+            if tag == "chord" and len(el.findall(_q("note"))) < 2:
+                errs.append("<chord> has fewer than two notes")
+            if tag != "note":
+                continue
+            # any signed integer octave (oct="-1" below C0): the range MEI allows is not
+            # checked until schema validation exists (docs/ARCHITECTURE.md, Export)
+            if el.get("pname") not in _PNAMES or not _OCT.fullmatch(el.get("oct", "")):
+                errs.append(f"<note> has pitch {el.get('pname')!r}/{el.get('oct')!r}")
+            for a in ("accid", "accid.ges"):
+                if el.get(a) is not None and el.get(a) not in accids:
+                    errs.append(f"<note> has {a} {el.get(a)!r}")
+            if el.get("tie") is not None and el.get("tie") not in _TIES:
+                errs.append(f"<note> has tie {el.get('tie')!r}")
+    return errs
+
+
 def export_mei(ir: MusicIR, score: Score | None = None) -> tuple[bytes | None, FormatResult]:
     res = FormatResult("mei", "written")
     if not has_notes(ir):
@@ -132,5 +201,14 @@ def export_mei(ir: MusicIR, score: Score | None = None) -> tuple[bytes | None, F
         return None, res
     res.warnings += score.warnings
     res.details = dict(score.details)
-    res.details["validation"] = "well-formed XML only (not validated against the MEI schema)"
-    return to_mei(score, ir), res
+    data = to_mei(score, ir)
+    problems = check_mei(data)
+    if problems:  # a writer bug: do not hand out a document known to be malformed
+        res.status = "failed"
+        more = f" (and {len(problems) - 5} more)" if len(problems) > 5 else ""
+        res.reason = (
+            f"MEI self-check failed, {len(problems)} problem(s): " + "; ".join(problems[:5]) + more
+        )
+        return None, res
+    res.details["validation"] = VALIDATION
+    return data, res

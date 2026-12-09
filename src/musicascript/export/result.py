@@ -6,7 +6,6 @@ import contextlib
 import errno
 import os
 import secrets
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -65,14 +64,18 @@ def safe_write(path: Path, data: bytes) -> None:
     Existing symlinks and non-regular files are refused rather than replaced.
 
     Permissions: a new file gets 0o666 minus the umask, like any file the user creates; a
-    file that is overwritten keeps its own permission bits.
+    file that is overwritten keeps its own read/write/execute bits (`& 0o777`). Its setuid,
+    setgid and sticky bits are not copied: the new content is not the file they were set on.
+
+    The temporary file is removed on any failure, including an interrupt (`KeyboardInterrupt`,
+    `SystemExit`), which is then re-raised unchanged; only an `OSError` becomes `ExportError`.
     """
     if path.is_symlink():
         raise ExportError(f"refusing to write {path.name}: it is a symbolic link")
     if path.exists() and not path.is_file():
         raise ExportError(f"refusing to write {path.name}: it exists and is not a regular file")
     try:
-        old_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
+        old_mode = path.stat().st_mode & 0o777 if path.exists() else None
         fd, tmp = _create_temp(path)
     except OSError as e:
         raise ExportError(f"cannot write {path.name}: {e.strerror}") from e
@@ -85,7 +88,9 @@ def safe_write(path: Path, data: bytes) -> None:
                     os.chmod(tmp, old_mode)
             f.write(data)
         os.replace(tmp, path)
-    except OSError as e:
+    except BaseException as e:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
-        raise ExportError(f"cannot write {path.name}: {e.strerror}") from e
+        if isinstance(e, OSError):
+            raise ExportError(f"cannot write {path.name}: {e.strerror}") from e
+        raise

@@ -3,23 +3,36 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import math
 import os
 import stat
+import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
+import musicascript
 from musicascript.cli import main
 from musicascript.export import FORMATS, ExportError, export_ir, parse_formats
 from musicascript.export import pdf as pdf_mod
-from musicascript.export.mei import MEI_NS, export_mei
-from musicascript.export.midi import decode_notes, export_midi, read_smf
+from musicascript.export import result as result_mod
+from musicascript.export.mei import MEI_NS, VALIDATION, check_mei, export_mei
+from musicascript.export.midi import (
+    PPQ,
+    _tempo_events,
+    decode_notes,
+    export_midi,
+    read_smf,
+    tick_seconds,
+)
 from musicascript.export.musicxml import export_musicxml
 from musicascript.export.pitch import midi_float, spell
+from musicascript.export.result import safe_write
 from musicascript.export.score import beat_units, build_score, spell_span
 from musicascript.export.timing import TempoReader
 from musicascript.ir import load_ir
@@ -596,15 +609,49 @@ def test_report_names_dropped_audio_treatments(tmp_path: Path) -> None:
 _POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
 
 
+# #107 item 6: the umask is process-wide state. Changing it in the test process would race with
+# any other test writing files at the same time (threaded runners, or a plugin that runs tests
+# concurrently in one process). These tests therefore never touch the test process's umask: the
+# export runs in a child process started with its own umask (`subprocess.run(umask=...)`), so
+# they are isolated under any parallel runner. `test_umask_tests_do_not_change_this_process`
+# guards against a regression to the in-process `os.umask` pattern.
+_UMASK_CHILD = """
+import json, sys
+from pathlib import Path
+from musicascript.export import export_ir
+from musicascript.ir import load_ir
+ir = load_ir(Path(sys.argv[1]).read_text(encoding="utf-8"))
+out = export_ir(ir, Path(sys.argv[2]), sys.argv[3].split(","), source_name=sys.argv[4] or None)
+print(json.dumps([[r.status, r.files] for r in out.results]))
+"""
+
+
+def _export_in_child(
+    umask: int, fixture: str, outdir: Path, formats: str, source_name: str = ""
+) -> list[tuple[str, list[str]]]:
+    """Run `export_ir` in a fresh interpreter whose umask is `umask`; return (status, files)."""
+    env = dict(os.environ)
+    src = str(Path(musicascript.__file__).resolve().parents[1])
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [src, env.get("PYTHONPATH")]))
+    argv = [str(FIX / f"{fixture}.json"), str(outdir), formats, source_name]
+    proc = subprocess.run(
+        [sys.executable, "-c", _UMASK_CHILD, *argv],
+        umask=umask,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return [(st, files) for st, files in json.loads(proc.stdout)]
+
+
 @_POSIX_ONLY
 @pytest.mark.parametrize("umask", [0o022, 0o027, 0o077])
 def test_new_export_files_get_0666_minus_umask(tmp_path: Path, umask: int) -> None:
-    old = os.umask(umask)
-    try:
-        out = export_ir(_fixture("hello"), tmp_path / "out", ["midi", "musicxml", "report"])
-    finally:
-        os.umask(old)
-    files = [f for r in out.results for f in r.files]
+    results = _export_in_child(umask, "hello", tmp_path / "out", "midi,musicxml,report")
+    files = [f for _, fs in results for f in fs]
     assert len(files) == 4
     for name in files:
         assert stat.S_IMODE((tmp_path / "out" / name).stat().st_mode) == 0o666 & ~umask, name
@@ -617,15 +664,70 @@ def test_overwritten_export_file_keeps_its_mode(tmp_path: Path) -> None:
     target = out / "hello.mid"
     target.write_bytes(b"old")
     target.chmod(0o640)
-    old = os.umask(0o077)  # would give 0600 to a new file; the existing mode must win
-    try:
-        (r,) = export_ir(_fixture("hello"), out, ["midi"], source_name="hello.json").results
-    finally:
-        os.umask(old)
-    assert r.status == "written"
+    # umask 077 would give 0600 to a new file; the existing mode must win
+    ((status, _),) = _export_in_child(0o077, "hello", out, "midi", "hello.json")
+    assert status == "written"
     assert target.read_bytes().startswith(b"MThd")
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
     assert not [p for p in out.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_umask_tests_do_not_change_this_process() -> None:
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    calls = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "umask"
+        and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "os"
+    ]
+    assert not calls, "set the umask in a child process (_export_in_child), not with os.umask"
+
+
+# ---------------------------------------------------------------- #107 safe_write
+@_POSIX_ONLY
+def test_overwrite_keeps_only_permission_bits_not_setuid(tmp_path: Path) -> None:
+    target = tmp_path / "x.mid"
+    target.write_bytes(b"old")
+    os.chmod(target, 0o4750)
+    if not stat.S_IMODE(target.stat().st_mode) & stat.S_ISUID:
+        pytest.skip("this filesystem does not keep the setuid bit")
+    safe_write(target, b"new")
+    assert target.read_bytes() == b"new"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o750
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
+def test_safe_write_removes_temp_file_on_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exc: type[BaseException]
+) -> None:
+    target = tmp_path / "x.mid"
+    target.write_bytes(b"old")
+
+    def interrupted(src: object, dst: object) -> None:
+        raise exc()
+
+    monkeypatch.setattr(result_mod.os, "replace", interrupted)
+    with pytest.raises(exc):  # re-raised as is, not turned into ExportError
+        safe_write(target, b"new")
+    monkeypatch.undo()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["x.mid"]
+    assert target.read_bytes() == b"old"
+
+
+def test_safe_write_os_error_becomes_export_error_and_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(src: object, dst: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(result_mod.os, "replace", full)
+    with pytest.raises(ExportError, match="No space left"):
+        safe_write(tmp_path / "x.mid", b"new")
+    monkeypatch.undo()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_output_directory_that_is_a_symlink_is_refused(tmp_path: Path) -> None:
@@ -713,3 +815,212 @@ def test_ir_spec_defines_the_tempo_map_rules() -> None:
     spec = (ROOT / "docs" / "MUSIC_IR_SPEC.md").read_text(encoding="utf-8")
     section = spec.split("## Tempo map", 1)[1].split("\n## ", 1)[0]
     assert "Overlapping ramp" in section and "export/timing.py" in section
+
+
+# ---------------------------------------------------------------- #107 tempo-map edge cases
+def _ir_with_tempo(segs: list[TempoSegment], beats: list[float]) -> MusicIR:
+    """hello.msc with one note at each of `beats` (placed by the map itself) and map `segs`."""
+    tr = TempoReader(segs)
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    notes = [NoteEvent(start=tr.seconds(b), dur=0.2, freq=440.0) for b in beats]
+    t = base.tracks[0].model_copy(update={"events": notes, "controls": []})
+    return base.model_copy(update={"tracks": [t], "tempo": segs})
+
+
+# 10 beats at 30 bpm before beat 10 (20 s, consistent with holding 30 bpm), then 30 -> 300 bpm
+_LATE_RAMP = TempoSegment(start_beat=10, start_time=20, bpm=30, bpm_end=300, end_beat=12)
+
+
+def test_first_bpm_holds_before_the_first_segment() -> None:
+    """Like the compiler (which holds bpm0 before beat 0), never extrapolate a ramp backwards."""
+    tr = TempoReader([_LATE_RAMP])
+    tm = TempoMap(30, 300, 2)  # the same ramp from the compiler, shifted by 10 beats / 20 s
+    for beat in (-3, 0, 4, 9.5, 10, 10.5, 12, 15):
+        want = 20 + tm.seconds(beat - 10)
+        assert tr.seconds(beat) == pytest.approx(want, abs=1e-9), beat
+        assert tr.beats(want) == pytest.approx(beat, abs=1e-9), beat
+    assert tr.seconds(4) == pytest.approx(8.0)  # 30 bpm before beat 10, not a reversed ramp
+    assert tr.warnings == []
+
+
+def test_midi_onsets_before_a_late_first_ramp_are_exact() -> None:
+    ir = _ir_with_tempo([_LATE_RAMP], [0, 2, 5, 9, 10, 11, 12, 14])
+    data, res = export_midi(ir)
+    assert data is not None
+    assert res.details["max_onset_error_ms"] < 1.0
+    tempos = _tempo_events(TempoReader(ir.tempo))
+    assert tempos[0] == (0, 2_000_000)  # 30 bpm from tick 0, not the ramp's first step
+    for g, w in zip(decode_notes(read_smf(data)), _notes(ir), strict=True):
+        assert g.start == pytest.approx(w.start, abs=1e-3)
+
+
+def test_tempo_map_whose_beat_zero_is_not_at_zero_seconds_warns() -> None:
+    """The issue's example: beat 10 at 1 s at 30 bpm puts beat 0 at -19 s."""
+    seg = TempoSegment(start_beat=10, start_time=1, bpm=30, bpm_end=300, end_beat=12)
+    tr = TempoReader([seg])
+    assert tr.seconds(0) == pytest.approx(-19.0)
+    assert tr.beats(0.5) == pytest.approx(9.75)  # 30 bpm held, not the ramp run backwards
+    assert any("puts beat 0 at -19 s" in w for w in tr.warnings)
+    # a MIDI file starts at beat 0, so its tick time is the IR time + 19 s; it is reported
+    _, res = export_midi(_ir_with_tempo([seg], [10, 11, 12]))
+    assert any("puts beat 0 at -19 s" in w for w in res.warnings)
+    assert res.details["max_onset_error_ms"] == pytest.approx(19_000, abs=1)
+    ticks = [round(tr.beats(t) * PPQ) for t in (1.0, 2.0)]
+    assert [tick_seconds(t, _tempo_events(tr)) for t in ticks] == pytest.approx(
+        [20.0, 21.0], abs=1e-3
+    )
+
+
+def test_start_time_out_of_order_warns() -> None:
+    segs = [
+        TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=60),
+        TempoSegment(start_beat=8, start_time=5, bpm=60, bpm_end=60),
+        TempoSegment(start_beat=16, start_time=4, bpm=60, bpm_end=60),
+    ]
+    (w,) = TempoReader(segs).warnings
+    assert "beat 16" in w and "start_time must increase with start_beat" in w
+    assert TempoReader(segs[:2]).warnings == []  # increasing start_time: silent
+    _, res = export_midi(_ir_with_tempo(segs, [0, 9, 17]))
+    assert any("start_time must increase" in w for w in res.warnings)
+
+
+def test_segments_sharing_a_start_beat_last_wins_without_spurious_warning() -> None:
+    ramp = TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=120, end_beat=8)
+    const = TempoSegment(start_beat=0, start_time=0, bpm=90, bpm_end=90)
+    tr = TempoReader([ramp, const])
+    assert tr.warnings == []  # the shadowed ramp governs zero beats: nothing is cut
+    assert len(tr.pieces) == 1
+    assert tr.seconds(3) == pytest.approx(2.0)
+    assert tr.beats(2.0) == pytest.approx(3.0)
+    # the order in the list decides, not the kind of segment
+    assert TempoReader([const, ramp]).seconds(8) == pytest.approx(TempoReader([ramp]).seconds(8))
+
+
+def test_ir_spec_defines_the_107_tempo_rules() -> None:
+    spec = (ROOT / "docs" / "MUSIC_IR_SPEC.md").read_text(encoding="utf-8")
+    section = spec.split("## Tempo map", 1)[1].split("\n## ", 1)[0]
+    assert "Before the first segment" in section
+    assert "`start_time` must increase" in section
+
+
+# ---------------------------------------------------------------- #107 MEI self-check
+def test_mei_self_check_passes_on_written_output() -> None:
+    data, res = export_mei(_fixture("azimuth_8ch"))
+    assert data is not None and res.status == "written"
+    assert check_mei(data) == []
+    assert res.details["validation"] == VALIDATION
+    assert "not validated against the MEI RelaxNG schema" in VALIDATION
+
+
+def _mutated_mei(edit: str) -> bytes:
+    data, _ = export_mei(_fixture("azimuth_8ch"))
+    assert data is not None
+    root = ET.fromstring(data)
+    q = f"{{{MEI_NS}}}"
+    if edit == "drop_staff":
+        me = next(root.iter(f"{q}measure"))
+        me.remove(me.findall(f"{q}staff")[-1])
+    elif edit == "bad_pname":
+        next(root.iter(f"{q}note")).set("pname", "h")
+    elif edit == "no_dur":
+        n = next(e for e in root.iter(f"{q}note") if e.get("dur"))
+        del n.attrib["dur"]
+    elif edit == "foreign":
+        next(root.iter(f"{q}layer")).append(ET.Element("note"))
+    elif edit == "measure_n":
+        next(root.iter(f"{q}measure")).set("n", "7")
+    return ET.tostring(root)
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        ("drop_staff", "one <staff> per staffDef"),
+        ("bad_pname", "pitch 'h'"),
+        ("no_dur", "dur None"),
+        ("foreign", "outside the MEI namespace"),
+        ("measure_n", "numbered '7'"),
+    ],
+)
+def test_mei_self_check_finds_structural_errors(edit: str, message: str) -> None:
+    problems = check_mei(_mutated_mei(edit))
+    assert any(message in p for p in problems), problems
+
+
+def test_mei_self_check_rejects_malformed_xml() -> None:
+    (p,) = check_mei(b"<mei xmlns='http://www.music-encoding.org/ns/mei'><meiHead></mei>")
+    assert p.startswith("not well-formed XML")
+
+
+def test_mei_export_fails_instead_of_writing_a_document_that_fails_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from musicascript.export import mei as mei_mod
+
+    monkeypatch.setattr(mei_mod, "to_mei", lambda score, ir: b"<mei/>")
+    data, res = export_mei(_fixture("azimuth_8ch"))
+    assert data is None and res.status == "failed"
+    assert res.reason and res.reason.startswith("MEI self-check failed")
+
+
+# ---------------------------------------------------------------- #107 review: extreme octaves
+def _extreme_octave_ir(freq: float) -> MusicIR:
+    """hello.msc with a single note at `freq` (one 1 s note at the start)."""
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    t = base.tracks[0].model_copy(
+        update={"events": [NoteEvent(start=0.0, dur=1.0, freq=freq)], "controls": []}
+    )
+    return base.model_copy(update={"tracks": [t]})
+
+
+# sha256 of what the MEI writer at bdbe825 (before the self-check existed) wrote for these IRs
+_EXTREME_OCTAVES = [
+    ("A-1", 440.0 / 32, "-1", "9955310bdba42e483a22271151d1d9de2b0ba1c8964480752d7803464b45dad9"),
+    (
+        "C10",
+        440.0 * 2 ** (-9 / 12) * 64,
+        "10",
+        "e67db1c39be2ae7ad88e7c5d2130da420d54f244bb3d34e7bd59449e403997a7",
+    ),
+]
+
+
+@pytest.mark.parametrize(("label", "freq", "octave", "base_sha"), _EXTREME_OCTAVES)
+def test_mei_exports_notes_below_c0_and_above_octave_9(
+    tmp_path: Path, label: str, freq: float, octave: str, base_sha: str
+) -> None:
+    ir = _extreme_octave_ir(freq)
+    src = tmp_path / f"{label}.json"
+    src.write_text(ir.to_json(), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["export", str(src), "--format", "mei", "-o", str(out)]) == 0
+    data = (out / f"{label}.mei").read_bytes()
+    assert check_mei(data) == []
+    # one IR note (possibly written as tied pieces), all in that octave
+    assert {n.get("oct") for n in ET.fromstring(data).iter(f"{{{MEI_NS}}}note")} == {octave}
+    # the self-check only reads the output: the bytes are the pre-#107 writer's
+    assert hashlib.sha256(data).hexdigest() == base_sha
+
+
+def test_mei_export_of_a_source_note_below_c0_is_written() -> None:
+    """The review's reproduction: `seq [A-1:1b]` failed the first self-check (oct="-1")."""
+    ir = _compile(
+        'piece "Low" {\n tempo 60\n meter 4/4\n tuning edo(12, a4: 440hz)\n length 2s\n'
+        " instrument p = synth.pluck(decay: 1s)\n"
+        " part a on p { at 0b: seq [A-1:1b] }\n}\n"
+    )
+    data, res = export_mei(ir)
+    assert data is not None and res.status == "written", res.reason
+    (note,) = ET.fromstring(data).iter(f"{{{MEI_NS}}}note")
+    assert (note.get("pname"), note.get("oct")) == ("a", "-1")
+
+
+def test_mei_self_check_failure_reason_counts_all_problems(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from musicascript.export import mei as mei_mod
+
+    monkeypatch.setattr(mei_mod, "check_mei", lambda data: [f"p{i}" for i in range(7)])
+    _, res = export_mei(_fixture("azimuth_8ch"))
+    assert res.status == "failed"
+    assert res.reason == "MEI self-check failed, 7 problem(s): p0; p1; p2; p3; p4 (and 2 more)"

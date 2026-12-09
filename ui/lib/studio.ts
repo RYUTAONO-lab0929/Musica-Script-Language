@@ -89,8 +89,10 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     playhead: 0,
     reveal: null as { line: number, column: number, nonce: number } | null,
     notice: null as string | null,
-    /** True while openHistoryItem() fetches and loads a job. Render and further opens are
-     *  refused meanwhile, so the editor and the output panel always show the same job (#134). */
+    /** True while openHistoryItem() fetches a job and swaps its source into the editor. Compose,
+     *  render and further opens are refused meanwhile, so the editor and the output panel always
+     *  show the same job (#134, #149). It ends with the source swap: the job's IR and spectrogram
+     *  may still be loading, and a later job simply replaces that output (#149). */
     opening: false,
   })
 
@@ -226,6 +228,11 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
   }
 
   function compose() {
+    if (state.opening) {
+      // its output could otherwise be replaced by the opened job's source, or keep it from loading
+      state.notice = 'wait for the opened job to finish loading before composing'
+      return Promise.resolve()
+    }
     const req: ComposeRequest = { ...state.compose, prompt: state.compose.prompt.trim() }
     return run(() => api.compose(req), true)
   }
@@ -320,6 +327,21 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
   /** Show a finished job: audio, IR timeline, spectrogram; optionally its source in the editor
    *  (`guard`: see loadSource). */
   async function loadJob(job: Job, replaceSource: boolean, guard: string | null = null) {
+    const { swap, rest } = startLoad(job, replaceSource, guard)
+    await Promise.all([swap, rest])
+  }
+
+  interface LoadParts {
+    /** Settles once the job's source is in the editor (or was kept out of it). Rejects when the
+     *  source cannot be fetched. */
+    swap: Promise<unknown>
+    /** Everything else (IR, spectrogram, re-check of the loaded source); never rejects. */
+    rest: Promise<unknown>
+  }
+
+  /** Start loading a job (see loadJob). The output panel is updated synchronously. */
+  function startLoad(job: Job, replaceSource: boolean, guard: string | null): LoadParts {
+    const done: LoadParts = { swap: Promise.resolve(), rest: Promise.resolve() }
     state.job = job
     if (job.status !== 'completed') {
       const err = job.error
@@ -332,7 +354,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       if (replaceSource && typeof last === 'string' && last) {
         if (loadSource(last, guard)) void check()
       }
-      return
+      return done
     }
     const files = job.files
     const result = job.result ?? {}
@@ -355,7 +377,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       if (replaceSource && typeof last === 'string' && last) {
         if (loadSource(last, guard)) void check()
       }
-      return
+      return done
     }
     state.output = out
     state.playhead = 0
@@ -366,12 +388,12 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     }
     const shown = state.output as LoadedOutput // the reactive proxy: writes below must go through it
     const tasks: Promise<unknown>[] = []
+    let swap: Promise<unknown> = Promise.resolve()
     if (replaceSource && files?.source) {
-      tasks.push(
-        api.text(files.source).then((src) => {
-          if (loadSource(src, guard)) return check()
-        }),
-      )
+      const swapped = api.text(files.source).then(src => loadSource(src, guard))
+      swap = swapped
+      // a fetch failure is reported through `swap`
+      tasks.push(swapped.then(loaded => (loaded ? check() : undefined), () => undefined))
     }
     if (files?.ir) {
       tasks.push(
@@ -392,7 +414,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
         ),
       )
     }
-    await Promise.all(tasks)
+    return { swap, rest: Promise.all(tasks) }
   }
 
   /** Show a past job and put its source in the editor. Refused while a job runs (its result
@@ -412,6 +434,13 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       return
     }
     state.opening = true
+    let released = false
+    const release = () => {
+      if (!released) {
+        released = true
+        state.opening = false
+      }
+    }
     try {
       const job = await api.job(id)
       if (!isFinal(job)) {
@@ -426,13 +455,16 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       }
       state.jobError = null
       state.notice = null
-      await loadJob(job, true, state.source)
+      const { swap, rest } = startLoad(job, true, state.source)
+      await swap
+      release() // the editor and the output panel now show this job (#149)
+      await rest
     }
     catch (e) {
       state.jobError = message(e)
     }
     finally {
-      state.opening = false
+      release()
     }
   }
 
@@ -464,6 +496,27 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     revealLine,
     dispose,
   }
+}
+
+/** Warnings the renderer reported for a job (`result.render.warnings`, #149), as display text.
+ *  Read generically: a string is shown as is, an object by its `message` (else as JSON), so
+ *  warnings the renderer adds later appear without UI changes. */
+export function renderWarnings(job: Job | null | undefined): string[] {
+  const render = job?.result?.render
+  if (!render || typeof render !== 'object') return []
+  const list = (render as Record<string, unknown>).warnings
+  if (!Array.isArray(list)) return []
+  const out: string[] = []
+  for (const w of list) {
+    if (typeof w === 'string') {
+      if (w.trim()) out.push(w)
+      continue
+    }
+    if (w === null || w === undefined) continue
+    const msg = typeof w === 'object' ? (w as Record<string, unknown>).message : undefined
+    out.push(typeof msg === 'string' && msg.trim() ? msg : JSON.stringify(w))
+  }
+  return out
 }
 
 export type Studio = ReturnType<typeof createStudio>

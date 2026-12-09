@@ -2,11 +2,13 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import EditorPanel from '~/components/EditorPanel.vue'
+import ComposePanel from '~/components/ComposePanel.vue'
 import HistoryPanel from '~/components/HistoryPanel.vue'
+import JobPanel from '~/components/JobPanel.vue'
 import PreviewPanel from '~/components/PreviewPanel.vue'
 import { STUDIO_KEY } from '~/composables/useStudio'
 import { createApi, type Api } from '~/lib/api'
-import { createStudio } from '~/lib/studio'
+import { createStudio, renderWarnings } from '~/lib/studio'
 import type { Diagnostics, Job, MusicIR } from '~/lib/types'
 
 const DIAG: Diagnostics = {
@@ -637,5 +639,193 @@ describe('studio races (#134)', () => {
     expect(s.state.source).toBe('edited')
     await s.loadJob(job({ files }), true)
     expect(s.state.source).toBe('loaded')
+  })
+})
+
+describe('studio follow-ups (#149)', () => {
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    let reject: (e: unknown) => void = () => {}
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+  const SPEC = { sample_rate: 1, frame_times_s: [0], band_edges_hz: [1, 2], db: [[0]], db_floor: -120, method: 'm' }
+  const full = (id: string) => job({
+    id,
+    files: {
+      mix: `/jobs/${id}/files/mix.wav`, stems: {}, ir: `/jobs/${id}/files/piece.ir.json`, source: `/jobs/${id}/files/piece.msc`,
+    },
+  })
+
+  it('1: refuses to compose while a history item opens, and the compose button is disabled', async () => {
+    const fetched = deferred<Job>()
+    const opened = full('b'.repeat(32))
+    const api = fakeApi({
+      job: vi.fn(() => fetched.promise),
+      text: vi.fn(async () => 'from history'),
+      ir: vi.fn(async () => IR),
+      analyze: vi.fn(async () => ({ job_id: 'b', file: 'mix.wav', analysis: null, analysis_note: null, spectrogram: SPEC })),
+      compose: vi.fn(async () => job({ kind: 'compose', status: 'failed', error: { type: 'X', message: 'e' } })),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
+    s.state.backend = DIAG
+    s.state.compose.prompt = 'a waltz'
+    const w = mount(ComposePanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    const button = () => w.get('[data-testid="compose-button"]')
+    expect(button().attributes('disabled')).toBeUndefined()
+
+    const opening = s.openHistoryItem(opened.id)
+    await nextTick()
+    expect(button().attributes('disabled')).toBeDefined()
+    await s.compose() // e.g. Enter in the form: the store refuses it too
+    expect(api.compose).not.toHaveBeenCalled()
+    expect(s.state.notice).toContain('before composing')
+
+    fetched.resolve(opened)
+    await opening
+    await nextTick()
+    expect(s.state.source).toBe('from history')
+    expect(s.state.job?.id).toBe(opened.id)
+    expect(button().attributes('disabled')).toBeUndefined()
+    await s.compose()
+    expect(api.compose).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('2: "opening" ends with the source swap, not with the IR and /analyze', async () => {
+    const text = deferred<string>()
+    const ir = deferred<MusicIR>()
+    const analyze = deferred<never>()
+    const opened = full('b'.repeat(32))
+    const api = fakeApi({
+      job: vi.fn(async (id: string) => (id === opened.id ? opened : job({ status: 'failed' }))),
+      text: vi.fn(() => text.promise),
+      ir: vi.fn(() => ir.promise),
+      analyze: vi.fn(() => analyze.promise),
+      render: vi.fn(async () => job({ status: 'queued' })),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
+    const opening = s.openHistoryItem(opened.id)
+    await vi.waitFor(() => expect(api.text).toHaveBeenCalled())
+    expect(s.state.opening).toBe(true) // the source is not in the editor yet
+    await s.render()
+    expect(api.render).not.toHaveBeenCalled()
+
+    text.resolve('from history')
+    await vi.waitFor(() => expect(s.state.opening).toBe(false))
+    expect(s.state.source).toBe('from history')
+    expect(s.state.output?.jobId).toBe(opened.id)
+    expect(s.state.output?.ir).toBeNull() // IR and spectrogram are still loading
+    s.state.notice = null
+    await s.render() // no longer waits for them (/analyze can queue for 30 s on the server)
+    expect(s.state.notice).toBeNull()
+    expect(api.render).toHaveBeenCalledWith('from history', 48000)
+
+    ir.resolve(IR)
+    analyze.reject(new Error('busy'))
+    await opening
+    expect(s.state.output?.ir).toEqual(IR)
+    expect(s.state.output?.spectrogramError).toBe('busy')
+    expect(s.state.opening).toBe(false)
+  })
+
+  it('2: a compose after the swap keeps its own output when the opened job\'s IR arrives late', async () => {
+    const ir = deferred<MusicIR>()
+    const opened = full('b'.repeat(32))
+    const composed = job({
+      id: 'c'.repeat(32), kind: 'compose', result: { ok: true },
+      files: { mix: '/jobs/c/files/piece.wav', stems: {}, ir: null, source: '/jobs/c/files/piece.msc' },
+    })
+    const api = fakeApi({
+      job: vi.fn(async (id: string) => (id === opened.id ? opened : composed)),
+      text: vi.fn(async (url: string) => (url.includes(opened.id) ? 'from history' : 'composed')),
+      ir: vi.fn(() => ir.promise),
+      analyze: vi.fn(async () => { throw new Error('skip') }),
+      compose: vi.fn(async () => job({ id: composed.id, kind: 'compose', status: 'queued' })),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
+    s.state.compose.prompt = 'a waltz'
+    const opening = s.openHistoryItem(opened.id)
+    await vi.waitFor(() => expect(s.state.opening).toBe(false))
+    await s.compose()
+    expect(api.compose).toHaveBeenCalledTimes(1)
+    expect(s.state.source).toBe('composed')
+    expect(s.state.output?.jobId).toBe(composed.id)
+    expect(s.state.notice).toBeNull()
+
+    ir.resolve(IR) // the opened job's IR goes to its own (no longer shown) output
+    await opening
+    expect(s.state.output?.jobId).toBe(composed.id)
+    expect(s.state.output?.ir).toBeNull()
+    expect(s.state.output?.irError).toBe('this job has no Music IR file')
+    expect(s.state.source).toBe('composed')
+    expect(s.state.job?.id).toBe(composed.id)
+  })
+
+  it('2: "opening" also ends when the source cannot be fetched or the job has none', async () => {
+    const text = deferred<string>()
+    const ir = deferred<MusicIR>()
+    const opened = full('b'.repeat(32))
+    const noSource = job({ id: 'd'.repeat(32), status: 'failed', error: { type: 'X', message: 'boom' } })
+    const api = fakeApi({
+      job: vi.fn(async (id: string) => (id === opened.id ? opened : noSource)),
+      text: vi.fn(() => text.promise),
+      ir: vi.fn(() => ir.promise),
+      analyze: vi.fn(async () => { throw new Error('skip') }),
+    })
+    const s = createStudio(api, { confirmDiscard: () => true })
+    s.state.source = 'mine'
+    const opening = s.openHistoryItem(opened.id)
+    await vi.waitFor(() => expect(api.text).toHaveBeenCalled())
+    text.reject(new Error('gone'))
+    await opening // returns without waiting for the IR: the open failed
+    expect(s.state.opening).toBe(false)
+    expect(s.state.jobError).toBe('gone')
+    expect(s.state.source).toBe('mine')
+
+    await s.openHistoryItem(noSource.id)
+    expect(s.state.opening).toBe(false)
+    expect(s.state.jobError).toBe('render job failed: boom')
+    ir.resolve(IR)
+  })
+
+  it('3: renderWarnings reads result.render.warnings generically', () => {
+    expect(renderWarnings(null)).toEqual([])
+    expect(renderWarnings(job({ result: null }))).toEqual([])
+    expect(renderWarnings(job({ result: { render: { warnings: 'not a list' } } }))).toEqual([])
+    expect(renderWarnings(job({ result: { warnings: ['compile, not render'] } }))).toEqual([])
+    expect(renderWarnings(job({
+      result: { render: { warnings: ['any text the renderer adds', '', null, { message: 'as object' }, { code: 7 }] } },
+    }))).toEqual(['any text the renderer adds', 'as object', '{"code":7}'])
+  })
+
+  it('3: JobPanel lists the render warnings of the finished job, and only of that job', async () => {
+    const poll = deferred<Job>()
+    const done = job({ result: { render: { warnings: ['first warning', 'second warning'] } } })
+    const api = fakeApi({
+      render: vi.fn(async () => job({ status: 'queued' })),
+      job: vi.fn(() => poll.promise),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    s.state.source = 'x'
+    const w = mount(JobPanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    const rendering = s.render()
+    await vi.waitFor(() => expect(api.job).toHaveBeenCalled())
+    await nextTick()
+    expect(w.find('[data-testid="render-warnings"]').exists()).toBe(false)
+    poll.resolve(done)
+    await rendering
+    await nextTick()
+    const list = w.get('[data-testid="render-warnings"]')
+    expect(list.text()).toContain('Render warnings (2)')
+    expect(list.findAll('li').map(li => li.text())).toEqual(['first warning', 'second warning'])
+
+    s.state.job = job({ id: 'e'.repeat(32), result: { render: {} } }) // a later job without warnings
+    await nextTick()
+    expect(w.find('[data-testid="render-warnings"]').exists()).toBe(false)
+    w.unmount()
   })
 })

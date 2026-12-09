@@ -23,6 +23,7 @@ import math
 from fractions import Fraction
 from typing import Any
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR
 from musicascript.theory.core import RulesetScopeError, style_in_scope, style_scope_hint
 from musicascript.theory.pcset import pc_of_note
@@ -45,7 +46,7 @@ def check_style_scope(ir: MusicIR, styles: frozenset[str], what: str) -> None:
     if not style_in_scope(style, styles):
         raise RulesetScopeError(
             f"{what} is scoped to styles {sorted(styles)}, but the piece declares style "
-            f"{style!r}{style_scope_hint(style)}"
+            f"{shorten(repr(style))}{style_scope_hint(style)}"
         )
 
 

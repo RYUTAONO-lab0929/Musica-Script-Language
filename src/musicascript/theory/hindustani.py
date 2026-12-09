@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Literal
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR, Tuning
 from musicascript.theory.core import RulesetScopeError, TheoryError
 from musicascript.theory.posttonal import check_style_scope
@@ -124,7 +125,9 @@ def parse_svaras(text: str) -> tuple[int, ...]:
             continue
         m = _TOKEN.match(tok)
         if not m:
-            raise TheoryError(f"invalid svara token {tok!r} (use S r R g G m M P d D n N)")
+            raise TheoryError(
+                f"invalid svara token {shorten(repr(tok))} (use S r R g G m M P d D n N)"
+            )
         marks = m.group(2) or ""
         octave = -len(marks) if marks.startswith(".") else len(marks)
         out.append(octave * 12 + _CLASS[m.group(1)])
@@ -347,7 +350,7 @@ def get_raga(raga: str | Raga) -> Raga:
         return raga
     key = raga.strip().lower().replace("ī", "i").replace("ā", "a").replace(" ", "_")
     if key not in RAGAS:
-        raise TheoryError(f"unknown rag {raga!r}; known: {sorted(RAGAS)}")
+        raise TheoryError(f"unknown rag {shorten(repr(raga))}; known: {sorted(RAGAS)}")
     return RAGAS[key]
 
 
@@ -682,7 +685,7 @@ def get_tala(tala: str | Tala) -> Tala:
     )
     key = _TALA_ALIASES.get(key, key)
     if key not in TALAS:
-        raise TheoryError(f"unknown tāl {tala!r}; known: {sorted(TALAS)}")
+        raise TheoryError(f"unknown tāl {shorten(repr(tala))}; known: {sorted(TALAS)}")
     return TALAS[key]
 
 

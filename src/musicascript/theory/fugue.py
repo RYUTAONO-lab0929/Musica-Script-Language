@@ -52,6 +52,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any, Literal
 
+from musicascript.echo import shorten
 from musicascript.ir.models import (
     DeviceDef,
     Event,
@@ -393,7 +394,7 @@ def subject_from_track(ir: MusicIR, track: str) -> Line:
         raise RulesetScopeError(
             "reading a fugue subject is scoped to 12-EDO music in styles "
             f"{sorted(COMMON_PRACTICE_STYLES)}; this piece uses {tk} and style "
-            f"{style!r}{style_scope_hint(style)}"
+            f"{shorten(repr(style))}{style_scope_hint(style)}"
         )
     if len(ir.tempo) != 1 or ir.tempo[0].bpm != ir.tempo[0].bpm_end:
         raise TheoryError("subject_from_track needs a single constant tempo")

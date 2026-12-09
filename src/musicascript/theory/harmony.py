@@ -36,6 +36,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR
 from musicascript.theory.core import (
     RulesetScopeError,
@@ -162,7 +163,9 @@ def parse_key(value: object) -> Key:
     """Parse "C major", "f# minor", "Bb", "c" (upper case = major, lower case = minor)."""
     m = _KEY_RE.match(str(value)) if isinstance(value, str) else None
     if m is None:
-        raise TheoryError(f"meta key {value!r} is not a key like 'C major' or 'f# minor'")
+        raise TheoryError(
+            f"meta key {shorten(repr(value))} is not a key like 'C major' or 'f# minor'"
+        )
     letter, accidentals, mode_word = m.groups()
     pc = (_PC[letter.upper()] + accidentals.count("#") - accidentals.count("b")) % 12
     if mode_word is None:
@@ -170,7 +173,7 @@ def parse_key(value: object) -> Key:
     elif mode_word.lower() in _MODE_WORDS:
         mode = _MODE_WORDS[mode_word.lower()]
     else:
-        raise TheoryError(f"meta key {value!r}: mode must be major or minor")
+        raise TheoryError(f"meta key {shorten(repr(value))}: mode must be major or minor")
     return Key(pc, mode)
 
 
@@ -336,7 +339,7 @@ def check_tonal_scope(ir: MusicIR) -> None:
     if not style_in_scope(style, COMMON_PRACTICE_STYLES):
         raise RulesetScopeError(
             f"roman-numeral analysis is scoped to styles {sorted(COMMON_PRACTICE_STYLES)}, "
-            f"but the piece declares style {style!r}{style_scope_hint(style)}"
+            f"but the piece declares style {shorten(repr(style))}{style_scope_hint(style)}"
         )
 
 

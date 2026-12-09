@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, Strict, model_validator
 
 from ..echo import shorten
 
@@ -26,7 +26,10 @@ SCHEMA_VERSION = "0.6.0"
 ParamValue = float | str | list[float]
 # 0.6.0: a meta value may also be a list of strings (e.g. `style: ["baroque", "serial"]`).
 # Device and note parameters keep `ParamValue`; only `MusicIR.meta` widens.
-MetaValue = float | str | list[float] | list[str]
+# #124: the list items are strict, so a list never mixes numbers and strings even in loaded
+# JSON: lax union matching would turn `[1.5, "2"]` into `[1.5, 2.0]` and `[true]` into
+# `[1.0]`. Strict numbers still accept integers; the JSON schema is unchanged.
+MetaValue = float | str | list[Annotated[float, Strict()]] | list[Annotated[str, Strict()]]
 
 
 class _Strict(BaseModel):

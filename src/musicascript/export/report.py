@@ -10,6 +10,7 @@ paths.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from musicascript.ir.models import AudioEvent, MusicIR, NoteEvent, SynthEvent
@@ -25,6 +26,27 @@ ASSUMPTIONS = [
     "only note events are notated or written as MIDI notes; synth/audio events and control "
     "curves are sound, not notation, and are listed as not exported",
 ]
+
+
+# #123: line breaks in user text (a title or meta string may hold "\n" since #121) would let
+# it start a Markdown line of its own (a heading, a list item, a table row); each run of them
+# becomes one space. Lone surrogates (only from IR JSON) cannot be written as UTF-8 and become
+# U+FFFD. Text without either is returned unchanged.
+_LINE_BREAKS = re.compile("[\r\n\x0b\x0c\x85\u2028\u2029]+")
+_SURROGATES = re.compile("[\ud800-\udfff]")
+
+
+def _one_line(text: object) -> str:
+    """`text` as one Markdown line (see _LINE_BREAKS)."""
+    return _SURROGATES.sub("\ufffd", _LINE_BREAKS.sub(" ", str(text)))
+
+
+def report_json(rep: dict[str, Any]) -> str:
+    """The report as JSON text (non-ASCII kept). A lone surrogate, which only IR JSON can
+    carry and UTF-8 cannot encode, is written as its `\\uXXXX` escape (still the same
+    string when read back)."""
+    text = json.dumps(rep, indent=2, ensure_ascii=False)
+    return _SURROGATES.sub(lambda m: f"\\u{ord(m.group()):04x}", text) + "\n"
 
 
 def audio_treatments(ir: MusicIR) -> dict[str, int]:
@@ -119,30 +141,32 @@ def build_report(
 def report_markdown(rep: dict[str, Any]) -> str:
     src, ir, used, c = rep["source"], rep["ir"], rep["sources_used"], rep["content"]
     lines = [
-        f"# Export report: {ir['title']}",
+        f"# Export report: {_one_line(ir['title'])}",
         "",
         "## Provenance",
         "",
-        f"- Source: {src['name'] or '(in memory)'} ({src['kind']}), sha256 `{src['sha256']}`",
-        f"- Music IR schema {ir['schema_version']}, compiler `{ir['compiler']}`, seed {ir['seed']}",
-        f"- Knowledge profile: {used['knowledge_profile'] or 'none'}",
-        f"- Audio assets: {', '.join(used['audio_assets']) or 'none'}",
-        f"- Plugin devices: {', '.join(used['plugin_devices']) or 'none'}",
-        f"- Devices: {', '.join(used['devices']) or 'none'}",
+        f"- Source: {_one_line(src['name'] or '(in memory)')} ({src['kind']}), "
+        f"sha256 `{_one_line(src['sha256'])}`",
+        f"- Music IR schema {_one_line(ir['schema_version'])}, "
+        f"compiler `{_one_line(ir['compiler'])}`, seed {ir['seed']}",
+        f"- Knowledge profile: {_one_line(used['knowledge_profile'] or 'none')}",
+        f"- Audio assets: {_one_line(', '.join(used['audio_assets']) or 'none')}",
+        f"- Plugin devices: {_one_line(', '.join(used['plugin_devices']) or 'none')}",
+        f"- Devices: {_one_line(', '.join(used['devices']) or 'none')}",
     ]
     if ir["provenance_notes"]:
-        lines.append(f"- Notes: {'; '.join(ir['provenance_notes'])}")
+        lines.append(f"- Notes: {_one_line('; '.join(ir['provenance_notes']))}")
     lines += [
         "",
         "## Content",
         "",
         f"- {c['tracks']} track(s), {c['duration_s']:g} s, {c['channels']} channel(s)"
-        + (f", speakers {c['speakers']}" if c["speakers"] else ""),
+        + (f", speakers {_one_line(c['speakers'])}" if c["speakers"] else ""),
         f"- Events: {c['note_events']} note, {c['synth_events']} synth, "
         f"{c['audio_events']} audio; control curves: {c['track_control_curves']} track, "
         f"{c['bus_control_curves']} bus",
         f"- Meter: {c['meter'] or 'none'}; tempo segments: {len(c['tempo_segments'])}; "
-        f"tuning: {c['tuning']['kind']}",
+        f"tuning: {_one_line(c['tuning']['kind'])}",
     ]
     if rep["electronic_piece"]:
         lines.append(
@@ -158,12 +182,14 @@ def report_markdown(rep: dict[str, Any]) -> str:
     lines += ["", "## Assumptions", ""] + [f"- {a}" for a in rep["assumptions"]]
     lines += ["", "## Exports", "", "| Format | Status | Files | Reason |", "|---|---|---|---|"]
     for e in rep["exports"]:
-        reason = (e["reason"] or "").replace("|", "/")
-        lines.append(f"| {e['format']} | {e['status']} | {', '.join(e['files'])} | {reason} |")
+        reason = _one_line(e["reason"] or "").replace("|", "/")
+        lines.append(
+            f"| {e['format']} | {e['status']} | {_one_line(', '.join(e['files']))} | {reason} |"
+        )
     for e in rep["exports"]:
         if e["warnings"] or e["details"]:
             lines += ["", f"### {e['format']}", ""]
-            lines += [f"- warning: {w}" for w in e["warnings"]]
+            lines += [f"- warning: {_one_line(w)}" for w in e["warnings"]]
             for k, v in e["details"].items():
-                lines.append(f"- {k}: {json.dumps(v, ensure_ascii=False)}")
+                lines.append(f"- {_one_line(k)}: {_one_line(json.dumps(v, ensure_ascii=False))}")
     return "\n".join(lines) + "\n"

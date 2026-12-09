@@ -22,7 +22,7 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | Field | Type | Notes |
 |---|---|---|
 | `schema_version` | str | semver of this schema; `migrate` rejects a version with a dot-separated component of more than 9 ASCII digits as `MigrationError` (#120) |
-| `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself. `meta` maps a key to a number, a string, a list of numbers or (0.6.0) a list of strings, e.g. `style: ["baroque", "classical"]`; a list never mixes numbers and strings |
+| `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself. `meta` maps a key to a number, a string, a list of numbers or (0.6.0) a list of strings, e.g. `style: ["baroque", "classical"]`; a list never mixes numbers and strings. List items are validated strictly (#124), also in loaded JSON: `[1.5, "2"]` or `[true]` is rejected rather than coerced to numbers (integers are numbers, so `[40, 2000]` is fine) |
 | `duration` | float s | 0 < d ≤ 3600 |
 | `channels` | int 1–16 | output channel count |
 | `speakers` | `SpeakerLayout` \| null | 0.3.0: loudspeaker layout, one speaker per output channel (see Spatial) |
@@ -268,7 +268,7 @@ the name; the schema itself does not cap `name`, so IR from other producers is n
   `NoteEvent.params` are new optional fields with empty defaults, so only the version string changes; any older
   document that already has `form` or a note with `params` is rejected), `0.5.0 → 0.6.0` (`MusicIR.meta` values may
   also be lists of strings; every 0.5.0 document is valid, so only the version string changes; any older document whose
-  meta already holds a list with a string item is rejected) and the terminal `0.6.0` identity. Versions newer than the build,
+  meta already holds a list with a string item is rejected. This includes numeric strings: a hand-written 0.5.0 `["1.5"]`, which 0.5.0's lax `list[float]` coerced to `[1.5]`, is rejected rather than migrated, because 0.6.0 would keep it as a string list; write the number as `1.5` (#124)) and the terminal `0.6.0` identity. Versions newer than the build,
   unknown versions, missing/non-string `schema_version`, non-object input and broken or cyclic chains raise
   `MigrationError`.
 - Fixtures: [`tests/fixtures/ir/`](../tests/fixtures/ir/) stores frozen 0.1.0 documents (`hello`, `tone_only`,

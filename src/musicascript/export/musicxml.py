@@ -14,6 +14,7 @@ from musicascript.ir.models import MusicIR
 from .pitch import Spelling
 from .result import FormatResult
 from .score import DIV, Item, Score, build_score, has_notes
+from .xmltext import clean_tree
 
 DOCTYPE = (
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
@@ -67,7 +68,9 @@ def _note(parent: ET.Element, it: Item, voice: int) -> None:
                 _sub(nt, "tied", type="start")
 
 
-def to_musicxml(score: Score, ir: MusicIR) -> bytes:
+def to_musicxml(score: Score, ir: MusicIR, warnings: list[str] | None = None) -> bytes:
+    """The MusicXML document; XML-invalid characters in user text are replaced (#123) and
+    reported in `warnings`."""
     root = ET.Element("score-partwise", version="4.0")
     work = _sub(root, "work")
     _sub(work, "work-title", score.title)
@@ -120,6 +123,9 @@ def to_musicxml(score: Score, ir: MusicIR) -> bytes:
                 first = False
                 for it in items:
                     _note(me, it, vi + 1)
+    cleaned = clean_tree(root)
+    if cleaned and warnings is not None:
+        warnings.append(cleaned)
     ET.indent(root)
     body = ET.tostring(root, encoding="unicode")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n' + DOCTYPE + "\n" + body + "\n").encode()
@@ -139,4 +145,4 @@ def export_musicxml(ir: MusicIR, score: Score | None = None) -> tuple[bytes | No
             "resolution); many notation programs display or play these only approximately"
         )
     res.details = dict(score.details)
-    return to_musicxml(score, ir), res
+    return to_musicxml(score, ir, res.warnings), res

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MetaValue
 from musicascript.theory.core import Rule, RuleKind, Ruleset, TheoryError, Violation, is_range_pair
 from musicascript.theory.harmony import (
@@ -258,7 +259,8 @@ def _range_for(meta: dict[str, MetaValue], track: str) -> tuple[float, float, st
     if name not in VOICE_RANGES:
         if f"voice_{track}" in meta:
             raise TheoryError(
-                f"meta voice_{track} must be one of {sorted(VOICE_RANGES)}, got {role!r}"
+                f"meta voice_{track} must be one of {sorted(VOICE_RANGES)}, "
+                f"got {shorten(repr(role))}"
             )
         return None
     lo, hi = VOICE_RANGES[name]

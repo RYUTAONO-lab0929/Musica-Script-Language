@@ -17,8 +17,13 @@ raises `TheoryError`.
     last note as its first one (elision, e.g. P4 ending on Bb followed by R4 from that Bb);
   - a final incomplete statement must be the beginning of a form;
   - at a deviation, one violation is reported at the note that leaves every candidate form;
-    then the checker resynchronises silently at the next complete statement (starting on
-    any note), so one omitted or wrong note gives one violation, not a cascade.
+    then the checker resynchronises at the next complete statement (starting on any note),
+    so one omitted or wrong note gives one violation, not a cascade. The notes between the
+    deviation and that statement are not checked (a second deviation there is not reported
+    separately), so the violation's reason says how many there were ("N later note(s)
+    unchecked until the next complete statement at T s", with the statement's first note
+    in `related`), or that the track never resynchronised ("not resynchronised before the
+    end of the track: N later note(s) unchecked").
 
 Simplifications (documented, not hidden): one track = one row stream (rows distributed
 between voices, chords, and hexachordal combinatoriality are not modelled); soft because
@@ -39,8 +44,9 @@ unknown.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
-from musicascript.theory.core import Rule, Ruleset, TheoryError, Violation
+from musicascript.theory.core import Location, Rule, Ruleset, TheoryError, Violation
 from musicascript.theory.posttonal import SERIAL_STYLES
 from musicascript.theory.serial import RowError, row_forms, validate_row
 from musicascript.theory.view import NoteView, ScoreView
@@ -92,14 +98,17 @@ def _track_violations(
 ) -> list[Violation]:
     """Follow the track statement by statement (see module docstring)."""
     out: list[Violation] = []
+    pos = {n.index: i for i, n in enumerate(notes)}  # position in the melodic line
     hyps: dict[tuple[str, int], _Hyp] = {}
-    lost = False  # after a deviation: silently look for the next complete statement
+    # after a deviation: the deviation, waiting for the next complete statement (resync)
+    pending: _Deviation | None = None
     prev: NoteView | None = None  # previous note if on the grid (for elision)
     last_grid: NoteView | None = None  # previous grid note, across off-grid notes (repeats)
     # a statement could begin at the last off-grid note(s); if they were extra notes, it can
     # still begin at the next grid note
     begin_ok = False
     for n in notes:
+        lost = pending is not None
         if not n.on_12edo_grid:
             begin_ok = begin_ok or _may_begin(hyps, lost)
             hyps = _unknown_member(hyps, forms, n, lost)
@@ -123,17 +132,20 @@ def _track_violations(
             for lab, f in forms.items():
                 if f[0] == x:
                     nxt.setdefault((lab, 1), (lab, 1, n))
-        if lost:
+        if pending is not None:
             done = {key: h for key, h in nxt.items() if h[1] == 12}
             if done:
-                lost, nxt = False, done
+                resync = min((h[2] for h in done.values()), key=lambda s: pos[s.index])
+                out.append(_violation(track, pending, pos, resync))
+                pending, nxt = None, done
         elif not nxt:
-            out.append(_violation(track, n, x, hyps))
-            lost = True
+            pending = _Deviation(n, x, hyps)
             for lab, f in forms.items():
                 if f[0] == x:
                     nxt.setdefault((lab, 1), (lab, 1, n))
         hyps, prev, last_grid, begin_ok = nxt, n, n, False
+    if pending is not None:  # never resynchronised: everything after the deviation unchecked
+        out.append(_violation(track, pending, pos, None, len(notes)))
     return out
 
 
@@ -162,21 +174,55 @@ def _unknown_member(
     return nxt
 
 
-def _violation(track: str, bad: NoteView, pc: int, hyps: dict[tuple[str, int], _Hyp]) -> Violation:
-    best = max(k for _, k, _ in hyps.values())
-    best_hyps = [h for h in hyps.values() if h[1] == best]
+@dataclass(frozen=True)
+class _Deviation:
+    note: NoteView  # the note that leaves every candidate form
+    pc: int
+    hyps: dict[tuple[str, int], _Hyp]  # the candidate forms just before it
+
+
+def _violation(
+    track: str,
+    dev: _Deviation,
+    pos: dict[int, int],
+    resync: NoteView | None,
+    n_notes: int = 0,
+) -> Violation:
+    """One violation per deviation. `resync` is the first note of the complete statement
+    the checker resynchronised at (None: not before the end of the track, `n_notes` long);
+    the notes in between were not checked, and the reason says how many there were."""
+    best = max(k for _, k, _ in dev.hyps.values())
+    best_hyps = [h for h in dev.hyps.values() if h[1] == best]
     labels = sorted({h[0] for h in best_hyps})
     start = best_hyps[0][2]
     following = ", ".join(labels[:4]) + (" ..." if len(labels) > 4 else "")
+    bad = pos[dev.note.index]
+    if resync is None:
+        unchecked = n_notes - bad - 1
+        tail = (
+            f"; not resynchronised before the end of the track: {unchecked} later note(s) unchecked"
+            if unchecked
+            else ""
+        )
+        related: tuple[Location, ...] = (start.location(),)
+    else:
+        unchecked = max(0, pos[resync.index] - bad - 1)
+        tail = (
+            f"; {unchecked} later note(s) unchecked until the next complete statement at "
+            f"{resync.start:.3f} s"
+            if unchecked
+            else ""
+        )
+        related = (start.location(), resync.location())
     return Violation(
         rule=f"{NAME}.row_adherence",
         kind="soft",
-        location=bad.location(),
-        related=(start.location(),),
+        location=dev.note.location(),
+        related=related,
         reason=(
             f"track '{track}': row statement starting at {start.start:.3f} s follows "
-            f"{following} for {best} note(s), then has pitch class {pc} where no row "
-            "form continues that way"
+            f"{following} for {best} note(s), then has pitch class {dev.pc} where no row "
+            f"form continues that way{tail}"
         ),
         fix_candidates=(
             f"replace the note with the next pitch class of {labels[0]}",

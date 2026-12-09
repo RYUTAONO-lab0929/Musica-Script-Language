@@ -36,7 +36,8 @@ factors. To avoid calling ordinary rhythms "isorhythmic", a talea must be non-tr
 - with `scaled=True`, a statement may be a uniformly scaled copy of the first only for the
   simple factors in `TALEA_FACTORS` (1/3, 1/2, 2/3, 3/2, 2, 3), the factor may change only
   between *sections* of at least two complete statements, and there are at most
-  `MAX_TALEA_SECTIONS` (3) sections (e.g. factors 1, 1, 1/2, 1/2).
+  `MAX_TALEA_SECTIONS` (4) sections (e.g. factors 1, 1, 1/2, 1/2, or four sections with
+  factors 1, 2/3, 1/3, 1/2, the proportions 6:4:2:3).
 
 These thresholds are heuristics of this implementation, not historical rules.
 
@@ -60,7 +61,7 @@ T = TypeVar("T")
 TALEA_FACTORS = frozenset(
     {Fraction(1, 3), Fraction(1, 2), Fraction(2, 3), Fraction(3, 2), Fraction(2), Fraction(3)}
 )
-MAX_TALEA_SECTIONS = 3
+MAX_TALEA_SECTIONS = 4
 
 
 def as_duration(value: object) -> Fraction:

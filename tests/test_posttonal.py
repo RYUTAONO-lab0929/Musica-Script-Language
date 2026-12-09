@@ -5,6 +5,7 @@ prime forms of the six classes where the algorithms differ, as printed in Rahn-c
 textbooks; well-known rows by Schoenberg, Berg and Webern; just-intonation cents values).
 """
 
+import random
 from fractions import Fraction
 from itertools import combinations
 
@@ -582,8 +583,13 @@ def test_trivial_or_value_pair_rhythms_are_not_isorhythmic(durs: list[int]) -> N
 def test_talea_scaling_limited_to_simple_factors_and_few_sections() -> None:
     # factor 1/5 is not an accepted diminution
     assert talea_period([2, 1, 2, 1, F(2, 5), F(1, 5), F(2, 5), F(1, 5)]) is None
-    # four sections (1, 2, 1/2, 3) are too many, and single-statement sections are refused
-    assert talea_period([2, 1, 2, 1, 4, 2, 4, 2, 1, F(1, 2), 1, F(1, 2), 6, 3, 6, 3]) is None
+    # single-statement sections are refused
+    assert talea_period([2, 1, 4, 2, 1, F(1, 2), 6, 3]) is None
+    # five sections (1, 2, 1/2, 3, 1) are too many (MAX_TALEA_SECTIONS = 4)
+    assert (
+        talea_period([2, 1, 2, 1, 4, 2, 4, 2, 1, F(1, 2), 1, F(1, 2), 6, 3, 6, 3, 2, 1, 2, 1])
+        is None
+    )
     # three sections of two statements each are accepted
     tp = talea_period([2, 1] * 2 + [1, F(1, 2)] * 2 + [F(2, 3), F(1, 3)] * 2)
     assert tp is not None and tp.factors == (1, 1, F(1, 2), F(1, 2), F(1, 3), F(1, 3))
@@ -627,3 +633,100 @@ def test_review_minor_fixes() -> None:
     )
     scale = Scale.from_tuning(ji.tuning)
     assert scale.kind == "ratios" and F(5, 4) in scale.degrees and F(3, 2) in scale.degrees
+
+
+# ------------------------------------------------------------------ follow-ups (MS-032a, #59)
+
+
+def test_four_section_talea_with_proportions_6_4_2_3() -> None:
+    # Four sections in the proportions 6:4:2:3, i.e. factors 1, 2/3, 1/3, 1/2 relative to the
+    # first (the tenor layout the issue cites for Du Fay's *Nuper rosarum flores*, [verify]
+    # in docs/THEORY_ENGINE.md); two statements per section.
+    factors = [1, 1, F(2, 3), F(2, 3), F(1, 3), F(1, 3), F(1, 2), F(1, 2)]
+    ev = isorhythm([0, 2, 4, 5, 7], [6, 3, 3, 6], rests=[3], talea_factors=factors)
+    a = detect_isorhythm(ev)
+    assert a.talea is not None and a.talea.period == 4
+    assert a.talea.factors == tuple(factors) and a.talea_pattern == (6, 3, 3, 6)
+    # a trailing partial statement after the last section is still accepted
+    ev = isorhythm([0, 2, 4, 5, 7], [6, 3, 3, 6], rests=[3], talea_factors=[*factors, F(1, 2)])
+    tp = talea_period([e.dur for e in ev[:-1]], [e.is_rest for e in ev[:-1]])
+    assert tp is not None and tp.factors == (*factors, F(1, 2))
+
+
+def test_raising_the_section_limit_adds_no_random_false_positives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Random rhythms (seeded): the 4-section limit accepts exactly what the 3-section limit
+    # did, and almost nothing is called a talea (measured 0.03 % / 0.01 % for two seeds of
+    # 20000 rhythms each when the limit was raised).
+    import musicascript.theory.rhythm as rhythm
+
+    values = [F(1, 2), F(1), F(3, 2), F(2), F(3), F(4)]
+    rng = random.Random(59)
+    rhythms = [[rng.choice(values) for _ in range(rng.randint(6, 32))] for _ in range(3000)]
+    found = {}
+    for limit in (3, 4):
+        monkeypatch.setattr(rhythm, "MAX_TALEA_SECTIONS", limit)
+        found[limit] = [i for i, d in enumerate(rhythms) if talea_period(d) is not None]
+    assert found[4] == found[3]
+    assert len(found[4]) <= 3  # <= 0.1 %
+
+
+def _serial(parts: str) -> list[dict[str, object]]:
+    ir = piece(f"part a on s {{ at 0b: seq [{parts}] }}", meta=ROW_META)
+    violations: list[dict[str, object]] = validate(ir, "serial.twelve_tone")["violations"]
+    return violations
+
+
+def test_serial_reports_unchecked_span_until_resync() -> None:
+    notes = P4.split(", ")
+    short = ", ".join(notes[:5] + notes[6:])  # Eb4 omitted: deviation at index 5
+    (v,) = _serial(f"{short}, {P4}")
+    # the remaining 5 notes of the broken statement (indices 6-10) were not checked
+    assert "5 later note(s) unchecked until the next complete statement at 11.000 s" in str(
+        v["reason"]
+    )
+    related = v["related"]
+    assert isinstance(related, list) and related[-1]["event_index"] == 11
+
+
+def test_serial_second_deviation_inside_unchecked_span_is_visible() -> None:
+    notes = P4.split(", ")
+    broken = notes[:5] + notes[6:]  # deviation at index 5
+    broken[8] = "C5:1b"  # a second wrong note (index 8): inside the unchecked span
+    (v,) = _serial(f"{', '.join(broken)}, {P4}")
+    assert v["location"]["event_index"] == 5  # type: ignore[index]
+    assert "5 later note(s) unchecked" in str(v["reason"])
+
+
+def test_serial_garbage_to_end_is_reported_as_not_resynchronised() -> None:
+    garbage = ", ".join(["E4:1b", "F4:1b", "E4:1b", "F4:1b"] * 3)
+    (v,) = _serial(f"{P4}, E4:1b, F4:1b, Bb4:1b, {garbage}")
+    assert v["location"]["event_index"] == 14  # type: ignore[index]
+    assert "not resynchronised before the end of the track: 12 later note(s) unchecked" in str(
+        v["reason"]
+    )
+
+
+def test_serial_deviation_at_a_new_statement_has_no_unchecked_span() -> None:
+    notes = P4.split(", ")
+    # a wrong note that itself begins a complete statement: nothing is left unchecked
+    (v,) = _serial(f"{', '.join(notes[:3])}, {I4}")
+    assert "unchecked" not in str(v["reason"])
+
+
+def test_forte_7_z18_is_computed_not_quoted() -> None:
+    # 7-Z18 is derived, not typed in: the complement class of 5-Z18 (01457, typed from
+    # Forte's list), prime form by Forte's algorithm as implemented. Whether Forte (1973)
+    # prints this form is unverified ([verify] in docs/THEORY_ENGINE.md).
+    comp = complement(forte_prime_form("5-Z18"))
+    assert prime_form(comp) == pcs("0123589") == forte_prime_form("7-Z18")
+    assert prime_form(comp, algorithm="rahn") == pcs("0145679")
+    # both candidate forms span 9 and neither is the other's transposition: the tie-break
+    # alone decides between them, and they are the same set class
+    assert prime_form(pcs("0145679")) == pcs("0123589")
+    # Z-relation: same ICV as 7-Z38, whose complement 5-Z38 is typed in
+    assert interval_class_vector(forte_prime_form("7-Z18")) == interval_class_vector(
+        forte_prime_form("7-Z38")
+    )
+    assert z_partner(pcs("0123589")) == "7-Z38"

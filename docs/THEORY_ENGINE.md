@@ -112,7 +112,7 @@ in 4 tracks validate in ~0.29 s (`common_practice.basic`) and ~0.08 s (`generic.
 | `generic.ranges` | any tuning, any style | hard `out_of_range`: note Hz within `meta.range_<track>: [lo, hi]`, else `meta.range`, else 20 Hz–20 kHz. soft `extreme_leap`: > 2 octaves between consecutive notes of a track's melodic line (frequency ratio, tuning-neutral) |
 | `common_practice.basic` | `edo12`; styles `common_practice`, `tonal`, `baroque`, `classical`, `romantic` | hard `parallel_fifths`, `parallel_octaves` (incl. compound/unison): two voices move in the same direction from one perfect interval to the same one at their next common sonority. soft `voice_crossing` between voices adjacent among those currently sounding |
 | `common_practice.chorale` | same as `common_practice.basic`; every rule carries those style tags in `Rule.scope` | four-part chorale conventions (see below) |
-| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line is followed statement by statement as complete P/I/R/RI forms of `meta.row` (repeated pcs ignored; the next statement may share the last note — elision; a final partial statement must begin a form). One violation per deviation, then silent resync at the next complete statement. Needs `meta.row` (list or `"0 e 7 ..."` string) |
+| `serial.twelve_tone` | `edo12`; styles `serial`, `twelve_tone`, `dodecaphonic`, `second_viennese_school`, `integral_serialism` (also in every `Rule.scope`) | soft `row_adherence`: each track's melodic line is followed statement by statement as complete P/I/R/RI forms of `meta.row` (repeated pcs ignored; the next statement may share the last note — elision; a final partial statement must begin a form). One violation per deviation, then resync at the next complete statement; the notes in between are not checked, and the violation's reason gives their number ("N later note(s) unchecked until the next complete statement at T s", whose first note is in `related`) or says the track never resynchronised ("not resynchronised before the end of the track: N later note(s) unchecked"), so a second deviation or trailing non-row material stays visible. Needs `meta.row` (list or `"0 e 7 ..."` string) |
 
 In `common_practice.basic`, which of two voices is "upper" is decided from the slices where
 both sound (higher on average there; ties → declared track order), so a voice that only runs
@@ -189,17 +189,24 @@ Conventions and limits:
   table for cardinalities 3-6 is typed in from Forte's list; 7-9 are derived by his
   complement rule; the tests verify it partitions all 224 set classes, that every entry is
   its own Forte prime form, and that Z-labels are exactly the ICV-sharing classes. The
-  Forte prime forms are those produced by Forte's algorithm as implemented here; the form
-  printed for 7-Z18 (0123589 here; Rahn 0145679) has not been checked against a physical
-  copy of Forte (1973) and should be, as should any entry before it is quoted as "Forte's
-  printed table".
+  Forte prime forms are those produced by Forte's algorithm as implemented here. 7-Z18
+  (0123589 here; Rahn 0145679) is *computed*, not quoted: it is the Forte-algorithm prime
+  form of the complement of the typed 5-Z18 (01457), and its ICV equals that of 7-Z38
+  (`test_forte_7_z18_is_computed_not_quoted`). Whether Forte (1973) prints 0123589 for
+  7-Z18 is **[verify]**: no printed copy was available when this was checked (MS-032a, #59),
+  so neither this entry nor any other derived (7-9) entry should be quoted as "Forte's
+  printed table" until it is compared with the book.
 - **No silent rounding**: pc-set and row functions take integer pitch classes; a fractional
   value or an off-grid note (> 10 cents) raises `OffGridError`. Non-12 material is analysed
   with an explicit modulus on integer EDO steps.
 - **Isorhythm detection** only reports non-trivial taleae: period >= 2 with >= 2 distinct
   (duration, rest) values, stated at least twice. Scaled (diminished/augmented) statements
   are accepted only for factors 1/3, 1/2, 2/3, 3/2, 2, 3 relative to the first statement,
-  changing only between sections of >= 2 statements, at most 3 sections. So `[1]*8` or
+  changing only between sections of >= 2 statements, at most 4 sections (so four
+  sections in the proportions 6:4:2:3, factors 1, 2/3, 1/3, 1/2, are accepted; the issue
+  that raised the limit cites the tenor of Du Fay's *Nuper rosarum flores*, 1436, as laid
+  out this way **[verify]**). Raising the limit from 3 to 4 changed nothing on 3000 seeded
+  random rhythms (`test_raising_the_section_limit_adds_no_random_false_positives`). So `[1]*8` or
   value pairs like `[2, 2, 1, 1, 1, 1, 2, 2]` are *not* isorhythmic. These thresholds are
   heuristics of this implementation. From IR, durations are float seconds converted to the
   closest fraction with denominator <= 10^6 (recovers 1/3 s exactly; durations within about

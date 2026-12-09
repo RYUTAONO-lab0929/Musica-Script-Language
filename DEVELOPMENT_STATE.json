@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T03:25:34+00:00",
+  "updated_at": "2026-12-09T06:10:41+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,35 +10,27 @@
   },
   "locks": [
     {
-      "issue": "#5 TextMate grammar + formatter (PR #139)",
+      "issue": "#154 REF-1 reference dossier store (PR #162)",
       "worker": "subagent",
-      "branch": "feat/5-textmate-formatter",
-      "started_at": "2026-12-09T03:25:34+00:00",
-      "heartbeat": "2026-12-09T03:25:34+00:00",
-      "state": "changes requested (N2 bus body idempotence)"
+      "branch": "feat/154-reference-dossier",
+      "started_at": "2026-12-09T06:10:41+00:00",
+      "heartbeat": "2026-12-09T06:10:41+00:00",
+      "state": "re-review after fixes"
     },
     {
-      "issue": "#146 compiler part: invert Hz axis, tuning a4/tonic (PR #151)",
+      "issue": "#155 REF-2 corpus index (PR #164)",
       "worker": "subagent",
-      "branch": "fix/146-tuning-invert",
-      "started_at": "2026-12-09T03:25:34+00:00",
-      "heartbeat": "2026-12-09T03:25:34+00:00",
-      "state": "in review"
+      "branch": "feat/155-corpus-index",
+      "started_at": "2026-12-09T06:10:41+00:00",
+      "heartbeat": "2026-12-09T06:10:41+00:00",
+      "state": "fixing review blockers"
     },
     {
-      "issue": "#146 item 1 + #147 export/render follow-ups",
+      "issue": "#161 + #165 compose warnings, tuning polish",
       "worker": "subagent",
-      "branch": "fix/146-147-export-followups",
-      "started_at": "2026-12-09T03:25:34+00:00",
-      "heartbeat": "2026-12-09T03:25:34+00:00",
-      "state": "in progress"
-    },
-    {
-      "issue": "#149 Studio follow-ups",
-      "worker": "subagent",
-      "branch": "fix/149-studio-followups",
-      "started_at": "2026-12-09T03:25:34+00:00",
-      "heartbeat": "2026-12-09T03:25:34+00:00",
+      "branch": "fix/161-165-compose-warnings-tuning-polish",
+      "started_at": "2026-12-09T06:10:41+00:00",
+      "heartbeat": "2026-12-09T06:10:41+00:00",
       "state": "in progress"
     }
   ],
@@ -93,7 +85,12 @@
       "#137 extreme-value edges (PR #143)",
       "#144 Hz lower bound 0.001 Hz (PR #145)",
       "#134 Studio races (PR #148)",
-      "#112 IMSLP collector leftovers (PR #141)"
+      "#112 IMSLP collector leftovers (PR #141)",
+      "#146 export + compiler (PRs #150, #151)",
+      "#147 items 1-3,5 (PR #150)",
+      "#149 Studio follow-ups (PR #152)",
+      "#159/#160 denormal + tuning coercion (PR #163)",
+      "#5 TextMate grammar + formatter (PR #139)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

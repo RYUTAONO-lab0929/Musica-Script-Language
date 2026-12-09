@@ -112,6 +112,8 @@ class Score:
     microtonal_notes: int
     max_abs_alter: float
     out_of_range_notes: int = 0  # left out: written octave outside OCTAVE_RANGE (#137)
+    # the warning (also in `warnings`) that counts and names those notes; "" when none (#147)
+    out_of_range_warning: str = ""
 
 
 def has_notes(ir: MusicIR) -> bool:
@@ -127,12 +129,21 @@ def no_writable_notes(score: Score) -> str:
     )
 
 
+# Largest notated meter count (#147). The IR model does not bound `meter`, and a hand-written IR
+# with meter (1000000, 4) made one measure a million beats long, so laying out the score (run
+# before every score format) took minutes. Bounded here rather than in the IR model, so every
+# valid 0.6.0 document stays valid (no version change); a larger count falls back to the 4/4
+# frame with a warning, like any other meter that cannot be notated. 255 is the language's own
+# bound (LANGUAGE_SPEC MS215) and the largest count a MIDI time signature can hold.
+MAX_METER_COUNT = 255
+
+
 def _meter(ir: MusicIR, warnings: list[str]) -> tuple[int, int]:
     if ir.meter is None:
         warnings.append("the IR declares no meter; 4/4 is used as a notational frame only")
         return 4, 4
     n, d = ir.meter
-    if n >= 1 and 1 <= d <= 32 and d & (d - 1) == 0:
+    if 1 <= n <= MAX_METER_COUNT and 1 <= d <= 32 and d & (d - 1) == 0:
         return n, d
     warnings.append(f"meter {n}/{d} cannot be notated as a time signature; 4/4 used instead")
     return 4, 4
@@ -235,18 +246,22 @@ def build_score(ir: MusicIR) -> Score:
         if groups:
             parts_raw.append((t.id, groups, midis))
 
+    oor_warning = ""
     if out_of_range:
         shown = "; ".join(out_of_range[:_OUT_OF_RANGE_SHOWN])
         more = len(out_of_range) - _OUT_OF_RANGE_SHOWN
-        warnings.append(
+        oor_warning = (
             f"{len(out_of_range)} note(s) lie outside the written octave range "
             f"{OCTAVE_RANGE[0]}..{OCTAVE_RANGE[1]} and were left out of the score (e.g. {shown}"
             + (f"; and {more} more" if more > 0 else "")
             + ")"
         )
+        warnings.append(oor_warning)
     if not parts_raw:
         empty: dict[str, Any] = {"notes": 0, "notes_out_of_octave_range": len(out_of_range)}
-        return Score(ir.title, meter, mu, [], warnings, empty, 0, 0.0, len(out_of_range))
+        return Score(
+            ir.title, meter, mu, [], warnings, empty, 0, 0.0, len(out_of_range), oor_warning
+        )
 
     total = max(q1 for _, g, _ in parts_raw for (_, q1) in g)
     n_measures = max(1, math.ceil(total / mu))
@@ -297,7 +312,18 @@ def build_score(ir: MusicIR) -> Score:
     }
     if out_of_range:  # only then: reports of pieces in range stay byte-identical
         details["notes_out_of_octave_range"] = len(out_of_range)
-    return Score(ir.title, meter, mu, parts, warnings, details, micro, max_alter, len(out_of_range))
+    return Score(
+        ir.title,
+        meter,
+        mu,
+        parts,
+        warnings,
+        details,
+        micro,
+        max_alter,
+        len(out_of_range),
+        oor_warning,
+    )
 
 
 def _tempo_marks(tempo: TempoReader, mu: int, n_measures: int) -> list[tuple[int, list[TempoMark]]]:

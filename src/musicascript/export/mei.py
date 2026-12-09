@@ -201,6 +201,7 @@ def export_mei(ir: MusicIR, score: Score | None = None) -> tuple[bytes | None, F
         res.status = "skipped"
         res.reason = no_writable_notes(score).replace("staff-notation score", "MEI score")
         res.warnings += score.warnings
+        res.details = dict(score.details)  # notes: 0, notes_out_of_octave_range: n (#147)
         return None, res
     if score.microtonal_notes or score.max_abs_alter > 2:
         res.status = "skipped"

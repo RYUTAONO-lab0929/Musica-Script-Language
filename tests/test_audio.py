@@ -192,3 +192,106 @@ def test_fm_modulator_curve_crossing_nyquist_is_removed_only_above_it() -> None:
     plain = r(_one("synth.sine()", "4000hz"))[1].mix
     n = len(res.mix) // 4
     assert np.abs(res.mix[:n] - plain[:n]).max() > 0.01
+
+
+# ---------------------------------------------------------------- #147: one Nyquist threshold
+def test_additive_voice_with_every_partial_above_nyquist_is_counted() -> None:
+    """Additive used to be silent here without a word; now it is reported like the others."""
+    _, res = r(_one("synth.additive()"))
+    assert np.abs(res.mix).max() == 0.0
+    assert res.report["warnings"] == [
+        "1 voice(s) of synth.additive at or above the Nyquist frequency (11025 Hz at 22050 Hz) "
+        "were not synthesised (they would alias to a wrong pitch)"
+    ]
+
+
+def test_additive_with_a_partial_below_nyquist_plays_without_warning() -> None:
+    """4 kHz: partial 2 (8 kHz) stays, partials 3 and 4 (12, 16 kHz) are dropped; the voice
+    sounds, so nothing is counted (partial-level drops are not warnings)."""
+    _, res = r(_one("synth.additive()", "4000hz"))
+    assert has_frequency(res.mix, SR, 4000.0, tol_cents=5)
+    assert has_frequency(res.mix, SR, 8000.0, tol_cents=5, rel_db=-40)
+    assert "warnings" not in res.report
+
+
+def test_additive_partial_just_below_nyquist_is_now_kept() -> None:
+    """The threshold is sr/2 for every synth: 10.6 kHz (0.96 x 11025 Hz) used to be dropped
+    by additive's 0.95 x sr/2 margin while synth.sine played it."""
+    src = _one("synth.additive(partials: [1])", "10600hz")
+    _, res = r(src)
+    assert has_frequency(res.mix, SR, 10600.0, tol_cents=5)
+    assert "warnings" not in res.report
+    sine = r(_one("synth.sine()", "10600hz"))[1]
+    assert has_frequency(sine.mix, SR, 10600.0, tol_cents=5)
+
+
+def test_additive_partials_threshold_is_nyquist() -> None:
+    from musicascript.runtime.standalone import dsp
+
+    kept = dsp.additive_partials(1000.0, 22050, [1.0, 0.0, 1.0] + [1.0] * 8, 0.0)
+    assert [k for k, _, _ in kept] == [1, 3, 4, 5, 6, 7, 8, 9, 10, 11]  # 11 kHz < 11025 Hz
+    assert dsp.additive_partials(11025.0, 22050, [1.0], 0.0) == []
+
+
+def test_fade_gate_reaches_zero_where_off_starts() -> None:
+    from musicascript.runtime.standalone import dsp
+
+    off = np.zeros(20, dtype=bool)
+    off[10:14] = True
+    g = dsp.fade_gate(off, 4)
+    assert np.array_equal(g[10:14], np.zeros(4))
+    assert np.allclose(g[6:10], [1.0, 0.75, 0.5, 0.25]) and np.allclose(
+        g[14:18], [0.25, 0.5, 0.75, 1.0]
+    )
+    assert np.array_equal(g[:6], np.ones(6)) and np.array_equal(g[18:], np.ones(2))
+    assert np.array_equal(dsp.fade_gate(np.zeros(5, dtype=bool), 4), np.ones(5))
+
+
+def test_fm_ratio_curve_crossing_nyquist_fades_the_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The renderer passes dsp.fm an index that is 0 wherever the modulator is at or above
+    sr/2 and that never steps by more than index / (FM_GUARD_FADE x sr) per sample."""
+    from musicascript.runtime.standalone import dsp, renderer
+
+    seen: list[tuple[np.ndarray, np.ndarray]] = []
+    real_fm = dsp.fm
+
+    def spy(freq, n, sr, ratio, index, index_decay):  # type: ignore[no-untyped-def]
+        seen.append((np.asarray(ratio) * freq, np.broadcast_to(index, (n,)).copy()))
+        return real_fm(freq, n, sr, ratio, index, index_decay)
+
+    monkeypatch.setattr(renderer.dsp, "fm", spy)
+    _, res = r(_one("synth.fm(ratio: 1, index: 2)", "4000hz", "ratio: curve(0s: 1, 0.5s: 4)"))
+    ((mod, index),) = seen
+    above = mod >= SR / 2
+    assert above.any() and (~above).any()
+    assert np.all(index[above] == 0.0)
+    assert np.abs(np.diff(index)).max() <= 2.0 / round(renderer.FM_GUARD_FADE * SR) + 1e-12
+    assert res.report["warnings"][0].startswith("1 synth.fm voice(s) had a modulator")
+
+
+def test_fm_fade_removes_the_click_of_switching_the_modulator_off() -> None:
+    """Measured splatter (#147): ratio steps 2.7 -> 2.8 (10.8 kHz -> 11.2 kHz modulator at
+    22.05 kHz). Energy in bins quiet in both steady states, worst 256-sample frame around the
+    step: the old switch gives about -30 dB re the peak bin, the 10 ms fade about -46 dB."""
+    from musicascript.runtime.standalone import dsp, renderer
+
+    n, c, f = SR, SR // 2, 4000.0
+    ratio = np.where(np.arange(n) < c, 2.7, 2.8)
+    above = ratio * f >= SR / 2
+    switch = dsp.fm(f, n, SR, ratio, np.where(above, 0.0, 2.0), 0)
+    gate = dsp.fade_gate(above, round(renderer.FM_GUARD_FADE * SR))
+    fade = dsp.fm(f, n, SR, ratio, 2.0 * gate, 0)
+    w, win = 256, np.hanning(256)
+
+    def spec(x: np.ndarray, at: int) -> np.ndarray:
+        return np.abs(np.fft.rfft(x[at - w // 2 : at + w // 2] * win)) ** 2
+
+    ref = spec(switch, c - 4000) + spec(switch, c + 4000)
+    quiet = ref < ref.max() * 1e-6
+
+    def worst(x: np.ndarray) -> float:
+        frames = range(c - 600, c + 300, 8)
+        return max(float(10 * np.log10(spec(x, a)[quiet].sum() / ref.max())) for a in frames)
+
+    assert worst(switch) > -35
+    assert worst(fade) < -42

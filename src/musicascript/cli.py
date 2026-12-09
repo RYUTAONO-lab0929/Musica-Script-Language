@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import soundfile as sf
+from pydantic import ValidationError
 
 from musicascript.analysis import analyze
-from musicascript.ir.models import MusicIR
+from musicascript.ir.models import MusicIR, validation_text
 from musicascript.ir.schema import schema_json
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
@@ -28,6 +29,22 @@ SEED_HELP = "seed for choose(...); overrides meta { seed: n } (same seed = same 
 # An output path of `-` means stdout (#207): the command then prints only that JSON document
 # there. A file named `-` is never created.
 STDOUT = "-"
+
+
+def _load_ir_file(file: str, command: str) -> MusicIR | None:
+    """The Music IR JSON in `file` (older schema versions are migrated), or None after
+    printing `<command> error: invalid Music IR: <field>: <reason>; ...` to stderr.
+
+    #222: the report is `validation_text` (location and reason only, as the API's 422 since
+    #207): never pydantic's `input_value`, its documentation URL or a repr of the IR, so a
+    caller's value (a track id, a bus id, a meta key) is not echoed."""
+    from musicascript.ir import MigrationError, load_ir
+
+    try:
+        return load_ir(_read(file))
+    except (MigrationError, ValueError) as e:  # e.g. an unsafe track id (#187)
+        print(f"{command} error: invalid Music IR: {validation_text(e)}", file=sys.stderr)
+        return None
 
 
 def _render_gib(text: str) -> int:
@@ -364,13 +381,10 @@ def main(argv: list[str] | None = None) -> int:
             # #207: with `--ir-out -` or `--report -` stdout holds that JSON document only
             stdout_taken = STDOUT in (a.ir_out, a.report)
             if a.file.endswith(".json"):
-                from musicascript.ir import MigrationError, load_ir
-
-                try:
-                    ir = load_ir(_read(a.file))  # older schema versions are migrated
-                except (MigrationError, ValueError) as e:  # e.g. an unsafe track id (#187)
-                    print(f"render error: invalid Music IR: {e}", file=sys.stderr)
+                loaded = _load_ir_file(a.file, "render")
+                if loaded is None:
                     return 2
+                ir = loaded
             else:
                 ir, diags = compile_source(_read(a.file), seed=a.seed)
                 _print_diags(diags, a.file, False)
@@ -579,6 +593,11 @@ def main(argv: list[str] | None = None) -> int:
     except RenderError as e:
         print(f"render error: {e}", file=sys.stderr)
         return 2
+    except ValidationError as e:
+        # #222: a validation failure no path above reports gets the same location-and-reason
+        # text, never pydantic's report (`input_value`, documentation URL, model repr)
+        print(f"{a.cmd} error: invalid data: {validation_text(e)}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -596,7 +615,6 @@ def _export(file: str, formats: str, out: str) -> int:
     than one format, or a format that produced no document (skipped or failed) is exit 2,
     and no file named `-` is ever created."""
     from musicascript.export import ExportError, export_ir, parse_formats
-    from musicascript.ir import MigrationError, load_ir
 
     try:
         fmts = parse_formats(formats)
@@ -620,11 +638,10 @@ def _export(file: str, formats: str, out: str) -> int:
             )
             return 2
     if file.endswith(".json"):
-        try:
-            ir = load_ir(_read(file))
-        except (MigrationError, ValueError) as e:
-            print(f"export error: invalid Music IR: {e}", file=sys.stderr)
+        loaded = _load_ir_file(file, "export")
+        if loaded is None:
             return 2
+        ir = loaded
         kind = "ir"
     else:
         ir, diags = compile_source(_read(file))
@@ -684,11 +701,17 @@ def _export_to_stdout(ir: MusicIR, fmt: str, name: str | None, kind: str) -> int
 
 
 def _validate(file: str, ruleset: str, as_json: bool) -> int:
-    """Exit 0 = passed, 1 = unexcepted hard violations, 2 = ruleset unknown / out of scope."""
+    """Exit 0 = passed, 1 = unexcepted hard violations, 2 = ruleset unknown / out of scope
+    or the Music IR file is invalid."""
     from musicascript.theory import TheoryError, validate
 
     if file.endswith(".json"):
-        ir = MusicIR.from_json(_read(file))
+        # #222: an invalid IR is reported like `render`/`export` (it was a traceback that
+        # echoed pydantic's `input_value`)
+        loaded = _load_ir_file(file, "validate")
+        if loaded is None:
+            return 2
+        ir = loaded
     else:
         ir, diags = compile_source(_read(file))
         _print_diags(diags, file, False)

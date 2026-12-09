@@ -123,4 +123,14 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
   never forwarded to a plugin, so the qualified form used to compile to a device-qualified mixer
   control that skipped the layout checks (`pan` with `speakers`, MS206) and whose `pan` /
   `azimuth` the layout path silently ignored. A plugin parameter whose reported name maps to one
-  of these keys gets a suffix (`gain_2`, see `unique_keys`) and stays addressable.
+  of these keys gets a suffix and stays addressable: usually `gain_2`, but `unique_keys` assigns
+  suffixes in the order the plugin reports its parameters, so it can be `gain_3` (for example when
+  "Gain 2" is reported before "Gain"); for a plugin instrument
+  `musica plugins params <id> --role instrument [--component <name>]` lists the exact keys (the
+  command defaults to `--role effect`).
+- The reserved key `component` (#115) is likewise compile error MS280 as a control on a plugin
+  instrument, bare or as `<instrument>.component`: it selects the AU component / VST3 sub-plugin
+  when the host loads the plugin and is never forwarded to it, so such a control used to compile
+  and fail only at render time (no reported parameter `component`). The compiler keeps its own
+  copies of `MIXER_TARGETS` and `RESERVED_KEYS` (the language never imports the runtime); a test
+  asserts they stay equal.

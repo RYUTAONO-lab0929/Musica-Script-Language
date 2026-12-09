@@ -161,14 +161,18 @@ IR but does not change the standalone render.
 `<instrument>.<param>: ...` (the part's own instrument name, a dot, a parameter) always addresses the instrument
 parameter. It is how a plugin parameter keyed `distance` or `elevation` is automated, since the bare names mean the
 trajectory; for other parameters it is equivalent to the bare name. The mixer controls `gain`, `pan` and `azimuth`
-are not instrument parameters, so `<instrument>.gain|pan|azimuth` is error MS280 (write the bare name); a plugin
-parameter that reports one of these names is keyed with a suffix (`gain_2`), which the dotted form does address.
+are not instrument parameters, so `<instrument>.gain|pan|azimuth` is error MS280 (write the bare name). On a plugin
+instrument `component` is a plugin host setting (it picks the AU component / VST3 sub-plugin in the instrument
+declaration), so `component: ...` and `<instrument>.component: ...` are MS280 as well. A plugin parameter that
+reports one of these reserved names is keyed with a suffix, which the dotted form does address: usually `gain_2`,
+but the suffix depends on the order in which the plugin reports its parameters (`gain_3` if a parameter keyed
+`gain_2` comes first). `musica plugins params <id> --role instrument` lists the exact keys; add
+`--component <name>` when the declaration sets `component` (without `--role` the command reports effect parameters).
 
-Plugin bus effects are rejected (MS208) in any piece with more than 2 channels, also without `speakers`: before
-Music IR 0.3.0 such a piece compiled and failed only at render time.
-
-Plugin bus effects accept 1- or 2-channel pieces only (MS208 for more channels, see above). Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and for `channels > 2` an `azimuth`
-crossfade over `channels` equally spaced speakers.
+Plugin bus effects accept 1- or 2-channel pieces only: a plugin bus effect in any piece with more than 2 channels is
+error MS208, also without `speakers`. Before language 0.3.0 (#51, which introduced Music IR 0.3.0) such a piece
+compiled and failed only at render time. Without `speakers` the v0.1 behaviour is unchanged: `pan` for stereo, and
+for `channels > 2` an `azimuth` crossfade over `channels` equally spaced speakers.
 
 ```
 channels 8

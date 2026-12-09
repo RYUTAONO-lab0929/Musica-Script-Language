@@ -19,6 +19,8 @@ from .base import CONTROL_STEP, Binding, ParamInfo, PluginParamError
 # Device params with a meaning for the runtime itself, never forwarded to the plugin.
 RESERVED_KEYS = frozenset({"component"})
 # Track-level controls handled by the mixer, never forwarded to the plugin (reserved keys).
+# lang.compiler keeps its own copies of MIXER_TARGETS and RESERVED_KEYS (lang never imports
+# the runtime); tests/test_spatial.py asserts they stay equal.
 MIXER_TARGETS = frozenset({"gain", "pan", "azimuth"})
 
 

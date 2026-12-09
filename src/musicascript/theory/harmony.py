@@ -37,7 +37,12 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from musicascript.ir.models import MusicIR
-from musicascript.theory.core import RulesetScopeError, TheoryError, normalize_style
+from musicascript.theory.core import (
+    RulesetScopeError,
+    TheoryError,
+    style_in_scope,
+    style_scope_hint,
+)
 from musicascript.theory.view import NoteView, ScoreView, Slice, midi_name, tuning_key
 
 Mode = Literal["major", "minor"]
@@ -328,10 +333,10 @@ def check_tonal_scope(ir: MusicIR) -> None:
             f"roman-numeral analysis is scoped to 12-EDO tonal music; the piece uses {tk}"
         )
     style = ir.meta.get("style")
-    if style is not None and normalize_style(style) not in COMMON_PRACTICE_STYLES:
+    if not style_in_scope(style, COMMON_PRACTICE_STYLES):
         raise RulesetScopeError(
             f"roman-numeral analysis is scoped to styles {sorted(COMMON_PRACTICE_STYLES)}, "
-            f"but the piece declares style {style!r}"
+            f"but the piece declares style {style!r}{style_scope_hint(style)}"
         )
 
 

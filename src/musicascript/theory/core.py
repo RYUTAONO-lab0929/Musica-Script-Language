@@ -140,16 +140,52 @@ class Ruleset:
 
 
 def normalize_style(tag: object) -> str:
-    """Canonical style tag: lower case, `-` and spaces folded to `_` ("Common-Practice" ->
-    "common_practice")."""
-    return "_".join(str(tag).strip().lower().replace("-", " ").split())
+    """Canonical form of one style tag: lower case, runs of spaces, `-` and `_` folded to a
+    single `_` ("Common Practice", "common-practice", "COMMON__PRACTICE" -> "common_practice").
+    """
+    return "_".join(str(tag).strip().lower().replace("-", " ").replace("_", " ").split())
+
+
+def style_tags(style: object) -> frozenset[str] | None:
+    """The normalised tags of a declared style (`meta.style` or a `style=` argument).
+
+    `None` = no style declared. A string is one tag; a list/tuple/set declares several tags
+    (`["Baroque", "common practice"]`). An empty list yields the empty set: it declares a
+    style without naming one, which no scoped ruleset or tool covers (see `style_in_scope`).
+    """
+    if style is None:
+        return None
+    if isinstance(style, list | tuple | set | frozenset):
+        return frozenset(normalize_style(t) for t in style)
+    return frozenset({normalize_style(style)})
+
+
+def style_in_scope(style: object, scope: frozenset[str]) -> bool:
+    """True if no style is declared, or every declared tag is in `scope`.
+
+    Every tag must be covered (not just one): a piece declared `["baroque", "serial"]` is
+    outside a common-practice scope, because applying it would ignore the serial part of the
+    declaration. This is the same subset rule the knowledge loader applies to profiles.
+    """
+    tags = style_tags(style)
+    return tags is None or (bool(tags) and tags <= scope)
+
+
+def style_scope_hint(style: object) -> str:
+    """Extra advice for a refusal caused by `style` (empty list declarations)."""
+    if style_tags(style) == frozenset():
+        return (
+            "; meta.style is an empty list (MusicaScript meta lists keep only numbers), "
+            'so write the tag as a string, e.g. style: "baroque"'
+        )
+    return ""
 
 
 def rule_applies(rule: Rule, style: object) -> bool:
     """False if the rule declares its own style scope and the piece's style is outside it."""
-    if not rule.scope or style is None:
+    if not rule.scope:
         return True
-    return normalize_style(style) in rule.scope
+    return style_in_scope(style, rule.scope)
 
 
 def severity_of(kind: RuleKind) -> str:

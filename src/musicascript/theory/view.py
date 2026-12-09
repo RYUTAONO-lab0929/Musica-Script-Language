@@ -5,7 +5,8 @@ slices* (onset-synchronous sonorities) across tracks.
 
 Pitch is kept as frequency (Hz), which is tuning-neutral. Each note also carries a *derived*
 nearest 12-EDO step number (MIDI numbering, computed relative to the piece's own reference
-pitch, so `edo(12, a4: 415hz)` still names A4 as 69) and its deviation in cents. These
+pitch *and its label*: `edo(12, a4: 415hz)` still names A4 as 69, and an IR whose tuning says
+`reference_label: "C4"` names its `reference_hz` as 60) and its deviation in cents. These
 derivations are only meaningful for rulesets whose scope declares 12-EDO
 (`Ruleset.uses_12edo`); the engine refuses such rulesets on any other tuning. Even inside a
 12-EDO piece, notes more than `GRID_TOLERANCE_CENTS` away from the grid (e.g. `C5+49c`,
@@ -21,7 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from musicascript.ir.models import MusicIR, NoteEvent, Tuning
-from musicascript.theory.core import Location
+from musicascript.theory.core import Location, TheoryError
+from musicascript.tuning import parse_note
 
 _NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 _TIME_DECIMALS = 9  # onsets closer than 1 ns are treated as simultaneous
@@ -40,6 +42,25 @@ def tuning_key(t: Tuning) -> str:
     return f"{t.kind}{len(t.steps)}"
 
 
+def reference_midi(t: Tuning) -> int:
+    """12-EDO step number (MIDI numbering) of `t.reference_hz`, read from `t.reference_label`.
+
+    The label is a spelled note (`A4`, `C4`, `Bb3`, `F#5`); the language always writes
+    `A4`, hand-written IR may use any note. Only 12-EDO tunings derive 12-EDO steps, so an
+    unparsable label is an error there and ignored (A4 assumed) elsewhere.
+    """
+    try:
+        pc, octave = parse_note(t.reference_label.strip())
+    except ValueError:
+        if tuning_key(t) != "edo12":
+            return 69
+        raise TheoryError(
+            f"tuning.reference_label {t.reference_label!r} is not a note name "
+            "(expected e.g. 'A4', 'C4', 'Bb3'); cannot place reference_hz on the 12-EDO grid"
+        ) from None
+    return 12 * (octave + 1) + pc
+
+
 def midi_name(midi: int) -> str:
     """Spelling-neutral name of a 12-EDO step number (sharps/flats chosen arbitrarily)."""
     return f"{_NAMES[midi % 12]}{midi // 12 - 1}"
@@ -52,7 +73,7 @@ class NoteView:
     start: float
     dur: float
     freq: float
-    midi: int  # nearest 12-EDO step, MIDI numbering, A4 = tuning reference (derived)
+    midi: int  # nearest 12-EDO step, MIDI numbering, relative to the tuning reference (derived)
     cents: float  # deviation of freq from `midi` in cents (derived)
     beat: float | None
     line: int | None
@@ -101,10 +122,11 @@ class ScoreView:
         self.tuning_key = tuning_key(ir.tuning)
         self.meta = ir.meta
         ref = ir.tuning.reference_hz
+        ref_midi = reference_midi(ir.tuning)
         tracks: list[TrackView] = []
         for t in ir.tracks:
             notes = [
-                _note_view(t.id, i, e, ref)
+                _note_view(t.id, i, e, ref, ref_midi)
                 for i, e in enumerate(t.events)
                 if isinstance(e, NoteEvent)
             ]
@@ -164,8 +186,10 @@ class ScoreView:
         return out
 
 
-def _note_view(track: str, index: int, e: NoteEvent, reference_hz: float) -> NoteView:
-    m = 69 + 12 * math.log2(e.freq / reference_hz)
+def _note_view(
+    track: str, index: int, e: NoteEvent, reference_hz: float, reference_midi: int
+) -> NoteView:
+    m = reference_midi + 12 * math.log2(e.freq / reference_hz)
     midi = round(m)
     return NoteView(
         track=track,

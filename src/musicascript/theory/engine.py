@@ -12,9 +12,10 @@ from musicascript.theory.core import (
     RulesetScopeError,
     Violation,
     is_allowed,
-    normalize_style,
     parse_allow,
     rule_applies,
+    style_in_scope,
+    style_scope_hint,
 )
 from musicascript.theory.view import GRID_TOLERANCE_CENTS, ScoreView, tuning_key
 
@@ -30,12 +31,11 @@ def check_scope(ir: MusicIR, ruleset: Ruleset) -> None:
             f"but the piece uses {key}; choose a ruleset declared for this tuning"
         )
     style = ir.meta.get("style")
-    if ruleset.styles is not None and style is not None:
-        if normalize_style(style) not in ruleset.styles:
-            raise RulesetScopeError(
-                f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
-                f"but the piece declares style {style!r}"
-            )
+    if ruleset.styles is not None and not style_in_scope(style, ruleset.styles):
+        raise RulesetScopeError(
+            f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
+            f"but the piece declares style {style!r}{style_scope_hint(style)}"
+        )
 
 
 def validate(ir: MusicIR, ruleset: str | Ruleset) -> dict[str, Any]:

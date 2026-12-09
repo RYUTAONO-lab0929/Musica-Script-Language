@@ -63,7 +63,13 @@ from musicascript.ir.models import (
     Track,
     Tuning,
 )
-from musicascript.theory.core import RulesetScopeError, TheoryError, normalize_style
+from musicascript.theory.core import (
+    RulesetScopeError,
+    TheoryError,
+    style_in_scope,
+    style_scope_hint,
+    style_tags,
+)
 from musicascript.theory.counterpoint import (
     Derived,
     FixedVoice,
@@ -188,11 +194,20 @@ def check_scope(style: object = "baroque", tuning: str = "edo12") -> None:
         raise RulesetScopeError(
             f"fugue/canon construction is scoped to 12-EDO tonal music; got tuning {tuning!r}"
         )
-    if style is not None and normalize_style(style) not in COMMON_PRACTICE_STYLES:
+    if not style_in_scope(style, COMMON_PRACTICE_STYLES):
         raise RulesetScopeError(
             f"fugue/canon construction is scoped to styles {sorted(COMMON_PRACTICE_STYLES)}, "
-            f"but style {style!r} was requested"
+            f"but style {style!r} was requested{style_scope_hint(style)}"
         )
+
+
+def _style_meta(style: object) -> dict[str, str]:
+    """`meta.style` of a generated piece. IR meta holds one string, so several declared tags
+    (all common-practice tags, `check_scope` ensures it) are written as `common_practice`."""
+    tags = style_tags(style)
+    if not tags:
+        return {}
+    return {"style": next(iter(tags)) if len(tags) == 1 else "common_practice"}
 
 
 def _key(key: str | Key) -> Key:
@@ -374,11 +389,11 @@ def subject_from_track(ir: MusicIR, track: str) -> Line:
     cut short by the next onset ends there."""
     tk = tuning_key(ir.tuning)
     style = ir.meta.get("style")
-    in_style = style is None or normalize_style(style) in COMMON_PRACTICE_STYLES
-    if tk != "edo12" or not in_style:
+    if tk != "edo12" or not style_in_scope(style, COMMON_PRACTICE_STYLES):
         raise RulesetScopeError(
             "reading a fugue subject is scoped to 12-EDO music in styles "
-            f"{sorted(COMMON_PRACTICE_STYLES)}; this piece uses {tk} and style {style!r}"
+            f"{sorted(COMMON_PRACTICE_STYLES)}; this piece uses {tk} and style "
+            f"{style!r}{style_scope_hint(style)}"
         )
     if len(ir.tempo) != 1 or ir.tempo[0].bpm != ir.tempo[0].bpm_end:
         raise TheoryError("subject_from_track needs a single constant tempo")
@@ -774,7 +789,7 @@ def exposition(
         bpm,
         k,
         {
-            "style": normalize_style(style),
+            **_style_meta(style),
             "generator": "theory.fugue.exposition",
             "answer": ans.kind,
         },
@@ -1201,7 +1216,7 @@ def _canon_ir(
         bpm,
         k,
         {
-            "style": normalize_style(style),
+            **_style_meta(style),
             "generator": "theory.fugue.canon",
             "canon_interval_steps": float(interval_steps),
             "canon_lag_beats": lag / tpb,

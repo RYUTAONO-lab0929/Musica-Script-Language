@@ -117,6 +117,17 @@ def test_12edo_rule_under_non_12_tuning_fails(tmp_path: Path) -> None:
         assert any("12-EDO-only rule" in m for m in msgs), (tunings, msgs)
 
 
+def test_profile_style_tags_are_normalised_before_scope_checks(tmp_path: Path) -> None:
+    text = profile_yaml(
+        styles="[twelve-tone]", rule="serial.twelve_tone.row_adherence", kind="soft"
+    )
+    assert not [m for m in errors(run_pack(tmp_path / "a", text)) if "styles" in m]
+    text = profile_yaml(styles="[common-practice]")
+    assert not [m for m in errors(run_pack(tmp_path / "b", text)) if "styles" in m]
+    text = profile_yaml(styles="[twelve-tone]")  # a common-practice rule: still refused
+    assert any("scoped to styles" in m for m in errors(run_pack(tmp_path / "c", text)))  # issue #41
+
+
 def test_tuning_scoped_rule_needs_declared_tuning(tmp_path: Path) -> None:
     cat = run_pack(tmp_path, profile_yaml(tunings="[]"))
     assert any("declare scope.tunings" in m for m in errors(cat))

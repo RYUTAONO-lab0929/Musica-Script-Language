@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T13:11:50+00:00",
+  "updated_at": "2026-12-09T13:35:40+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,28 +10,20 @@
   },
   "locks": [
     {
-      "issue": "#211 plugin cold-open root cause (PR #238)",
+      "issue": "#48 DoD 13/14 licensed AU evidence (PR #242)",
       "worker": "subagent",
-      "branch": "fix/211-plugin-cold-open",
-      "started_at": "2026-12-09T13:11:50+00:00",
-      "heartbeat": "2026-12-09T13:11:50+00:00",
-      "state": "in review"
+      "branch": "feat/48-licensed-au-render",
+      "started_at": "2026-12-09T13:35:40+00:00",
+      "heartbeat": "2026-12-09T13:35:40+00:00",
+      "state": "approved; wording fix"
     },
     {
-      "issue": "#236 evidence API DoD rows",
+      "issue": "#243 auto provider never paid (PR #244)",
       "worker": "subagent",
-      "branch": "fix/236-evidence-dod-rows",
-      "started_at": "2026-12-09T13:11:50+00:00",
-      "heartbeat": "2026-12-09T13:11:50+00:00",
-      "state": "in progress"
-    },
-    {
-      "issue": "#235 user guide",
-      "worker": "subagent",
-      "branch": "docs/235-user-guide",
-      "started_at": "2026-12-09T13:11:50+00:00",
-      "heartbeat": "2026-12-09T13:11:50+00:00",
-      "state": "in progress"
+      "branch": "fix/243-auto-provider-free-only",
+      "started_at": "2026-12-09T13:35:40+00:00",
+      "heartbeat": "2026-12-09T13:35:40+00:00",
+      "state": "guide update, then review"
     }
   ],
   "issues": {
@@ -131,7 +123,10 @@
       "#230 dossier follow-ups (PR #232)",
       "#202 tasks 1-2 Host guard + scan (PR #233; task 3 starlette upgrade deferred: needs a new dependency)",
       "#107 item 1 MEI 5.0 RelaxNG validation (PR #234; #107 closed)",
-      "DoD 24-28 evidence + docs (PR #237)"
+      "DoD 24-28 evidence + docs (PR #237)",
+      "#211 items 1+3 root cause + probe positive control (PR #238)",
+      "#236 evidence API DoD rows (PR #240)",
+      "#235 user guide (PR #241)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

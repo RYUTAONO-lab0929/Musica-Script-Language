@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import soundfile as sf
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
@@ -38,7 +39,7 @@ from musicascript.analysis import AnalysisCancelled, analyze, spectrogram_file
 from musicascript.assets.registry import PUBLIC_SCHEMA
 from musicascript.assets.scanner import safe_lstat
 from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, music_ir_schema
-from musicascript.ir.models import validation_text
+from musicascript.ir.models import safe_errors, validation_text
 from musicascript.lang import compiler
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
@@ -118,6 +119,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(LocalRequestGuard, origin_regex=cfg.cors_origin_regex)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(cfg.allowed_hosts))
     app.add_middleware(BodyLimitMiddleware, max_bytes=cfg.max_request_bytes)
+
+    # ------------------------------------------------------------ 422 without echo (#207)
+    # FastAPI's default 422 body repeats each error's `input` (the caller's whole value, which
+    # may hold local paths), `ctx` and a documentation `url`. Every validation error is
+    # reduced to `loc` + `msg` instead: caller-chosen keys become `<key>`, a bad tag is not
+    # repeated, and both parts go through the Redactor like every other error.
+    def validation_response(errors: list[Any]) -> JSONResponse:
+        detail = [
+            {
+                "loc": [redact.text(x) if isinstance(x, str) else x for x in loc],
+                "msg": redact.text(msg),
+            }
+            for loc, msg in safe_errors(errors)
+        ]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_error(_: Request, e: RequestValidationError) -> JSONResponse:
+        return validation_response(list(e.errors()))
+
+    @app.exception_handler(ValidationError)
+    async def pydantic_validation_error(_: Request, e: ValidationError) -> JSONResponse:
+        # a model validated inside an endpoint and not handled there (none today)
+        return validation_response(list(e.errors(include_url=False)))
+
+    base_openapi = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        # document the reduced 422 item: `loc` and `msg` only (no `type`, `input`, `ctx`)
+        if app.openapi_schema is None:
+            spec = base_openapi()
+            item = spec.get("components", {}).get("schemas", {}).get("ValidationError")
+            if item is not None:
+                item["properties"].pop("type", None)
+                item["required"] = ["loc", "msg"]
+        return app.openapi_schema  # type: ignore[return-value]
+
+    app.openapi = openapi  # type: ignore[method-assign]
 
     # ------------------------------------------------------------ helpers
     def job_url(job: Job, rel: str) -> str:

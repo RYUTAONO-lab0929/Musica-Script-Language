@@ -15,6 +15,7 @@ Design rules (see docs/MUSIC_IR_SPEC.md):
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -133,19 +134,71 @@ TrackId = Annotated[str, Field(pattern=NAME_ID_PATTERN), AfterValidator(_not_res
 DICT_FIELDS = frozenset({"params", "meta"})
 
 
+# #207: pydantic error types whose `loc` ends in a key the caller chose (an unknown field name)
+# and whose message quotes a discriminator tag the caller sent; both are raw input.
+_KEY_LOC_TYPES = frozenset({"extra_forbidden"})
+_TAG_TYPES = frozenset({"union_tag_invalid"})
+
+
+def safe_loc(loc: tuple[int | str, ...] | list[int | str], err_type: str = "") -> list[int | str]:
+    """`loc` with every caller-chosen key replaced by `<key>`: the item after a mapping field
+    (`params`, `meta`, #198) and, for an `extra_forbidden` error, the unknown key itself at
+    any depth (#207). Field names and list indexes are kept."""
+    out: list[int | str] = [
+        "<key>" if i > 0 and loc[i - 1] in DICT_FIELDS else x for i, x in enumerate(loc)
+    ]
+    if err_type in _KEY_LOC_TYPES and out:
+        out[-1] = "<key>"
+    return out
+
+
+def safe_msg(err_type: str, msg: str, ctx: dict[str, object] | None = None) -> str:
+    """pydantic's message for one error, without the caller's input: a bad discriminator tag
+    gets fixed wording naming only the expected tags (from the schema, never the input)."""
+    if err_type in _TAG_TYPES:
+        ctx = ctx or {}
+        disc, expected = ctx.get("discriminator"), ctx.get("expected_tags")
+        text = "input tag does not match any expected tag"
+        if isinstance(disc, str):
+            text += f" for discriminator {disc}"
+        if isinstance(expected, str):
+            text += f" (expected: {expected})"
+        return text
+    return msg
+
+
+def safe_errors(errors: Iterable[Mapping[str, object]]) -> list[tuple[list[int | str], str]]:
+    """`(loc, msg)` for each pydantic / FastAPI error dict, with caller-chosen keys and tags
+    removed. The error's `input`, `ctx` and documentation `url` are never part of the result."""
+    out: list[tuple[list[int | str], str]] = []
+    for err in errors:
+        kind, msg, loc, ctx = err.get("type"), err.get("msg"), err.get("loc"), err.get("ctx")
+        kind = kind if isinstance(kind, str) else ""
+        loc_items = list(loc) if isinstance(loc, list | tuple) else []
+        out.append(
+            (
+                safe_loc([x if isinstance(x, int) else str(x) for x in loc_items], kind),
+                safe_msg(kind, str(msg), ctx if isinstance(ctx, dict) else None),
+            )
+        )
+    return out
+
+
 def validation_text(e: ValueError) -> str:
     """A one-line message for `e`: pydantic's `ValidationError` report (model name, the raw
     `input_value` and a documentation URL) is reduced to `field: reason` items, so the
-    caller's input is never echoed back (a mapping key in a `loc` becomes `<key>`, #198);
-    any other `ValueError` keeps its own message."""
+    caller's input is never echoed back (a caller-chosen key in a `loc` becomes `<key>`, #198,
+    #207, and a bad discriminator tag is not repeated); any other `ValueError` keeps its own
+    message."""
     if isinstance(e, ValidationError):
-        return "; ".join(f"{_loc_text(err['loc'])}: {err['msg']}" for err in e.errors())
+        return "; ".join(
+            f"{_loc_text(loc)}: {msg}" for loc, msg in safe_errors(e.errors(include_url=False))
+        )
     return str(e)
 
 
-def _loc_text(loc: tuple[int | str, ...]) -> str:
-    parts = ["<key>" if i > 0 and loc[i - 1] in DICT_FIELDS else str(x) for i, x in enumerate(loc)]
-    return ".".join(parts) or "value"
+def _loc_text(loc: list[int | str]) -> str:
+    return ".".join(str(x) for x in loc) or "value"
 
 
 class AudioSlice(_Strict):

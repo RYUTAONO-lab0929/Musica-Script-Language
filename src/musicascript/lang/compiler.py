@@ -747,8 +747,9 @@ def _freq(p: A.Pitch | A.Quantity, ctx: _Ctx) -> tuple[float | None, str | None]
             label = p.name + (f"{p.cents:+g}c" if p.cents else "")
             return T.frequency(p.name, p.cents, ctx.tuning), label
         if isinstance(p, A.HzPitch):
-            if not 1.0 <= p.hz < 24000:
-                ctx.err("MS240", f"frequency {p.hz}hz out of range", p.span)
+            # the same bound as every other sounding pitch (_in_ir_range, IR `freq`)
+            if not 0 < p.hz < 24000:
+                ctx.err("MS240", f"frequency {p.hz}hz is outside 0..24000 Hz", p.span)
                 return None, None
             return p.hz, None
         if isinstance(p, A.DegreePitch):

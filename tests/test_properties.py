@@ -4,7 +4,8 @@ Music IR serialisation/migration and renderer safety.
 
 Language-level properties (source generator, formatter, sequence transforms) are in
 tests/test_properties_lang.py. Settings come from the deterministic "ci" profile in
-tests/conftest.py; heavier properties lower `max_examples` locally.
+tests/conftest.py; heavier properties set a smaller `max_examples` with `@settings`, which
+overrides the profile (also `HYPOTHESIS_PROFILE=dev`).
 """
 
 from __future__ import annotations
@@ -151,6 +152,26 @@ def test_edo_maps_names_to_nearest_step(name: str, n: int, ref: float) -> None:
     assert _close(steps, round(steps), abs_=1e-6)
     ideal = ref * 2 ** (_semis_from_a4(name) / 12)
     assert abs(_cents(f, ideal)) <= 1200 / (2 * n) + 1e-6
+    # a name exactly halfway between two steps takes the upper one (LANGUAGE_SPEC)
+    exact = Fraction(n * _semis_from_a4(name), 12)
+    if exact.denominator == 2:
+        assert round(steps) == math.ceil(exact)
+
+
+@pytest.mark.parametrize(
+    ("name", "n", "step"),
+    [
+        ("D#4", 19, -9),  # -6 semitones = -9.5 steps of 19-EDO
+        ("D#5", 19, 10),  # +6 semitones = 9.5 steps
+        ("A#4", 6, 1),  # +1 semitone = 0.5 steps of 6-EDO
+        ("G#4", 6, 0),  # -1 semitone = -0.5 steps
+        ("D#0", 1, -4),  # -54 semitones = -4.5 octaves of 1-EDO
+    ],
+)
+def test_edo_ties_round_to_the_upper_step(name: str, n: int, step: int) -> None:
+    """A spelled name exactly halfway between two n-EDO steps sounds on the upper step,
+    for ties above and below a4 (not half-to-even, not toward a4)."""
+    assert _close(frequency(name, 0.0, _edo(n)), 440.0 * 2 ** (step / n))
 
 
 @given(st.sampled_from(_LETTERS), st.sampled_from(_ACCS), st.integers(0, 7), edo_n)

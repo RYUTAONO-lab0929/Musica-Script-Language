@@ -464,6 +464,56 @@ def test_out_of_range_frequencies_inside_sections() -> None:
     assert "MS240" in [d.code for d in check_source(src)]
 
 
+# ---- #68: follow-ups from the property-test review (#66)
+BIG = "1" + "0" * 400  # float() gives inf
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        f'piece "t" {{ meta {{ seed: 1, foo: {BIG} }} instrument s = synth.sine() '
+        "part p on s { at 0b: seq [C4:1b] } }",
+        f'piece "t" {{ instrument s = synth.additive(partials: [1, {BIG}]) '
+        "part p on s { at 0b: seq [C4:1b] } }",
+        f'piece "t" {{ instrument s = synth.sine() part p on s {{ at {BIG}s: seq [C4:1b] }} }}',
+        f'piece "t" {{ instrument s = synth.sine() part p on s {{ at 0b: seq [C4:1b] '
+        f"gain: curve(0s: -6dB, {BIG}ms: 0dB) }} }}",
+    ],
+)
+def test_overflowing_literals_are_diagnostics_not_validation_errors(src: str) -> None:
+    """M1: a literal that overflows to inf is MS002 from check_source, and compile_source
+    raises MusicaError (never a raw pydantic ValidationError)."""
+    assert [d.code for d in check_source(src)] == ["MS002"]
+    with pytest.raises(MusicaError):
+        compile_source(src)
+
+
+def test_hz_literals_share_the_ir_frequency_bound() -> None:
+    """M2: Hz literals and computed pitches use one bound, 0 < f < 24000 Hz (IR `freq`)."""
+    low = notes(comp("at 0b: seq [0.5hz:1b]"))
+    assert low[0].freq == 0.5
+    via_transpose = notes(comp("at 0b: transpose(seq [C0:1b], -6000c)"))
+    assert 0 < via_transpose[0].freq < 1
+    assert codes("at 0b: seq [0hz:1b]")[0] == "MS240"
+    assert codes("at 0b: seq [24000hz:1b]")[0] == "MS240"
+    assert codes("at 0b: seq [23999hz:1b]") == []
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "transpose(seq [C4:1b], 200st)",
+        "seq [30000hz:1b]",
+        "seq [^400:1b]",
+    ],
+)
+@pytest.mark.parametrize("every", ["1b", "1s"])
+def test_out_of_range_pitch_in_repeat_is_reported_once(event: str, every: str) -> None:
+    """M3: one MS240 for a `repeat 50` statement, not one per repetition."""
+    got = codes(f"repeat 50 every {every} from 0b: {event}")
+    assert got.count("MS240") == 1
+
+
 def test_sequence_as_if_condition_names_the_kind() -> None:
     d = check_source(
         BASE.format(

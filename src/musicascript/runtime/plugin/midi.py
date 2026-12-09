@@ -4,12 +4,19 @@ The IR stores frequencies. Each note is mapped to the nearest 12-EDO key (A4 = 4
 
 Channel policy (works with single-channel and omni/mono-timbral instruments first):
 - Notes within ±`TOLERANCE_CENTS` of 12-EDO go to channel 1 (index 0), never bent.
-- A microtonal note that overlaps no other note also goes to channel 1 with a pitch bend;
-  the bend is reset before the next note there.
-- Only microtonal notes that overlap other notes get their own channel (indices 1..15,
-  skipping index 9, the General MIDI drum channel), each with its own pitch bend. This needs
-  an instrument that listens on several channels (multi-timbral or MPE-capable); the report
+- Microtonal notes that overlap other notes get their own channel (indices 1..15, skipping
+  index 9, the General MIDI drum channel), each with its own pitch bend. This needs an
+  instrument that listens on several channels (multi-timbral or MPE-capable); the report
   counts such notes as `overlapping_bent_notes`.
+- A microtonal note that overlaps no other note:
+  - in a single-channel plan (no overlapping microtonal notes at all) it goes to channel 1
+    with a pitch bend, which is reset before the next note there. Nothing sounds on any
+    other channel, so the bend cannot detune another note;
+  - in a multi-channel plan it goes to a member channel like an overlapping one (#193).
+    Channel 1 is then never bent: in MPE (lower zone) it is the zone master channel, whose
+    pitch bend applies to every note in the zone, so a bend left there would detune the
+    member-channel notes that sound later. Multi-timbral instruments are unaffected: they
+    play the note on its own channel at the same pitch.
 - Before the first bend on a channel, RPN 0 (pitch-bend sensitivity) is sent with
   `BEND_RANGE_SEMITONES`. Instruments that ignore RPN 0 keep their own range; the report
   says which range was assumed. No MPE configuration message (RPN 6) is sent.
@@ -113,6 +120,8 @@ def _notes(notes: list[NoteSpec], sr: int, n: int) -> tuple[list[_Note], int]:
 def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
     ns, silent = _notes(notes, sr, n)
     plan = MidiPlan([], skipped_silent_notes=silent)
+    # any overlapping microtonal note needs member channels; then channel 1 is never bent
+    multichannel = any(abs(x.cents) > TOLERANCE_CENTS and x.overlaps for x in ns)
     events: list[tuple[int, int, bytes]] = []  # (frame, order, data): offs, setup, ons
     bend = dict.fromkeys((BASE_CHANNEL, *EXTRA_CHANNELS), 8192)
     rpn_sent: set[int] = set()
@@ -128,8 +137,8 @@ def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
     for x in ns:
         micro = abs(x.cents) > TOLERANCE_CENTS
         plan.microtonal_notes += micro
-        if micro and x.overlaps:
-            plan.overlapping_bent_notes += 1
+        if micro and (x.overlaps or multichannel):
+            plan.overlapping_bent_notes += x.overlaps
             free = [c for c in EXTRA_CHANNELS if free_at[c] <= x.on]
             ch = min(free or EXTRA_CHANNELS, key=lambda c: (free_at[c], c))
             for k in [k for k in pending if k[0] == ch]:

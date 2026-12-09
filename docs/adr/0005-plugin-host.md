@@ -93,10 +93,12 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
      pickle, because the worker runs vendor code. The job directory is removed afterwards.
 5. **MIDI is internal only.** The IR keeps Hz. Notes within ±1 cent of 12-EDO go to
    MIDI channel 1 without bends (so single-channel and omni instruments play everything).
-   A microtonal note that overlaps nothing also uses channel 1 with a pitch bend that is
-   reset before the next note. Only overlapping microtonal notes get their own channels
-   (2–16, skipping the GM drum channel 10), which needs a multi-timbral or MPE-capable
-   instrument. RPN 0 sets the bend range (±2 semitones) on each bent channel before its
+   Overlapping microtonal notes get their own channels (2–16, skipping the GM drum
+   channel 10), which needs a multi-timbral or MPE-capable instrument. A microtonal note
+   that overlaps nothing uses channel 1 with a pitch bend (reset before the next note) only
+   when no note needs another channel; otherwise it also goes to a channel of its own and
+   channel 1 is never bent, because in MPE (lower zone) channel 1 is the zone master and its
+   bend would detune every member-channel note (#193). RPN 0 sets the bend range (±2 semitones) on each bent channel before its
    first bend; instruments that ignore RPN 0 keep their own range (reported as an
    assumption). No MPE configuration (RPN 6) is sent. Velocity-0 notes are skipped.
 6. **Parameters are never invented.** Parameter keys/ranges/units come from the loaded

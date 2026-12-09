@@ -131,10 +131,12 @@ class _Ctx:
                 chans = ", ".join(str(c) for c in res.midi.get("channels_used") or [])
                 self.warn(
                     f"plugin instrument '{dev.id}': {overlapping} overlapping microtonal note(s) "
-                    f"were sent on their own MIDI channels (channels used: {chans}); they sound "
-                    f"at the written pitch only on a {MULTICHANNEL_REQUIREMENT} that receives "
-                    "on every channel (no MPE configuration message is sent; set the "
-                    "instrument to MPE or multi-channel mode)"
+                    "need their own MIDI channels, so every microtonal note was sent on its own "
+                    f"channel (channels used: {chans}) and channel 1 carries no pitch bend (it "
+                    "can be an MPE lower-zone master channel); they sound at the written pitch "
+                    f"only on a {MULTICHANNEL_REQUIREMENT} that receives on every channel (no "
+                    "MPE configuration message is sent; set the instrument to MPE or "
+                    "multi-channel mode)"
                 )
         self.plugins.append(entry)
         return res

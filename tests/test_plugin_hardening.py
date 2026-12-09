@@ -25,7 +25,13 @@ from musicascript.runtime.plugin import (
 )
 from musicascript.runtime.plugin.base import PluginSpec
 from musicascript.runtime.plugin.executor import Job
-from musicascript.runtime.plugin.midi import NoteSpec, freq_to_key, plan_midi
+from musicascript.runtime.plugin.midi import (
+    TOLERANCE_CENTS,
+    NoteSpec,
+    _bend_value,
+    freq_to_key,
+    plan_midi,
+)
 from musicascript.runtime.standalone.renderer import RenderError
 
 TESTS = (str(Path(__file__).parent),)
@@ -84,6 +90,77 @@ def test_lone_microtonal_note_bends_channel_one_and_resets() -> None:
         bytes([100, 127]),
     ]
     assert plan.microtonal_notes == 1 and plan.overlapping_bent_notes == 0
+
+
+def _check_bends(plan, notes: list[NoteSpec], sr: int) -> None:  # type: ignore[no-untyped-def]
+    """Replay `plan` as an MPE lower zone would: channel 1's bend applies to every note.
+
+    Each note must start with its own bend already set on its channel, no bend may change on
+    a channel while one of its notes sounds, and channel 1 must be centred whenever any note
+    on another channel sounds (#193)."""
+    want: dict[tuple[int, int], int] = {}
+    for nt in notes:
+        key, cents = freq_to_key(nt.freq)
+        b = 8192 if abs(cents) <= TOLERANCE_CENTS else _bend_value(cents)
+        want[(int(nt.start * sr), key)] = b
+    bend = [8192] * 16
+    sounding: dict[tuple[int, int], int] = {}  # (ch, key) -> bend at note-on
+    for m in plan.messages:
+        st, ch = m.data[0] & 0xF0, m.data[0] & 0x0F
+        if st == 0x90:
+            assert bend[ch] == want[(m.frame, m.data[1])], (m.frame, ch)
+            sounding[(ch, m.data[1])] = bend[ch]
+            if ch != 0:
+                assert bend[0] == 8192, f"channel 1 bent while member note starts at {m.frame}"
+        elif st == 0x80:
+            sounding.pop((ch, m.data[1]), None)
+        elif st == 0xE0:
+            value = m.data[1] | m.data[2] << 7
+            assert not any(c == ch for c, _ in sounding), f"bend under a sounding note, ch {ch}"
+            if ch == 0 and value != 8192:
+                assert not any(c != 0 for c, _ in sounding), "channel 1 bent over member notes"
+            bend[ch] = value
+
+
+def test_mpe_lone_microtonal_note_never_bends_the_master_channel() -> None:
+    """#193: a lone microtonal note followed by overlapping ones. Channel 1 is the MPE
+    lower-zone master; a bend left on it would detune the member notes sounding later."""
+    notes = [
+        NoteSpec(0.0, 0.4, Q, 1),  # lone microtonal note
+        NoteSpec(0.5, 1.0, 440.0 * 2 ** (3.3 / 12), 1),  # overlapping microtonal notes
+        NoteSpec(0.5, 1.0, 440.0 * 2 ** (7.25 / 12), 1),
+        NoteSpec(0.5, 1.0, 440.0, 1),  # 12-EDO note on channel 1
+        NoteSpec(1.6, 0.3, 440.0 * 2 ** (-4.4 / 12), 1),  # another lone microtonal note
+    ]
+    plan = plan_midi(notes, 1000, 2000)
+    assert 0 not in _chs(plan, 0xE0) and 0 not in _chs(plan, 0xB0)  # no bend, no RPN on ch 1
+    ons = [(m.frame, m.data[0] & 0x0F) for m in plan.messages if m.data[0] & 0xF0 == 0x90]
+    assert all(ch != 0 for f, ch in ons if f in (0, 1600))  # lone notes on member channels
+    assert plan.microtonal_notes == 4 and plan.overlapping_bent_notes == 2
+    assert 1 in plan.channels_used and 10 not in plan.channels_used
+    _check_bends(plan, notes, 1000)
+
+
+def test_mpe_bends_are_set_before_note_on_and_never_disturbed() -> None:
+    """Many overlapping and lone microtonal notes, including voice stealing pressure."""
+    notes = [NoteSpec(0.1 * i, 0.25, 300.0 * 2 ** ((i * 1.37) / 12), 1) for i in range(40)]
+    notes += [NoteSpec(5.0 + i, 0.5, 500.0 * 2 ** ((i + 0.3) / 12), 1) for i in range(3)]
+    plan = plan_midi(notes, 100, 900)
+    assert plan.overlapping_bent_notes > 0 and 0 not in _chs(plan, 0xE0)
+    assert plan.stolen_voices == 0
+    _check_bends(plan, notes, 100)
+
+
+def test_single_channel_plan_is_unchanged_when_overlaps_are_12edo() -> None:
+    """Without any overlapping microtonal note the plan stays on channel 1 (single-channel
+    and omni instruments): the lone microtonal note is bent there and reset before the next
+    note, exactly as before #193."""
+    notes = [NoteSpec(0, 0.4, Q, 1)] + [NoteSpec(0.5, 1, f, 1) for f in (440.0, 554.3653)]
+    plan = plan_midi(notes, 1000, 2000)
+    assert plan.channels_used == [1] and plan.overlapping_bent_notes == 0
+    bends = [(m.frame, m.data) for m in plan.messages if m.data[0] & 0xF0 == 0xE0]
+    assert [f for f, _ in bends] == [0, 500] and bends[1][1] == bytes([0xE0, 0x00, 0x40])
+    _check_bends(plan, notes, 1000)
 
 
 def test_overlapping_microtonal_note_gets_its_own_channel() -> None:

@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from .collector import CollectorConfig, collect, status, store_file, verify_store
+from .collector import CollectorConfig, _signals, collect, status, store_file, verify_store
 from .storage import CollectorStopped, StorageGuard, open_db
 from .verify import CorruptFile
 
@@ -94,8 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        outcome = store_file(guard, con, rows[0]["id"], args.path, "imported")
-    except (CorruptFile, CollectorStopped, OSError) as exc:
+        with _signals():  # SIGINT/SIGTERM: stop at the next checkpoint, releasing the lock
+            outcome = store_file(guard, con, rows[0]["id"], args.path, "imported")
+    except CollectorStopped as exc:  # storage became unusable, lock busy or stop requested
+        return _storage_error(args.root, exc)
+    except (CorruptFile, OSError) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 1
     print(outcome)

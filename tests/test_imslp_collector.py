@@ -1097,3 +1097,146 @@ def test_quarantine_without_rename_excl_never_overwrites(
     with pytest.raises(FileNotFoundError):  # blob already gone: no empty placeholder left
         collector_mod._quarantine(tmp_path, blob)
     assert sorted(p.name for p in qdir.iterdir()) == [taken.name, moved.name]
+
+
+def test_marker_removed_if_writing_it_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / collector_mod.STORE_LOCK_MARKER
+    real_fdopen = os.fdopen
+
+    class Boom:
+        def __init__(self, exc: BaseException) -> None:
+            self.exc = exc
+
+        def __call__(self, fd: int, mode: str) -> object:
+            f = real_fdopen(fd, mode)
+            exc = self.exc
+
+            def write(_: str) -> int:
+                raise exc
+
+            f.write = write  # type: ignore[method-assign]
+            return f
+
+    for exc in (OSError(errno.ENOSPC, "No space left"), KeyboardInterrupt()):
+        monkeypatch.setattr(collector_mod.os, "fdopen", Boom(exc))
+        with pytest.raises(type(exc)):
+            collector_mod._acquire_marker(marker, 0.0, 0.0, lambda s: None)
+        assert not marker.exists()  # never left behind to block later runs
+    monkeypatch.setattr(collector_mod.os, "fdopen", real_fdopen)
+    collector_mod._acquire_marker(marker, 0.0, 0.0, lambda s: None)
+    assert marker.read_text().startswith(f"pid {os.getpid()} at ")
+
+
+def test_stale_marker_error_shows_its_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(collector_mod.fcntl, "flock", _no_flock)
+    (tmp_path / collector_mod.STORE_LOCK_MARKER).write_text(
+        "pid 4242 at 2026-01-01T00:00:00+00:00\n"
+    )
+    with pytest.raises(CollectorStopped, match=r"written by pid 4242 at 2026-01-01T00:00:00"):
+        with collector_mod._store_lock(tmp_path, wait_s=0.0):
+            pass
+
+
+def _no_flock(fd: int, op: int) -> None:
+    raise OSError(errno.ENOTSUP, "Operation not supported")
+
+
+@pytest.mark.parametrize("flock", [True, False], ids=["flock", "marker"])
+def test_stop_request_ends_the_lock_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flock: bool
+) -> None:
+    if not flock:
+        monkeypatch.setattr(collector_mod.fcntl, "flock", _no_flock)
+    slept: list[float] = []
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):
+        monkeypatch.setattr(collector_mod._Stop, "requested", True)
+        with pytest.raises(CollectorStopped):  # long wait allowed, but a stop ends it at once
+            with collector_mod._store_lock(tmp_path, wait_s=1e9, sleep=slept.append):
+                pass
+    assert slept == []
+
+
+@pytest.mark.parametrize("flock", [True, False], ids=["flock", "marker"])
+def test_store_lock_released_when_body_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flock: bool
+) -> None:
+    if not flock:
+        monkeypatch.setattr(collector_mod.fcntl, "flock", _no_flock)
+    with pytest.raises(RuntimeError, match="boom"):
+        with collector_mod._store_lock(tmp_path, wait_s=0.0):
+            raise RuntimeError("boom")
+    assert not (tmp_path / collector_mod.STORE_LOCK_MARKER).exists()
+    with collector_mod._store_lock(tmp_path, wait_s=0.0):  # free again
+        pass
+
+
+def _cli_import_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[StorageGuard, list[str]]:
+    g, con, fid, src = _file_row(tmp_path)
+    con.close()
+    monkeypatch.setattr(imslp_cli, "StorageGuard", lambda root: g)
+    return g, ["--root", "/Volumes/X/IMSLP", "import-file", str(src), "--file-name", "x.pdf"]
+
+
+def test_cli_import_storage_lost_mid_run_is_exit_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    g, argv = _cli_import_setup(tmp_path, monkeypatch)
+    checks = [0]
+    real_check = g.check
+
+    def check(incoming_bytes: int = 0) -> int:
+        checks[0] += 1
+        if checks[0] > 1:  # the start-up check passes; the volume is gone at the checkpoint
+            raise CollectorStopped("volume not mounted: /Volumes/X")
+        return real_check(incoming_bytes)
+
+    monkeypatch.setattr(g, "check", check)
+    assert imslp_cli.main(argv) == imslp_cli.EXIT_STORAGE
+    err = capsys.readouterr().err
+    assert "is not usable: volume not mounted" in err and "rejected" not in err
+    assert not _blob(tmp_path).exists()
+
+
+def test_cli_import_lock_timeout_is_exit_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, argv = _cli_import_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(collector_mod, "STORE_LOCK_WAIT_S", 0.0)
+    with collector_mod._store_lock(tmp_path):
+        assert imslp_cli.main(argv) == imslp_cli.EXIT_STORAGE
+    assert "another process is writing" in capsys.readouterr().err
+    assert imslp_cli.main(argv) == 0  # lock free: stored
+    assert capsys.readouterr().out.strip() == "stored"
+
+
+def test_cli_import_installs_stop_signal_handler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """SIGTERM during import-file is handled: it stops at the next checkpoint, exit 3."""
+    import signal
+
+    monkeypatch.setattr(collector_mod._Stop, "requested", False)  # restored after the test
+    _, argv = _cli_import_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(collector_mod.fcntl, "flock", _no_flock)
+    real_store = imslp_cli.store_file
+    handlers: list[object] = []
+
+    def store_then_signal(*a: object, **k: object) -> str:
+        handlers.append(signal.getsignal(signal.SIGTERM))
+        os.kill(os.getpid(), signal.SIGTERM)  # handled: sets the stop flag, no exit
+        return real_store(*a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(imslp_cli, "store_file", store_then_signal)
+    before = signal.getsignal(signal.SIGTERM)
+    assert imslp_cli.main(argv) == imslp_cli.EXIT_STORAGE
+    assert "stop requested" in capsys.readouterr().err
+    assert handlers and handlers[0] is not before  # _signals() was active
+    assert signal.getsignal(signal.SIGTERM) is before  # restored afterwards
+    assert not (tmp_path / collector_mod.STORE_LOCK_MARKER).exists()
+    assert not _blob(tmp_path).exists()

@@ -133,7 +133,10 @@ python -m musicascript.datasets.imslp --root ... import-file ~/Downloads/X.pdf -
 If the storage root is rejected (not under `/Volumes/<volume>`, an internal disk, diskutil
 cannot confirm the volume is external) or unavailable (not mounted, root missing, free space
 below the reserve), every command prints a one-line `error: storage root ... is not usable: ...`
-to stderr and exits with status 3, without a traceback.
+to stderr and exits with status 3, without a traceback. `import-file` does the same if storage
+becomes unusable while it runs, if the store lock stays busy, or if it is stopped by SIGINT/SIGTERM
+(it stops at the next checkpoint and releases the lock); a file that fails verification is
+`rejected: ...` with status 1.
 
 `import-file` rejects the file unless its size and SHA-1 match IMSLP's metadata and it passes a
 format check (PDF header and `%%EOF`, MIDI `MThd`, audio decodable to the last block via

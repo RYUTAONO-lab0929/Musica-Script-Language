@@ -585,8 +585,12 @@ def _store_lock(
     blob published after it looked. The lock is `flock()` on `<root>/store.lock`, which the
     kernel releases if the process dies. Where the volume does not support `flock()`, an
     `O_CREAT|O_EXCL` marker `<root>/store.lock.excl` is used instead; a crash can leave that
-    marker behind, and it then has to be removed by hand (the error says so). Waits up to
-    `wait_s` (default STORE_LOCK_WAIT_S), then raises CollectorStopped.
+    marker behind, and it then has to be removed by hand (the error says so and shows the pid
+    and time recorded in it). Waits up to `wait_s` (default STORE_LOCK_WAIT_S), or until a stop
+    signal is requested, then raises CollectorStopped.
+
+    Not re-entrant: a second `_store_lock` on the same root inside the first one (even in the
+    same process or thread) waits for the first and then raises CollectorStopped.
     """
     deadline = time.monotonic() + (STORE_LOCK_WAIT_S if wait_s is None else wait_s)
     poll_s = STORE_LOCK_POLL_S if poll_s is None else poll_s
@@ -640,14 +644,28 @@ def _acquire_marker(
         except FileExistsError:
             if _Stop.requested or time.monotonic() >= deadline:
                 raise CollectorStopped(
-                    f"store lock {marker} is held; if no other collector or import is running "
-                    "(e.g. after a crash), remove that file and retry"
+                    f"store lock {marker} is held ({_marker_owner(marker)}); if no other "
+                    "collector or import is running (e.g. after a crash), remove that file "
+                    "and retry"
                 ) from None
             sleep(poll_s)
             continue
-        with os.fdopen(fd, "w") as f:
-            f.write(f"pid {os.getpid()} at {now_iso()}\n")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(f"pid {os.getpid()} at {now_iso()}\n")
+        except BaseException:
+            marker.unlink(missing_ok=True)  # ours (O_EXCL succeeded): never leave it behind
+            raise
         return
+
+
+def _marker_owner(marker: Path) -> str:
+    """Who wrote the lock marker, as recorded in it (for the error message)."""
+    try:
+        text = marker.read_text(encoding="utf-8", errors="replace")[:200].strip()
+    except OSError as exc:
+        return f"owner unknown: {exc.strerror or exc}"
+    return f"written by {text}" if text else "empty marker"
 
 
 def _quarantine(root: Path, blob: Path) -> Path:

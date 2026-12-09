@@ -202,4 +202,8 @@ def load_ir(text: str) -> MusicIR:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise MigrationError(f"Music IR is not valid JSON: {e}") from e
+    except (ValueError, RecursionError) as e:
+        # #120: a number past Python's int digit limit (4300) raises a bare ValueError and
+        # deeply nested arrays/objects a RecursionError; both are invalid input, not crashes
+        raise MigrationError(f"Music IR is not valid JSON: {shorten(str(e))}") from e
     return MusicIR.model_validate(migrate(data))

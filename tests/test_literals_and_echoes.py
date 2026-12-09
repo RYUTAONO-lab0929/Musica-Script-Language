@@ -351,6 +351,28 @@ def test_overlong_schema_version_through_load_ir() -> None:
         load_ir(json.dumps({"schema_version": "1" * 5000 + ".0.0"}))
 
 
+@pytest.mark.parametrize("field", ["channels", "duration", "seed"])
+def test_load_ir_number_past_the_digit_limit_is_a_migration_error(field: str) -> None:
+    text = f'{{"schema_version": "0.5.0", "{field}": {"1" * 5000}}}'
+    with pytest.raises(MigrationError, match="Music IR is not valid JSON") as ei:
+        load_ir(text)
+    assert len(str(ei.value)) < 200 and "\n" not in str(ei.value)
+
+
+def test_load_ir_deep_nesting_is_a_migration_error() -> None:
+    # 100k one-byte brackets: ~200 kB of text, rejected by the JSON parser's recursion guard
+    with pytest.raises(MigrationError, match="Music IR is not valid JSON") as ei:
+        load_ir("[" * 100_000)
+    assert len(str(ei.value)) < 200
+
+
+def test_load_ir_keeps_the_decode_error_message() -> None:
+    with pytest.raises(MigrationError) as ei:
+        load_ir("{")
+    assert str(ei.value).startswith("Music IR is not valid JSON: Expecting property name")
+    assert "line 1 column 2 (char 1)" in str(ei.value)
+
+
 @pytest.mark.parametrize("version", ["².0.0", "0.٥.0", "0.5.0¹"])
 def test_non_ascii_digits_in_schema_version_are_unknown(version: str) -> None:
     # str.isdigit() accepts these; int() rejects '²' and would read '٥' as 5

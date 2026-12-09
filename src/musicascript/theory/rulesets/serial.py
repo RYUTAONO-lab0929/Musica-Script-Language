@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import math
 
+from musicascript.echo import shorten
 from musicascript.theory.core import Rule, Ruleset, TheoryError, Violation
 from musicascript.theory.posttonal import SERIAL_STYLES
 from musicascript.theory.serial import RowError, row_forms, validate_row
@@ -71,7 +72,7 @@ def _int_token(tok: str) -> int:
     try:
         return int(tok)
     except ValueError:
-        raise TheoryError(f"meta.row: bad pitch-class token {tok!r}") from None
+        raise TheoryError(f"meta.row: bad pitch-class token {shorten(repr(tok))}") from None
 
 
 # A hypothesis: (form label, notes of that form matched so far, first note of the statement).

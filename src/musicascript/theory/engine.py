@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR
 from musicascript.theory import rulesets
 from musicascript.theory.core import (
@@ -34,7 +35,7 @@ def check_scope(ir: MusicIR, ruleset: Ruleset) -> None:
     if ruleset.styles is not None and not style_in_scope(style, ruleset.styles):
         raise RulesetScopeError(
             f"ruleset {ruleset.name!r} is scoped to styles {sorted(ruleset.styles)}, "
-            f"but the piece declares style {style!r}{style_scope_hint(style)}"
+            f"but the piece declares style {shorten(repr(style))}{style_scope_hint(style)}"
         )
 
 

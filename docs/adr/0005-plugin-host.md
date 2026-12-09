@@ -136,12 +136,42 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    12-EDO notes at bend 8192 included, goes to a member channel (2–16, skipping the GM drum
    channel 10), which needs a multi-timbral or MPE-capable instrument. Channel 1 then
    carries no notes and no bend, because in MPE (lower zone) channel 1 is the zone master
-   and its bend would detune every member-channel note (#193, #205). With no free channel a
+   and its bend would detune every member-channel note (#193, #205). A microtonal note takes
+   a free member channel first. A 12-EDO note (bend 8192) also takes a free channel, one
+   per note, while more channels are free than a *reserve*; under that pressure it shares a
+   sounding channel at bend 8192, the one that ends last (#212). The reserve is the number
+   of distinct bends among the microtonal notes that are still to be placed and start
+   before the 12-EDO note ends. Those are the notes that could need a free channel
+   while the 12-EDO note holds one (later notes find it free again), and notes with one
+   bend can share with each other, so each bend counts once. A fixed reserve (say, always
+   keep 4 channels) was rejected: it would make a 12-EDO chord share channels even when no
+   microtonal note is near, and would still be too small for a dense microtonal cluster.
+   So a 12-EDO chord of up to 14 notes with no microtonal note starting during it gets one
+   channel per note. The reserve is a per-note heuristic: several long 12-EDO notes can
+   each pass it and together take channels that a later microtonal note needs, which then
+   steals a voice (a cut on every synth, not only on monophonic-member MPE synths). So
+   every multi-channel plan is made twice, spread as above and packed (12-EDO notes share
+   first, the policy before #212), and the spread plan is used only if it steals, drops
+   and shares no more notes than the packed one. A cut from stealing is never traded for
+   less sharing. A property test checks, against a frozen copy of the pre-#212 planner,
+   that no plan steals, drops or shares more than before, over three generators (the
+   fuzz generator, dense continuous starts, and bursts of large chords on a few frames).
+   Measured on 4 000 plans per generator and seed (seeds 212, 1, 2), shared notes fell
+   from about 10 700 to 1 000 (fuzz), 34 400 to 14 700 (dense) and 57 500 to 48 200
+   (bursts), with stolen and dropped notes equal or lower and no plan worse;
+   single-channel plans are byte-identical. With no free channel a microtonal
    note shares a channel already bent to the same value; otherwise a voice that started on
    an earlier frame is stolen (`stolen_voices`). A voice is never stolen on the frame it
    started, because its note-off would sort before its note-on and leave it hanging (#205);
    such a note is dropped instead, and a note repeating the same key, bend and start on one
    channel is merged into it. Both count as `dropped_notes` in the report, with a warning.
+   **Remaining caveat:** when notes do share a member channel, their pitch is right, but MPE
+   synths that play each member channel monophonically cut the earlier note when the next
+   one starts. The report counts
+   these notes as `shared_notes`, with a warning. `dropped_notes` and `shared_notes` are
+   recomputed by the parent from the deterministic plan; the worker's `dropped_notes` is
+   allow-listed and validated (a non-negative int below 10^9) like the other MIDI counts,
+   but never reported.
    Every note-on gets a note-off (notes still sounding at the end of the render end with
    it). RPN 0 sets the bend range (±2 semitones) on each bent channel before its
    first bend; instruments that ignore RPN 0 keep their own range (reported as an

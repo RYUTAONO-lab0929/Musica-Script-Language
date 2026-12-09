@@ -6,11 +6,17 @@
   in a private temporary job directory, with an allow-listed environment whose HOME, TMPDIR
   and XDG_* point into that directory;
 - on macOS it runs under `sandbox-exec` with a profile that denies file writes outside the
-  job directory and outbound IP networking (see ADR-0005 for exactly what is guaranteed);
+  job directory and outbound IP networking (see ADR-0005 for exactly what is guaranteed).
+  Before the first job a probe checks that `sandbox-exec` exists, runs and really blocks a
+  write outside the job directory; if not, every job fails with
+  `ConfinementUnavailableError` (never an unconfined run);
 - it gets its own process group, which is SIGKILLed on timeout (and after it exits), so
   helper processes cannot outlive it;
 - audio goes through float32 `.npy` files in the job directory; results come back as JSON
   (never pickle: the worker runs vendor code and is not trusted by the parent);
+- the worker exits with its process group if its parent dies (e.g. an API render job that
+  was cancelled or timed out), and a SIGALRM backstop ends it shortly after its timeout even
+  if vendor code holds the GIL;
 - the job directory is deleted afterwards.
 """
 
@@ -25,6 +31,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +42,7 @@ import numpy as np
 from musicascript.ir.models import ControlCurve, ParamValue
 
 from .base import (
+    ConfinementUnavailableError,
     ParamInfo,
     PluginBackend,
     PluginError,
@@ -53,6 +61,11 @@ BACKENDS = {
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 MAX_RESULT_JSON_BYTES = 16 * 1024 * 1024
 ENV_PASSTHROUGH = ("LANG", "LC_ALL", "LC_CTYPE")
+CONFINEMENT_PROBE_TIMEOUT_S = 10.0
+# Seconds the worker may outlive its job timeout before SIGALRM ends it (the parent normally
+# kills it at the timeout; this only matters when the parent is gone).
+WORKER_ALARM_GRACE_S = 30
+PLUGIN_WORKER_MAX_S = 600.0  # alarm basis when a job dir names no timeout
 
 
 @dataclass
@@ -204,9 +217,11 @@ def child_main(job_dir: str) -> None:
     """
     os.dup2(2, 1)
     d = Path(job_dir)
+    cfg = json.loads((d / "backend.json").read_text(encoding="utf-8"))
+    ref: str = cfg["ref"]
+    _guard_worker(float(cfg.get("timeout", PLUGIN_WORKER_MAX_S)))
     with (d / "job.pkl").open("rb") as f:
         job: Job = pickle.load(f)  # written by the parent for this worker
-    ref: str = json.loads((d / "backend.json").read_text(encoding="utf-8"))["ref"]
     if (d / "audio_in.npy").exists():
         job.audio = np.load(d / "audio_in.npy", allow_pickle=False)
     try:
@@ -221,6 +236,24 @@ def child_main(job_dir: str) -> None:
         _write_json(
             d / "result.json", {"status": "err", "type": "PluginUnavailableError", "msg": msg}
         )
+
+
+def _guard_worker(timeout: float) -> None:
+    """Never outlive the parent: if it dies (an API job cancelled or timed out kills its
+    render process, not this worker's own process group), kill this group, so the plugin
+    and its helpers stop too. SIGALRM (default action: terminate, delivered by the kernel even
+    while vendor code holds the GIL) is the backstop if the watchdog thread is starved."""
+    parent = os.getppid()
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    signal.alarm(max(1, int(timeout + 0.999)) + WORKER_ALARM_GRACE_S)
+
+    def watch() -> None:
+        while os.getppid() == parent:
+            time.sleep(0.25)
+        _kill_group(0)
+        os._exit(1)
+
+    threading.Thread(target=watch, name="parent-watchdog", daemon=True).start()
 
 
 def _sb_quote(p: str) -> str:
@@ -238,10 +271,70 @@ def sandbox_profile(job_dir: str) -> str:
 
 
 def _kill_group(pid: int) -> None:
+    """SIGKILL process group `pid` (0: the caller's own group)."""
     try:
         os.killpg(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+_probe_lock = threading.Lock()
+_probe_cache: dict[str, str | None] = {}  # sandbox-exec path -> None (works) or why not
+
+
+def _probe_confinement(tool: str) -> str | None:
+    """Run `tool` like a plugin job with a profile for a scratch job dir and check that it
+    (1) starts, (2) runs the confined command (a write inside the job dir appears) and
+    (3) blocks a write outside it. Returns None if all hold, else the reason."""
+    if not os.path.isfile(tool) or not os.access(tool, os.X_OK):
+        return "is not available"
+    with tempfile.TemporaryDirectory(prefix="musicascript-sandbox-probe-") as t:
+        job_dir, outside = Path(t) / "job", Path(t) / "outside"
+        job_dir.mkdir()
+        inside = job_dir / "inside"
+        cmd = [
+            tool,
+            "-p",
+            sandbox_profile(str(job_dir)),
+            "/usr/bin/touch",
+            str(inside),
+            str(outside),
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=job_dir,
+                env={"PATH": "/usr/bin:/bin"},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=CONFINEMENT_PROBE_TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return "did not respond"
+        except OSError as e:
+            return f"could not be started ({type(e).__name__})"
+        if outside.exists():
+            return "did not block a write outside the job directory"
+        if not inside.exists():
+            return f"did not run the confined command (exit {proc.returncode})"
+    return None
+
+
+def check_confinement(tool: str | None = None) -> None:
+    """Raise `ConfinementUnavailableError` unless `sandbox-exec` (default: SANDBOX_EXEC)
+    works; the probe runs once per path and process."""
+    tool = tool or SANDBOX_EXEC
+    with _probe_lock:
+        if tool not in _probe_cache:
+            _probe_cache[tool] = _probe_confinement(tool)
+        why = _probe_cache[tool]
+    if why is not None:
+        raise ConfinementUnavailableError(
+            f"write confinement (sandbox-exec) {why}; plugin jobs are refused rather than "
+            "run unconfined (see ADR-0005)"
+        )
 
 
 class SubprocessExecutor:
@@ -291,9 +384,9 @@ class SubprocessExecutor:
         cmd = [sys.executable, "-P", "-m", "musicascript.runtime.plugin.worker", str(d)]
         if not self.confine:
             return cmd
-        if not os.path.exists(SANDBOX_EXEC):
-            raise PluginUnavailableError("write confinement (sandbox-exec) is not available")
-        return [SANDBOX_EXEC, "-p", sandbox_profile(str(d)), *cmd]
+        tool = SANDBOX_EXEC
+        check_confinement(tool)
+        return [tool, "-p", sandbox_profile(str(d)), *cmd]
 
     def run(self, job: Job, timeout: float) -> JobResult:
         ref = self.backend_ref or BACKENDS[job.spec.format]
@@ -305,7 +398,9 @@ class SubprocessExecutor:
                 job_meta = Job(**{**job.__dict__, "audio": None})
             with (d / "job.pkl").open("wb") as f:
                 pickle.dump(job_meta, f)
-            (d / "backend.json").write_text(json.dumps({"ref": ref}), encoding="utf-8")
+            (d / "backend.json").write_text(
+                json.dumps({"ref": ref, "timeout": timeout}), encoding="utf-8"
+            )
             proc = subprocess.Popen(
                 self._cmd(d),
                 cwd=d,

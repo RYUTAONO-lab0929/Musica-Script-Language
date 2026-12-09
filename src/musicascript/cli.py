@@ -229,8 +229,7 @@ def main(argv: list[str] | None = None) -> int:
                     fallback=a.plugin_fallback,
                     stems=bool(a.stems),
                 )
-                for fb in list(res.report.get("fallbacks") or []):  # type: ignore[call-overload]
-                    print(f"warning: plugin fallback: {fb}", file=sys.stderr)
+                # fallbacks and plugin requirements are printed with the warnings below
             else:
                 res = render(ir, sr=a.sr, load_asset=_asset_loader(), stems=bool(a.stems))
             for w in list(res.report.get("warnings") or []):  # type: ignore[call-overload]

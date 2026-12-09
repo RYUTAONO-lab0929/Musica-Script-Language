@@ -43,9 +43,15 @@ def _watchdog(parent_pid: int, deadline: float) -> None:
 
 
 def run(
-    kind: str, job_dir: str, payload: dict[str, Any], parent_pid: int, timeout_s: float
+    kind: str,
+    job_dir: str,
+    payload: dict[str, Any],
+    parent_pid: int,
+    timeout_s: float,
+    plugin_host: dict[str, Any] | None = None,
 ) -> None:
-    """Child-process entry point."""
+    """Child-process entry point. `plugin_host` comes from the server settings (tests use
+    it for a fake plugin host), never from the request."""
     if hasattr(os, "setsid"):
         os.setsid()  # own process group: cancelling also stops a provider's subprocess
     # Backstop if the watchdog thread is starved: the kernel ends this process (SIG_DFL).
@@ -55,7 +61,10 @@ def run(
     threading.Thread(target=_watchdog, args=(parent_pid, deadline), daemon=True).start()
     out = Path(job_dir)
     try:
-        result = _render(out, payload) if kind == "render" else _compose(out, payload)
+        if kind == "render":
+            result = _render(out, payload, plugin_host)
+        else:
+            result = _compose(out, payload)
     except Exception as e:  # reported to the client as a failed job
         from musicascript.lang.diagnostics import MusicaError
 
@@ -67,11 +76,16 @@ def run(
     _write(out / RESULT, result)
 
 
-def _render(out: Path, payload: dict[str, Any]) -> dict[str, Any]:
+def _render(
+    out: Path, payload: dict[str, Any], plugin_host: dict[str, Any] | None = None
+) -> dict[str, Any]:
     from musicascript.analysis import analyze
     from musicascript.assets import load_asset
     from musicascript.ir import load_ir
     from musicascript.lang.compiler import compile_source
+    from musicascript.runtime.plugin import SubprocessExecutor, uses_plugins
+    from musicascript.runtime.plugin import render as plugin_render
+    from musicascript.runtime.plugin.renderer import Fallback
     from musicascript.runtime.standalone.renderer import export, render
 
     warnings: list[dict[str, object]] = []
@@ -83,7 +97,19 @@ def _render(out: Path, payload: dict[str, Any]) -> dict[str, Any]:
     else:
         ir = load_ir(payload["ir_json"])
     (out / "piece.ir.json").write_text(ir.to_json(), encoding="utf-8")
-    res = render(ir, sr=int(payload["sample_rate"]), load_asset=load_asset)
+    sr = int(payload["sample_rate"])
+    if uses_plugins(ir):
+        # Same path as `musica render`: every plugin job runs in a fresh worker process with
+        # an allow-listed env, a temp HOME, sandbox-exec write confinement on macOS (refused,
+        # never unconfined, if that does not work) and a per-plugin timeout (ADR-0005).
+        host = plugin_host or {}
+        executor = SubprocessExecutor(host.get("ref"), tuple(host.get("paths") or ()))
+        fallback: Fallback = (
+            "standalone" if payload.get("plugin_fallback") == "standalone" else "error"
+        )
+        res = plugin_render(ir, sr=sr, load_asset=load_asset, executor=executor, fallback=fallback)
+    else:
+        res = render(ir, sr=sr, load_asset=load_asset)
     export(res, out / "mix.wav", out / "stems")
     warnings += render_warning_dicts(res.report)
     return {"render": res.report, "analysis": analyze(res.mix, res.sr), "warnings": warnings}

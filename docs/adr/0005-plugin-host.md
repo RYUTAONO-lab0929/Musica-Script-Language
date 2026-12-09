@@ -1,6 +1,6 @@
 # ADR-0005: Plugin host for the VST3/AU runtime (`runtime/plugin`)
 
-Date: 2026-12-09 · Status: accepted (AU path measured on the development Mac under write confinement; VST3 path implemented but not yet exercised against a real VST3)
+Date: 2026-12-09 (updated for #48: HTTP API, sandbox-exec failure mode, MPE requirement) · Status: accepted (AU path measured on the development Mac under write confinement; VST3 path implemented but not yet exercised against a real VST3)
 
 ## Context
 
@@ -55,7 +55,13 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
      `/dev/null`) and denies outbound IP networking. A plugin that tries to save settings
      or presets elsewhere gets "operation not permitted" (it may then fail; that is
      reported as unavailable). Reads are not restricted. `sandbox-exec` is deprecated by
-     Apple; if it is missing, plugin jobs fail rather than run unconfined.
+     Apple; see 8. for what happens if it disappears or stops working (plugin jobs are
+     refused, never run unconfined).
+   - **Parent death (#48):** the worker watches its parent and, if the parent dies (e.g. an
+     HTTP API render job that was cancelled or timed out is SIGKILLed with its own process
+     group, which does not include the worker's new session), SIGKILLs its own process
+     group. A SIGALRM set to the job timeout + 30 s ends the worker even if vendor code
+     holds the GIL and starves the watchdog thread.
    - **What the confinement does NOT cover (macOS):**
      - *Out-of-process AUv3.* The AU host asks for in-process loading
        (`kAudioComponentInstantiation_LoadInProcess`). AUv2 plugins always load in-process.
@@ -87,7 +93,49 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    `MUSICASCRIPT_HOME`), and IR params/curves that the plugin did not report, or values
    outside the reported range, are compile-like errors (no fallback).
 7. **Unavailable ≠ silent.** Default: fail with a diagnostic. `--plugin-fallback standalone`
-   substitutes `synth.sine` / bypasses the effect and lists each substitution in the report.
+   substitutes `synth.sine` / bypasses the effect and lists each substitution in the report
+   (`fallbacks`) and, since #48, as a line in `warnings`. Overlapping microtonal notes (see 5.)
+   add `requires: "multitimbral or MPE-capable instrument"` to the instrument's report entry
+   and a warning that names the channels used; a single-channel instrument would otherwise
+   play them at the wrong pitch without any sign in the report.
+8. **`sandbox-exec` deprecation (#48).**
+   *Risk.* `/usr/bin/sandbox-exec` and the SBPL profile language have been marked deprecated
+   in the man page since macOS 10.12 (Sierra) and are undocumented as an API. Apple still
+   ships it (it is present and working on the development Mac, Darwin 25.6) and uses SBPL
+   internally, but a future macOS could remove the binary, make `sandbox_init` refuse
+   custom profiles, or silently ignore rules. The last case is the dangerous one: a plugin
+   would run believing it is confined.
+   *Alternatives evaluated:*
+
+   | Option | What it would take | Verdict |
+   |---|---|---|
+   | **App Sandbox helper** (a small signed helper app / XPC service with `com.apple.security.app-sandbox`) | An Xcode/Swift (or ObjC) build, code signing with entitlements, and a container per helper. The container redirects `HOME` and blocks writes outside it, which is what we want, but out-of-process AUv3 and `cfprefsd` gaps stay the same; ad-hoc signing works locally, distribution needs a Developer ID (paid). AU plugins loaded into a sandboxed host also need `com.apple.security.temporary-exception.*` entitlements for many vendors. | Best long-term replacement for AU on macOS; not done now (no build toolchain in the project, no new dependencies). Tracked as follow-up. |
+   | **Separate macOS user account** for the worker | `sudo`/admin setup on every machine, a launchd helper to switch users. Plugin licences are usually per user, so plugins would not be authorized. | Rejected: needs admin rights, breaks licensed plugins. |
+   | **Endpoint Security / system extension** | Apple-granted entitlement, notarized system extension. | Rejected: far beyond a local tool. |
+   | **Linux namespaces / Landlock / containers** | Works on Linux only; AU does not exist there and most commercial VST3s are macOS/Windows. | Not applicable to the macOS hosts; Linux keeps env/HOME redirection only (documented above). |
+   | **Environment/HOME redirection only** (what other platforms get) | Already in place. | Not sufficient on its own: a plugin can write to absolute paths. Used only where it is documented as the mode (`plugin_isolation` says so). |
+
+   *Failure mode (implemented).* Before the first plugin job on macOS, `executor.check_confinement`
+   runs a probe through `sandbox-exec` with the same profile shape for a scratch job dir: the
+   probe touches one file inside and one outside the job dir. Confinement is accepted only if
+   the inside file exists (the confined command really ran) **and** the outside file does not
+   (the write rule is enforced). Missing binary, non-zero failure, a hang (> 10 s), or a
+   profile that is silently ignored all raise `ConfinementUnavailableError` (a
+   `PluginUnavailableError`) with the reason; the probe result is cached per process. The
+   plugin worker is then never started. With the default `fallback="error"` the render fails
+   with that message; with `--plugin-fallback standalone` (CLI) / `plugin_fallback:
+   "standalone"` (HTTP API) the plugin is replaced/bypassed and the substitution is reported.
+   There is no switch to run plugins unconfined on macOS. Tests cover all three broken cases
+   with a stand-in binary (`tests/test_plugin_hardening.py`).
+9. **HTTP API (#48).** Render jobs whose IR uses `plugin.*` devices are rendered by this
+   runtime inside the job's process with the same `SubprocessExecutor` as `musica render`
+   (fresh worker per plugin job, allow-listed env, temp HOME, `sandbox-exec` on macOS,
+   per-plugin timeout, parent-death kill). The request may choose `plugin_fallback`
+   (`error` default, or `standalone`); it can never choose the host backend or disable
+   confinement (unknown fields are rejected). `Settings.plugin_host_ref` exists so tests can
+   use a fake host; it is server configuration, not request data. Fallbacks and the MPE
+   requirement appear in `result.render.fallbacks` / `plugins` and in
+   `result.render.warnings`, which the Studio job panel already lists.
 
 ## Consequences
 

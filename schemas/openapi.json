@@ -108,6 +108,15 @@
             ],
             "title": "Ir"
           },
+          "plugin_fallback": {
+            "default": "error",
+            "enum": [
+              "error",
+              "standalone"
+            ],
+            "title": "Plugin Fallback",
+            "type": "string"
+          },
           "sample_rate": {
             "default": 48000,
             "enum": [

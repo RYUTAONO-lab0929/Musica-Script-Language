@@ -28,7 +28,7 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | `speakers` | `SpeakerLayout` \| null | 0.3.0: loudspeaker layout, one speaker per output channel (see Spatial) |
 | `form` | `SectionSpan[]` | 0.5.0: played section instances in time order (see Form); empty = no form |
 | `meter` | (n, d) \| null | informational; not required |
-| `tempo` | `TempoSegment[]` | beat↔time map used at compile time; kept for export (MIDI/MusicXML/Ableton) |
+| `tempo` | `TempoSegment[]` | beat↔time map used at compile time; kept for export (MIDI/MusicXML/Ableton); see Tempo map |
 | `tuning` | `Tuning` | `edo` / `ratios` / `cents`, `reference_hz`, `tonic_hz`, `steps` |
 | `instruments` | `DeviceDef[]` | `{id, kind, params}`; kind e.g. `synth.fm`, `sampler`, `plugin.<registry id>` |
 | `buses` | `Bus[]` | `{id, effects: DeviceDef[], gain_db, controls: ControlCurve[]}` — DSP graph v0.1 is track → bus chain → master |
@@ -36,6 +36,29 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | `provenance` | `Provenance` | compiler id, sha256 of source, profile, notes |
 
 `plugin.<registry id>` devices (track instruments and bus effects) are rendered by `runtime.plugin` (ADR-0005). Their `params` keys must be keys the real plugin reported at run time (recorded only in the local registry); values must lie inside the reported range. `component` (string) is reserved: it picks one AU component / VST3 sub-plugin of a bundle. Track control curves whose `target` is a plugin parameter key become continuous plugin automation.
+
+## Tempo map
+
+`tempo` is how beat-based adapters (MIDI, MusicXML, MEI, a future Ableton exporter) recover metric positions from
+the absolute seconds of the events; runtimes do not need it. `TempoSegment = {start_beat, start_time, bpm, bpm_end,
+end_beat}`. Every adapter reads it by the same rule, implemented once in
+[`export/timing.py`](../src/musicascript/export/timing.py) (`TempoReader`):
+
+- Segments are taken in order of `start_beat` (of two with the same `start_beat`, the later in the list). A
+  segment governs from its `start_beat` up to the next segment's `start_beat` (the last one, indefinitely). Its
+  `start_beat` / `start_time` pair is authoritative: the next segment takes over at its own `start_beat` and
+  `start_time`, whatever the previous curve would have reached.
+- `bpm == bpm_end`: constant tempo; `end_beat` is ignored.
+- `bpm != bpm_end`: tempo ramps linearly **in beats** from `bpm` at `start_beat` to `bpm_end` at `end_beat` (or, when
+  `end_beat` is null, at the next segment's `start_beat`), then holds `bpm_end` until the next segment. Seconds within
+  the ramp follow the closed form `t = 60 / k · ln((bpm + k·x) / bpm)`, with `k = (bpm_end − bpm) / ramp length`
+  and `x` beats into the segment (the same formula the compiler uses).
+- **Overlapping ramp** (`end_beat` past the next segment's `start_beat`): the ramp keeps its slope (defined by
+  `end_beat`) and is cut where the next segment starts; `bpm_end` is never reached. Adapters warn about it. Such a map
+  is valid IR (the compiler does not produce one; hand-written or generated IR may).
+- A ramp with no usable end (`end_beat` ≤ `start_beat`, or `end_beat` null on the last segment) is held at `bpm`,
+  with a warning.
+- An empty `tempo` is read as 120 bpm from beat 0, with a warning.
 
 ## Events (discriminated by `kind`)
 

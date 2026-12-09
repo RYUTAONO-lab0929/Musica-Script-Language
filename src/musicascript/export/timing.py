@@ -6,7 +6,9 @@ and runs at `bpm`; if `bpm_end` differs it ramps linearly *in beats* from `bpm` 
 over `[start_beat, end_beat]` (closed form, same as the compiler), then stays at `bpm_end`
 until the next segment. A ramp that is defined past the next segment's start keeps its
 slope and is cut there (with a warning): the next segment always takes over at its own
-`start_beat` / `start_time`.
+`start_beat` / `start_time`. These rules are the IR's definition of the tempo map
+(docs/MUSIC_IR_SPEC.md, "Tempo map"); every beat-based adapter reads the map through this
+module so that they all agree.
 
 Exporters treat one IR beat as one quarter note (the MIDI tempo unit). The language does not
 define a beat's written value; the export report states this assumption.

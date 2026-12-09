@@ -105,6 +105,12 @@ def _partial_warning(ir: MusicIR) -> str | None:
 
 
 def _prepare_outdir(outdir: Path) -> None:
+    # Like the files inside it, the output directory itself is never reached through a link:
+    # a symlink there could send the export anywhere the link points.
+    if outdir.is_symlink():
+        raise ExportError(
+            f"output directory {outdir.name!r} is a symbolic link; give the real path"
+        )
     if outdir.exists() and not outdir.is_dir():
         raise ExportError(f"output path {outdir.name!r} exists and is not a directory")
     try:
@@ -123,7 +129,8 @@ def export_ir(
 ) -> ExportOutcome:
     """Write the requested formats into `outdir` and return what happened per format.
 
-    Raises `ExportError` for an invalid request or an unusable output directory. A file
+    Raises `ExportError` for an invalid request or an unusable output directory (including one
+    that is itself a symbolic link; links in its parent path are not checked). A file
     that cannot be written (e.g. the target is a symlink, which is never followed) makes that
     format `failed`; the other formats are still exported.
     """

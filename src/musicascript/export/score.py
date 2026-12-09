@@ -8,11 +8,15 @@ From IR note events (seconds) to measures/voices of written note values:
   largest shift in beats. Tuplets are not written.
 - Notes with the same quantised onset and end form a chord; overlapping chords go to
   separate voices (greedy, first voice that is free).
-- Notes are split at barlines and into dotted/undotted values from whole to 32nd, tied.
-  The split is greedy (largest value first) and ignores the metre's beat grouping: in 6/8 a
-  note from the 2nd to the 5th eighth is written as a dotted quarter, not as two tied
-  values that show the middle of the bar. The result is a correct duration, not
-  engraving-quality rhythm spelling.
+- Notes and rests are split at barlines and then spelled against the metre's beats
+  (`spell_span`): compound metres (6/8, 9/8, 12/8, 6/4, ...) beat in dotted values, other
+  metres in their denominator. A value that starts off the beat is tied at the next beat, so
+  the beat stays visible (in 6/8 a note from the 2nd to the 5th eighth is a quarter tied to
+  an eighth, not a dotted quarter across the middle of the bar); whole beats are joined into
+  one value where one exists; and in metres of four or more beats (4/4, 12/8, ...) only a
+  value starting on the downbeat may cross the middle of the bar. Values come from whole to
+  32nd, dotted or not, tied. Irregular groupings (5/8 as 2+3, ...) are not inferred: such
+  metres beat in their denominator.
 - `meter` comes from the IR; without one (or with a denominator that is not 1..32 and a power
   of two) 4/4 is used as a notational frame and that is reported.
 - Pitches keep their exact deviation from the 12-semitone grid as a fractional alteration
@@ -112,13 +116,55 @@ def _meter(ir: MusicIR, warnings: list[str]) -> tuple[int, int]:
 
 
 def decompose(units: int) -> list[tuple[int, str, int]]:
-    """Greedy split of a duration into note values (no metric grouping; see module doc)."""
+    """Greedy split of a duration into note values, largest first (no metric context)."""
     out: list[tuple[int, str, int]] = []
     while units > 0:
         v = next(nv for nv in NOTE_VALUES if nv[0] <= units)
         out.append(v)
         units -= v[0]
     return out
+
+
+_VALUE_UNITS = {nv[0] for nv in NOTE_VALUES}
+
+
+def beat_units(meter: tuple[int, int]) -> int:
+    """Grid units of one beat: dotted in compound metres (numerator a multiple of 3, > 3)."""
+    n, d = meter
+    unit = DIV * 4 // d
+    return 3 * unit if n % 3 == 0 and n > 3 else unit
+
+
+def spell_span(a: int, b: int, meter: tuple[int, int]) -> list[tuple[int, str, int]]:
+    """Note values for the span `[a, b)` of one measure (offsets from its start, grid units).
+
+    Splits at the beats of `meter` (see the module doc): an off-beat start runs to the next
+    beat, an off-beat end starts at the last beat before it, and the whole beats between are
+    joined into the largest single values that do not cross the middle of a bar of four or
+    more beats (unless they start on the downbeat). The values add up to `b - a` exactly.
+    """
+    beat = beat_units(meter)
+    n_beats = meter[0] * DIV * 4 // meter[1] // beat
+    half = n_beats // 2 * beat if n_beats >= 4 and n_beats % 2 == 0 else None
+    first = -(-a // beat) * beat  # first beat at or after a
+    last = b // beat * beat  # last beat at or before b
+    if first >= last:  # inside one beat (or crossing one beat boundary without a whole beat)
+        if a // beat == (b - 1) // beat:
+            return decompose(b - a)
+        return decompose(first - a) + decompose(b - first)
+    out = decompose(first - a)
+    pos = first
+    while pos < last:
+        joinable = [
+            e
+            for e in range(pos + beat, last + 1, beat)
+            if e - pos in _VALUE_UNITS and (half is None or pos == 0 or not pos < half < e)
+        ]
+        # a beat with no single value of its own (e.g. 6/1) is still split exactly below
+        end = max(joinable, default=pos + beat)
+        out += decompose(end - pos)
+        pos = end
+    return out + decompose(b - last)
 
 
 def build_score(ir: MusicIR) -> Score:
@@ -178,7 +224,7 @@ def build_score(ir: MusicIR) -> Score:
             for k in range(n_measures)
         ]
         for vi, segs in enumerate(voices):
-            _layout_voice(vi, segs, measures, mu, n_measures * mu)
+            _layout_voice(vi, segs, measures, mu, n_measures * mu, meter)
         midis.sort()
         clef = ("F", 4) if midis[len(midis) // 2] < 60 else ("G", 2)
         parts.append(Part(pid, clef, measures, len(voices)))
@@ -229,6 +275,7 @@ def _layout_voice(
     measures: list[Measure],
     mu: int,
     total: int,
+    meter: tuple[int, int],
 ) -> None:
     timeline: list[tuple[int, int, list[Spelling]]] = []
     pos = 0
@@ -249,7 +296,7 @@ def _layout_voice(
             pieces.append((k, a, b))
             a = b
         for pi, (k, a, b) in enumerate(pieces):
-            vals = decompose(b - a)
+            vals = spell_span(a - k * mu, b - k * mu, meter)
             for vj, (units, typ, dots) in enumerate(vals):
                 first = pi == 0 and vj == 0
                 last = pi == len(pieces) - 1 and vj == len(vals) - 1

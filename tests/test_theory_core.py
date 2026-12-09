@@ -269,7 +269,8 @@ def test_theory_does_not_import_lang_or_runtime() -> None:
         for m in _imported_modules(f, src):
             parts = m.split(".")
             if parts[0] == "musicascript" and len(parts) > 1:
-                assert parts[1] in {"ir", "tuning", "theory"}, f"{f.name} imports {m}"
+                # `echo` (#124) is a dependency-free leaf shared with `ir` (message shortening)
+                assert parts[1] in {"ir", "tuning", "theory", "echo"}, f"{f.name} imports {m}"
 
 
 def test_layering_checker_catches_indirect_forms(tmp_path: Path) -> None:

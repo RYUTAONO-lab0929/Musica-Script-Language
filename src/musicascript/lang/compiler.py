@@ -565,10 +565,22 @@ def _plain(v: A.Value) -> IR.ParamValue | None:
 
 def _meta_value(key: str, v: A.Value, ctx: _Ctx) -> IR.MetaValue | None:
     """A meta entry as IR data. A list keeps its numbers (`range: [40, 2000]`) or its
-    strings / names (`style: ["baroque", "serial"]`, IR 0.6.0); mixing both is MS214.
-    Other item kinds (notes, expressions) are left out, as before."""
+    strings / names (`style: ["baroque", "serial"]`, IR 0.6.0); mixing both is MS214, and so
+    is any other item kind (a nested list, an expression, a note value, a call), which the IR
+    cannot hold (#124: such items used to be dropped silently)."""
     if not isinstance(v, A.ListValue):
         return _plain(v)
+    bad = [x for x in v.items if not isinstance(x, A.Number | A.Quantity | A.String | A.NameRef)]
+    for x in bad:
+        ctx.err(
+            "MS214",
+            f"meta {shorten(key)}: a list item must be a number, a string or a name, "
+            f"not {_meta_item_kind(x)}",
+            x.span if x.span != (0, 0) else v.span,
+            'write the item as a string, e.g. style: ["C4"]',
+        )
+    if bad:
+        return None
     nums = [float(x.value) for x in v.items if isinstance(x, A.Number | A.Quantity)]
     texts = [
         x.value if isinstance(x, A.String) else x.name
@@ -584,6 +596,23 @@ def _meta_value(key: str, v: A.Value, ctx: _Ctx) -> IR.MetaValue | None:
         )
         return None
     return texts if texts else nums
+
+
+def _meta_item_kind(x: A.Value) -> str:
+    """A short description of an unsupported meta list item for MS214 (user text shortened)."""
+    if isinstance(x, A.ListValue):
+        return "a nested list"
+    if isinstance(x, A.NotePitch):
+        return f"the note value {shorten(x.name)}"
+    if isinstance(x, A.BinOp):
+        return f"an expression ('{shorten(x.op)}')"
+    if isinstance(x, A.IfExpr):
+        return "an if expression"
+    if isinstance(x, A.Call):
+        return f"a call to {shorten(x.func)}"
+    if isinstance(x, A.Seq):
+        return "a seq"
+    return "this kind of value"
 
 
 def _device(dev_id: str, call: A.Call, ctx: _Ctx, instrument: bool) -> IR.DeviceDef | None:

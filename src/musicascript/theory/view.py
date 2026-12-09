@@ -21,6 +21,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR, NoteEvent, Tuning
 from musicascript.theory.core import Location, TheoryError
 from musicascript.tuning import parse_note
@@ -130,7 +131,8 @@ class ScoreView:
         self.reference_problem: str | None = None
         if self.tuning_key == "edo12" and parse_reference_label(ir.tuning.reference_label) is None:
             self.reference_problem = (
-                f"tuning.reference_label {ir.tuning.reference_label!r} is not a note name "
+                f"tuning.reference_label {shorten(repr(ir.tuning.reference_label))} "
+                "is not a note name "
                 "(expected e.g. 'A4', 'C4', 'Bb3'); 12-EDO note names and pitch classes "
                 f"assume reference_hz ({ir.tuning.reference_hz:g} Hz) is A4"
             )

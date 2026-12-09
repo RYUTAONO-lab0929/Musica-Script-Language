@@ -40,6 +40,7 @@ from collections.abc import Iterable, Sequence
 from itertools import combinations
 from typing import Literal
 
+from musicascript.echo import shorten
 from musicascript.theory.core import TheoryError
 from musicascript.theory.view import GRID_TOLERANCE_CENTS, NoteView
 
@@ -61,14 +62,15 @@ def as_pc(value: object, modulus: int = 12) -> int:
     else (fractional values, bools, strings) raises `OffGridError` / `TheoryError`.
     """
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
-        raise TheoryError(f"pitch class must be a number, got {value!r}")
+        raise TheoryError(f"pitch class must be a number, got {shorten(repr(value))}")
     if isinstance(value, numbers.Integral):
         return int(value) % modulus
     f = float(value)
     if not f.is_integer():
         raise OffGridError(
-            f"{value!r} is not an integer step of {modulus}-EDO; off-grid pitches are not "
-            "rounded. Analyse microtonal material with an explicit modulus on integer steps."
+            f"{shorten(repr(value))} is not an integer step of {modulus}-EDO; off-grid "
+            "pitches are not rounded. Analyse microtonal material with an explicit modulus "
+            "on integer steps."
         )
     return int(f) % modulus
 

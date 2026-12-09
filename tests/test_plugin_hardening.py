@@ -592,6 +592,100 @@ def test_12edo_notes_share_only_under_pressure() -> None:
     _check_bends(plan, notes, 100, 300)
 
 
+def _replayed_shared(plan) -> int:  # type: ignore[no-untyped-def]
+    """Note-ons sent while another note sounds on their channel, replayed from the wire."""
+    sounding: Counter[int] = Counter()
+    keys: set[tuple[int, int]] = set()
+    count = 0
+    for m in plan.messages:
+        st, ch, key = m.data[0] & 0xF0, m.data[0] & 0x0F, m.data[1]
+        if st == 0x90:
+            count += sounding[ch] > 0
+            sounding[ch] += 1
+            keys.add((ch, key))
+        elif st == 0x80 and (ch, key) in keys:
+            keys.discard((ch, key))
+            sounding[ch] -= 1
+    return count
+
+
+def test_shared_notes_ignore_a_voice_retriggered_on_the_same_frame() -> None:
+    """#212 review: key 62 sounds alone on the only channel left at bend 8192; at 0.5 s key
+    60 joins it, then key 62 restarts and ends the old 62 on that frame. On the wire the old
+    62 ends first, so only the new 62 starts beside a sounding note: 1 shared note, not 2."""
+    k = len(EXTRA_CHANNELS)
+    notes = [NoteSpec(0.0, 2.0, _cents(880 * 2 ** (i / 12), 3 + 3 * i), 1) for i in range(k - 1)]
+    notes += [NoteSpec(0.0, 2.0, 293.6648, 1)]  # key 62
+    notes += [NoteSpec(0.5, 1.0, 261.6256, 1), NoteSpec(0.5, 1.0, 293.6648, 1)]  # 60, 62
+    plan = plan_midi(notes, 100, 300)
+    assert plan.retriggered_notes == 1 and plan.stolen_voices == plan.dropped_notes == 0
+    assert plan.shared_notes == _replayed_shared(plan) == 1
+    _check_bends(plan, notes, 100, 300)
+
+
+def _dense_notes(rng: random.Random) -> list[NoteSpec]:
+    """Many long overlapping notes at continuous start times (no bursts on one frame)."""
+    notes = []
+    for _ in range(rng.randint(8, 30)):
+        cents = rng.choice([0.0, 0.0, 0.0, 12.0, -25.0, rng.uniform(-49, 49)])
+        freq = 440 * 2 ** ((rng.randint(-24, 24) * 100 + cents) / 1200)
+        notes.append(NoteSpec(rng.uniform(0, 2.0), rng.uniform(0.3, 3.5), freq, 1.0))
+    return notes
+
+
+def _burst_notes(rng: random.Random) -> list[NoteSpec]:
+    """Large chords on a few frames: 12-EDO and microtonal notes, many on one frame."""
+    notes = []
+    for start in rng.sample([0.0, 0.3, 0.6, 1.0, 1.5], rng.randint(1, 4)):
+        for _ in range(rng.randint(3, 20)):
+            cents = rng.choice([0.0, 0.0, 30.0, rng.uniform(-49, 49)])
+            freq = 440 * 2 ** ((rng.randint(-24, 24) * 100 + cents) / 1200)
+            notes.append(NoteSpec(start, rng.uniform(0.2, 2.5), freq, 1.0))
+    return notes
+
+
+def test_review_repro_steals_no_more_than_before() -> None:
+    """#212 review: long 12-EDO notes that each passed the reserve test used up the channels
+    a later microtonal note needed, so the spread plan stole a voice the packed plan did
+    not. The packed plan is used then."""
+    hz = [880.0, 466.1638, 880.0, 244.1053, 440.0, 261.6256, 244.1053, 365.7447, 783.9909,
+          895.3821, 597.5959, 774.986, 895.3821, 217.4731, 451.5869]  # fmt: skip
+    timing = [(0.0, 3.4), (0.0, 1.8), (0.0, 1.8), (0.0, 2.6), (0.0, 2.7), (0.1, 1.5),
+              (0.4, 2.1), (0.5, 1.5), (0.6, 1.6), (0.6, 1.2), (0.7, 2.9), (0.9, 3.5),
+              (1.2, 1.5), (1.2, 2.4), (1.3, 2.8)]  # fmt: skip
+    notes = [NoteSpec(s, d, f, 1) for (s, d), f in zip(timing, hz, strict=True)]
+    plan = plan_midi(notes, 10, 200)
+    assert plan.stolen_voices == plan.dropped_notes == 0
+    _check_bends(plan, notes, 10, 200)
+
+
+@pytest.mark.parametrize("gen", [_random_notes, _dense_notes, _burst_notes])
+def test_spreading_never_steals_drops_or_shares_more_than_before(gen) -> None:  # type: ignore[no-untyped-def]
+    """#212: per plan, never more stolen voices, dropped notes or shared notes than the
+    pre-#212 planner (frozen copy), and single-channel plans are byte-identical to it."""
+    import _midi_plan_main_ref as ref
+
+    rng = random.Random(212)
+    totals = Counter()  # type: ignore[var-annotated]
+    for _ in range(400):
+        notes = gen(rng)
+        plan = plan_midi(notes, 100, 300)
+        old = ref.plan_midi([ref.NoteSpec(*vars(x).values()) for x in notes], 100, 300)
+        _check_bends(plan, notes, 100, 300)
+        assert plan.shared_notes == (_replayed_shared(plan) if 1 not in plan.channels_used else 0)
+        if old.channels_used in ([], [1]):
+            assert plan.messages == old.messages and plan.channels_used == old.channels_used
+            continue
+        assert plan.stolen_voices <= old.stolen_voices
+        assert plan.dropped_notes <= old.dropped_notes
+        assert plan.shared_notes <= _replayed_shared(old)
+        totals["multi"] += 1
+        totals["shared"] += plan.shared_notes
+        totals["shared_before"] += _replayed_shared(old)
+    assert totals["multi"] > 100
+    assert totals["shared"] < totals["shared_before"]  # spreading does reduce sharing
+
+
 def test_random_plans_never_hang_or_mistune() -> None:
     """About 500 random plans (fixed seed): sparse and dense, 12-EDO and microtonal."""
     rng = random.Random(205)

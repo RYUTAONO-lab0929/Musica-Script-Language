@@ -1,0 +1,212 @@
+"""Frozen reference: `plan_midi` as on main at 3d24d0f, before #212. Do not edit.
+
+The #212 property test checks that the current planner never steals or drops more notes,
+per plan, than this one did. Its module docstring is omitted; see git history.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from musicascript.runtime.plugin.base import MidiMessage, PluginParamError
+from musicascript.tuning import log2_ratio
+
+TOLERANCE_CENTS = 1.0
+BEND_RANGE_SEMITONES = 2
+BASE_CHANNEL = 0
+EXTRA_CHANNELS = tuple(c for c in range(1, 16) if c != 9)
+
+
+@dataclass(frozen=True)
+class NoteSpec:
+    start: float
+    dur: float
+    freq: float
+    velocity: float
+
+
+@dataclass
+class MidiPlan:
+    messages: list[MidiMessage]
+    microtonal_notes: int = 0
+    overlapping_bent_notes: int = 0
+    stolen_voices: int = 0
+    dropped_notes: int = 0  # not sent: no voice left, or merged into an identical note
+    retriggered_notes: int = 0
+    skipped_silent_notes: int = 0
+    channels_used: list[int] = field(default_factory=list)  # 1-based, as musicians count
+
+
+def freq_to_key(freq: float) -> tuple[int, float]:
+    """Nearest MIDI key and the remaining deviation in cents."""
+    exact = 69.0 + 12.0 * log2_ratio(freq, 440.0)  # denormal-safe (#159)
+    key = int(round(exact))
+    return key, (exact - key) * 100.0
+
+
+def _bend_value(cents: float) -> int:
+    v = 8192 + int(round(cents / (BEND_RANGE_SEMITONES * 100.0) * 8192))
+    return max(0, min(16383, v))
+
+
+def _rpn_bend_range(ch: int) -> list[bytes]:
+    cc = 0xB0 | ch
+    return [
+        bytes([cc, 101, 0]),
+        bytes([cc, 100, 0]),
+        bytes([cc, 6, BEND_RANGE_SEMITONES]),
+        bytes([cc, 38, 0]),
+        bytes([cc, 101, 127]),  # RPN null: later data entry cannot change the range
+        bytes([cc, 100, 127]),
+    ]
+
+
+@dataclass
+class _Note:
+    on: int
+    off: int
+    key: int
+    cents: float
+    vel: int
+    overlaps: bool = False
+
+
+def _notes(notes: list[NoteSpec], sr: int, n: int) -> tuple[list[_Note], int]:
+    out, silent = [], 0
+    for nt in notes:
+        on = int(nt.start * sr)
+        if on >= n:
+            continue
+        vel = int(round(nt.velocity * 127))
+        if vel <= 0:
+            silent += 1
+            continue
+        key, cents = freq_to_key(nt.freq)
+        if not 0 <= key <= 127:
+            raise PluginParamError(
+                f"note {nt.freq:g} Hz is outside the MIDI key range a plugin instrument can play"
+            )
+        off = min(n, max(on + 1, int((nt.start + nt.dur) * sr)))
+        out.append(_Note(on, off, key, cents, min(127, vel)))
+    out.sort(key=lambda x: (x.on, x.key))
+    # overlap: an earlier note still sounds at `on`, or the next note starts before `off`
+    max_off = -1
+    for i, x in enumerate(out):
+        nxt = out[i + 1].on if i + 1 < len(out) else None
+        x.overlaps = max_off > x.on or (nxt is not None and nxt < x.off)
+        max_off = max(max_off, x.off)
+    return out, silent
+
+
+@dataclass
+class _Voice:
+    """A note sounding on a channel; `ev` indexes its note-off in the event list."""
+
+    on: int
+    off: int
+    key: int
+    ev: int
+
+
+def plan_midi(notes: list[NoteSpec], sr: int, n: int) -> MidiPlan:
+    ns, silent = _notes(notes, sr, n)
+    plan = MidiPlan([], skipped_silent_notes=silent)
+    # any overlapping microtonal note needs member channels; then channel 1 carries no notes
+    multichannel = any(abs(x.cents) > TOLERANCE_CENTS and x.overlaps for x in ns)
+    events: list[tuple[int, int, bytes] | None] = []  # (frame, order, data); None: removed
+    bend = dict.fromkeys((BASE_CHANNEL, *EXTRA_CHANNELS), 8192)
+    rpn_sent: set[int] = set()
+    voices: dict[int, list[_Voice]] = {c: [] for c in (BASE_CHANNEL, *EXTRA_CHANNELS)}
+    last_off = dict.fromkeys(EXTRA_CHANNELS, -1)  # latest note-off frame given to a channel
+    used: set[int] = set()
+
+    def note_off(ch: int, key: int, frame: int) -> int:
+        events.append((frame, 0, bytes([0x80 | ch, key, 0])))
+        return len(events) - 1
+
+    def end(ch: int, v: _Voice, frame: int) -> None:
+        """Move a sounding voice's note-off earlier, to `frame`."""
+        events[v.ev] = None
+        v.off, v.ev = frame, note_off(ch, v.key, frame)
+
+    def merge(ch: int, v: _Voice, x: _Note) -> None:
+        """`x` repeats `v` (same channel, key, bend and start frame): one note, longest end."""
+        plan.dropped_notes += 1
+        if x.off > v.off:
+            events[v.ev] = None
+            v.off, v.ev = x.off, note_off(ch, v.key, x.off)
+            if ch != BASE_CHANNEL:
+                last_off[ch] = max(last_off[ch], x.off)
+
+    def same_start(ch: int, x: _Note) -> _Voice | None:
+        return next((v for v in voices[ch] if v.key == x.key and v.on == x.on), None)
+
+    def member_channel(x: _Note, want: int) -> int | None:
+        """A member channel for `x`, ending (stealing) voices if needed; None: no voice."""
+        # a channel already bent to the same value can be shared: no note is cut short
+        share = [c for c in EXTRA_CHANNELS if bend[c] == want and not same_start(c, x)]
+        share = [c for c in share if voices[c]]
+        free = [c for c in EXTRA_CHANNELS if last_off[c] <= x.on]
+        # 12-EDO notes need no bend of their own: they share first and leave free channels
+        # to microtonal notes; microtonal notes take a free channel first
+        for cands in [share, free] if want == 8192 else [free, share]:
+            if cands:
+                return min(
+                    cands,
+                    key=lambda c: (any(v.key == x.key for v in voices[c]), last_off[c], c),
+                )
+        for c in EXTRA_CHANNELS:
+            dup = same_start(c, x) if bend[c] == want else None
+            if dup is not None:
+                merge(c, dup, x)
+                return None
+        # steal only voices that started earlier: a note-off on the frame of its own
+        # note-on would sort before it and leave the note hanging (#205)
+        older = [c for c in EXTRA_CHANNELS if all(v.on < x.on for v in voices[c])]
+        if not older:
+            plan.dropped_notes += 1
+            return None
+        ch = min(older, key=lambda c: (last_off[c], c))
+        for v in voices[ch]:
+            end(ch, v, x.on)
+            plan.stolen_voices += 1
+        voices[ch] = []
+        return ch
+
+    for x in ns:
+        micro = abs(x.cents) > TOLERANCE_CENTS
+        plan.microtonal_notes += micro
+        want = _bend_value(x.cents) if micro else 8192
+        for c, vs in voices.items():
+            voices[c] = [v for v in vs if v.off > x.on]
+        if multichannel:
+            plan.overlapping_bent_notes += micro and x.overlaps
+            found = member_channel(x, want)
+            if found is None:
+                continue
+            ch = found
+            last_off[ch] = max(last_off[ch], x.off)
+        else:
+            ch = BASE_CHANNEL
+            dup = same_start(ch, x)
+            if dup is not None:  # only 12-EDO notes overlap here, so the bend is the same
+                merge(ch, dup, x)
+                continue
+        if want != bend[ch]:
+            if ch not in rpn_sent:
+                events.extend((x.on, 1, m) for m in _rpn_bend_range(ch))
+                rpn_sent.add(ch)
+            events.append((x.on, 2, bytes([0xE0 | ch, want & 0x7F, want >> 7])))
+            bend[ch] = want
+        for v in [v for v in voices[ch] if v.key == x.key]:
+            # same key still sounding on this channel: end it now, not at its old off time
+            end(ch, v, x.on)
+            voices[ch].remove(v)
+            plan.retriggered_notes += 1
+        events.append((x.on, 3, bytes([0x90 | ch, x.key, x.vel])))
+        voices[ch].append(_Voice(x.on, x.off, x.key, note_off(ch, x.key, x.off)))
+        used.add(ch)
+    kept = sorted((e for e in events if e is not None), key=lambda e: (e[0], e[1]))
+    plan.messages = [MidiMessage(f, d) for f, _, d in kept if f < n]
+    plan.channels_used = sorted(c + 1 for c in used)
+    return plan

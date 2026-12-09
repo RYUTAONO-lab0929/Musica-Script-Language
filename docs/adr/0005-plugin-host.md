@@ -147,8 +147,18 @@ would be AGPL-3.0 or need a paid licence (forbidden: no paid software).
    keep 4 channels) was rejected: it would make a 12-EDO chord share channels even when no
    microtonal note is near, and would still be too small for a dense microtonal cluster.
    So a 12-EDO chord of up to 14 notes with no microtonal note starting during it gets one
-   channel per note. On random plans (10 000, seed 212) this cut notes sent on a shared
-   channel from 66 258 to 6 366, and no plan in that sample stole or dropped more notes;
+   channel per note. The reserve is a per-note heuristic: several long 12-EDO notes can
+   each pass it and together take channels that a later microtonal note needs, which then
+   steals a voice (a cut on every synth, not only on monophonic-member MPE synths). So
+   every multi-channel plan is made twice, spread as above and packed (12-EDO notes share
+   first, the policy before #212), and the spread plan is used only if it steals, drops
+   and shares no more notes than the packed one. A cut from stealing is never traded for
+   less sharing. A property test checks, against a frozen copy of the pre-#212 planner,
+   that no plan steals, drops or shares more than before, over three generators (the
+   fuzz generator, dense continuous starts, and bursts of large chords on a few frames).
+   Measured on 4 000 plans per generator and seed (seeds 212, 1, 2), shared notes fell
+   from about 10 700 to 1 000 (fuzz), 34 400 to 14 700 (dense) and 57 500 to 48 200
+   (bursts), with stolen and dropped notes equal or lower and no plan worse;
    single-channel plans are byte-identical. With no free channel a microtonal
    note shares a channel already bent to the same value; otherwise a voice that started on
    an earlier frame is stolen (`stolen_voices`). A voice is never stolen on the frame it

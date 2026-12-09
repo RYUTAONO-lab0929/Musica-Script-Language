@@ -17,6 +17,7 @@ from musicascript.ir.models import MusicIR
 
 from .result import FormatResult
 from .score import Item, Score, build_score, has_notes
+from .xmltext import clean_tree
 
 MEI_NS = "http://www.music-encoding.org/ns/mei"
 _DUR = {"whole": "1", "half": "2", "quarter": "4", "eighth": "8", "16th": "16", "32nd": "32"}
@@ -64,7 +65,9 @@ def _item(layer: ET.Element, it: Item) -> None:
         _sub(holder, "note", **na)
 
 
-def to_mei(score: Score, ir: MusicIR) -> bytes:
+def to_mei(score: Score, ir: MusicIR, warnings: list[str] | None = None) -> bytes:
+    """The MEI document; XML-invalid characters in user text are replaced (#123) and
+    reported in `warnings`."""
     root = ET.Element("mei", {"xmlns": MEI_NS, "meiversion": "5.0"})
     head = _sub(root, "meiHead")
     fd = _sub(head, "fileDesc")
@@ -119,6 +122,9 @@ def to_mei(score: Score, ir: MusicIR) -> bytes:
                 tstamp=f"{mark.offset / unit + 1:g}",
                 midi_bpm=f"{mark.bpm:g}",
             )
+    cleaned = clean_tree(root)
+    if cleaned and warnings is not None:
+        warnings.append(cleaned)
     ET.indent(root)
     body = ET.tostring(root, "unicode")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n").encode()
@@ -201,7 +207,7 @@ def export_mei(ir: MusicIR, score: Score | None = None) -> tuple[bytes | None, F
         return None, res
     res.warnings += score.warnings
     res.details = dict(score.details)
-    data = to_mei(score, ir)
+    data = to_mei(score, ir, res.warnings)
     problems = check_mei(data)
     if problems:  # a writer bug: do not hand out a document known to be malformed
         res.status = "failed"

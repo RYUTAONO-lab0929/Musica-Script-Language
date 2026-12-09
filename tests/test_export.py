@@ -424,14 +424,18 @@ def test_cli_export_from_ir_json_and_bad_format(tmp_path: Path) -> None:
 
 
 def test_export_package_consumes_ir_only() -> None:
-    """Layering: export imports musicascript.ir (and itself), never lang/runtime/agent."""
+    """Layering: export imports musicascript.ir (and itself), never lang/runtime/agent.
+    `musicascript.echo` (shortening of echoed user text, #123) is a leaf module shared by the
+    IR validators and depends on nothing in the package."""
     pkg = ROOT / "src" / "musicascript" / "export"
     for f in pkg.glob("*.py"):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 if node.module.startswith("musicascript"):
-                    assert node.module.startswith("musicascript.ir"), (f.name, node.module)
+                    assert node.module.startswith("musicascript.ir") or (
+                        node.module == "musicascript.echo"
+                    ), (f.name, node.module)
             elif isinstance(node, ast.Import):
                 assert not any(a.name.startswith("musicascript") for a in node.names), f.name
 
@@ -957,7 +961,7 @@ def test_mei_export_fails_instead_of_writing_a_document_that_fails_the_check(
 ) -> None:
     from musicascript.export import mei as mei_mod
 
-    monkeypatch.setattr(mei_mod, "to_mei", lambda score, ir: b"<mei/>")
+    monkeypatch.setattr(mei_mod, "to_mei", lambda score, ir, warnings=None: b"<mei/>")
     data, res = export_mei(_fixture("azimuth_8ch"))
     assert data is None and res.status == "failed"
     assert res.reason and res.reason.startswith("MEI self-check failed")
@@ -1026,3 +1030,136 @@ def test_mei_self_check_failure_reason_counts_all_problems(
     _, res = export_mei(_fixture("azimuth_8ch"))
     assert res.status == "failed"
     assert res.reason == "MEI self-check failed, 7 problem(s): p0; p1; p2; p3; p4 (and 2 more)"
+
+
+# ---------------------------------------------------------------- #123: XML-invalid characters
+_GRID_SRC = (
+    'piece "Grid" {\n tempo 60\n meter 4/4\n tuning edo(12, a4: 440hz)\n length 2s\n'
+    " instrument p = synth.pluck(decay: 1s)\n"
+    " part a on p { at 0b: seq [C4:1b, E4:1b] }\n}\n"
+)
+# a C0 control, the noncharacter U+FFFE, a lone surrogate (only possible in IR JSON) and a
+# newline (allowed in XML, but it must not reach a Markdown heading)
+_BAD_TEXT = [
+    ("c0", "A\u0001B"),
+    ("fffe", "A￾B"),
+    ("surrogate", "A\udc80B"),
+    ("newline", "A\nB"),
+    ("all", "T\u0001￾\udc80\n# injected\r\n- line"),
+]
+
+
+def _with_text(title: str, part: str) -> MusicIR:
+    """The 12-TET grid piece as external IR JSON with `title` and part (track) name `part`."""
+    d = json.loads(_compile(_GRID_SRC).to_json())
+    d["title"] = title
+    d["tracks"][0]["id"] = part
+    return load_ir(json.dumps(d))
+
+
+def _invalid_xml_chars(text: str) -> list[str]:
+    return [
+        c
+        for c in text
+        if (ord(c) < 0x20 and c not in "\t\n\r") or 0xD800 <= ord(c) <= 0xDFFF or c in "￾￿"
+    ]
+
+
+@pytest.mark.parametrize(("label", "text"), _BAD_TEXT)
+def test_musicxml_and_mei_replace_xml_invalid_characters(label: str, text: str) -> None:
+    from xml.dom import minidom
+
+    ir = _with_text(text, text)
+    n_bad = len(_invalid_xml_chars(text))
+
+    mx, mres = export_musicxml(ir)
+    assert mx is not None and mres.status == "written"
+    root = ET.fromstring(mx)  # strict parser: raises on any XML-invalid character
+    minidom.parseString(mx)
+    title = root.findtext("work/work-title")
+    part_name = root.findtext("part-list/score-part/part-name")
+    assert title is not None and part_name is not None
+    for got in (title, part_name):
+        assert not _invalid_xml_chars(got)
+        assert got.count("�") == n_bad
+        assert ("\n" in got) == ("\n" in text)  # allowed characters are kept
+
+    mei, eres = export_mei(ir)
+    assert mei is not None and eres.status == "written", eres.reason
+    assert check_mei(mei) == []
+    mroot = ET.fromstring(mei)
+    mtitle = mroot.findtext(f".//{{{MEI_NS}}}title")
+    (sd,) = mroot.iter(f"{{{MEI_NS}}}staffDef")
+    assert mtitle is not None and not _invalid_xml_chars(mtitle)
+    assert sd.get("label", "").count("�") == n_bad
+
+    for res in (mres, eres):
+        warned = [w for w in res.warnings if "not allowed in XML 1.0" in w]
+        if n_bad:
+            (w,) = warned
+            assert w.startswith(f"{2 * n_bad} character(s) not allowed in XML 1.0")
+            assert "\n" not in w and "\udc80" not in w and "\u0001" not in w
+        else:
+            assert warned == []
+
+
+def test_xml_warning_shortens_long_user_text() -> None:
+    _, res = export_musicxml(_with_text("\u0001" + "x" * 10_000, "a"))
+    (w,) = [w for w in res.warnings if "XML 1.0" in w]
+    assert w.startswith("1 character(s)") and "(10001 chars)" in w and len(w) < 200
+
+
+def test_xml_exports_of_valid_text_are_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Text without XML-invalid characters (non-ASCII, TAB, newline included) is written
+    byte for byte as without the cleaning step, and no warning is added."""
+    from musicascript.export import mei as mei_mod
+    from musicascript.export import musicxml as mx_mod
+
+    ir = _with_text("Für\tdich\n日本 <&> \"q\" 'a'", "Stimme ü")
+    mx, mres = export_musicxml(ir)
+    mei, eres = export_mei(ir)
+    assert mx is not None and mei is not None
+    assert not any("XML 1.0" in w for w in mres.warnings + eres.warnings)
+    monkeypatch.setattr(mx_mod, "clean_tree", lambda root: None)
+    monkeypatch.setattr(mei_mod, "clean_tree", lambda root: None)
+    assert export_musicxml(ir)[0] == mx
+    assert export_mei(ir)[0] == mei
+
+
+def test_export_ir_with_xml_invalid_title_writes_parseable_files(tmp_path: Path) -> None:
+    title = "T\u0001￾\udc80\n# injected\r\n- line"
+    ir = _with_text(title, "p\u0002")
+    out = export_ir(ir, tmp_path, ["musicxml", "mei", "report"], source_name="bad.json")
+    assert [r.status for r in out.results] == ["written"] * 3
+    ET.fromstring((tmp_path / "bad.musicxml").read_bytes())
+    assert check_mei((tmp_path / "bad.mei").read_bytes()) == []
+    # the JSON report keeps the exact title (a lone surrogate as its \u escape)
+    rep = json.loads((tmp_path / "bad.export-report.json").read_text(encoding="utf-8"))
+    assert rep["ir"]["title"] == title
+    md = (tmp_path / "bad.export-report.md").read_text(encoding="utf-8")
+    assert md.splitlines()[0] == "# Export report: T\u0001￾� # injected - line"
+    assert not any(line.startswith("# injected") for line in md.splitlines())
+
+
+def test_report_markdown_single_line_fields_cannot_add_lines() -> None:
+    from musicascript.export.report import build_report, report_markdown
+    from musicascript.export.result import FormatResult
+
+    ir = _with_text("ok", "a")
+    prov = ir.provenance.model_copy(update={"compiler": "c\n# x", "notes": ["n1\r\n## y"]})
+    ir = ir.model_copy(update={"provenance": prov})
+    res = FormatResult(
+        "midi", "skipped", reason="r\n| a | b |", warnings=["w\n# z"], details={"k\nk": "v"}
+    )
+    md = report_markdown(build_report(ir, [res], "src\n# s.msc", "msc"))
+    heads = [line for line in md.splitlines() if line.startswith("#")]
+    assert heads == [
+        "# Export report: ok",
+        "## Provenance",
+        "## Content",
+        "## Assumptions",
+        "## Exports",
+        "### midi",
+    ]
+    assert "| midi | skipped |  | r / a / b / |" in md
+    assert "- warning: w # z" in md and "- k k: " in md

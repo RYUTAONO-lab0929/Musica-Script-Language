@@ -94,8 +94,10 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
      *  show the same job (#134, #149). It ends with the source swap: the job's IR and spectrogram
      *  may still be loading, and a later job simply replaces that output (#149). */
     opening: false,
-    /** True while the shown output's spectrogram is being fetched again (retrySpectrogram). */
-    spectrogramRetrying: false,
+    /** The output whose spectrogram retrySpectrogram() is fetching again, or null. Tracked per
+     *  output: a retry still running for an output that was replaced must not block the new one
+     *  (#178). Compare it with `output` to know whether the shown output is being retried. */
+    retryingFor: null as LoadedOutput | null,
   })
 
   let checkTimer: ReturnType<typeof setTimeout> | null = null
@@ -419,24 +421,30 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
    *  output on screen (#170). Never rejects. */
   function fetchSpectrogram(shown: LoadedOutput): Promise<void> {
     return analyzeShown(() => api.analyze(shown.jobId), () => state.output === shown).then(
-      (a) => { if (a) shown.spectrogram = markRaw(a.spectrogram) },
+      (a) => {
+        if (!a) return
+        shown.spectrogram = markRaw(a.spectrogram)
+        shown.spectrogramError = null
+      },
       (e) => { shown.spectrogramError = message(e) },
     )
   }
 
   /** Run the spectrogram request again for the output that is shown now (#174). Does nothing
-   *  unless that request failed, or while a retry is already running. The error is cleared
-   *  while it runs; if the output is replaced meanwhile, the answer is dropped (analyzeShown). */
+   *  unless that request failed, or while a retry for this very output is running. The old error
+   *  stays on screen until the request settles (the panel keeps its Retry button, disabled, so
+   *  keyboard focus is not lost); the result then replaces it. If the output is replaced
+   *  meanwhile, the answer is dropped (analyzeShown) and the new output can be retried at once
+   *  (#178). */
   async function retrySpectrogram() {
     const shown = state.output
-    if (!shown?.mixUrl || !shown.spectrogramError || state.spectrogramRetrying) return
-    shown.spectrogramError = null
-    state.spectrogramRetrying = true
+    if (!shown?.mixUrl || !shown.spectrogramError || state.retryingFor === shown) return
+    state.retryingFor = shown
     try {
       await fetchSpectrogram(shown)
     }
     finally {
-      state.spectrogramRetrying = false
+      if (state.retryingFor === shown) state.retryingFor = null
     }
   }
 

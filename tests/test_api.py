@@ -212,6 +212,36 @@ def test_render_from_ir_and_bad_inputs(client: TestClient, hello_src: str) -> No
     )
 
 
+def test_render_warnings_reach_the_top_level_warnings(client: TestClient) -> None:
+    """#147 item 4: the renderer's warnings (here the Nyquist guard, #137) were only in
+    `result.render.warnings`; a client reading the top-level `warnings` missed them. They are
+    now in both, after the compiler's diagnostics, in the same shape."""
+    src = (
+        'piece "nyquist" { instrument s = synth.sine() '
+        "part p on s { at 0s: seq [20000hz:0.5s] } }\n"
+    )
+    job = _wait(
+        client, client.post("/render", json={"source": src, "sample_rate": 22050}).json()["id"]
+    )
+    assert job["status"] == "completed", job["error"]
+    res = job["result"]
+    reported = res["render"]["warnings"]
+    assert reported and all(isinstance(w, str) for w in reported)
+    top = [w for w in res["warnings"] if w["code"] == "render"]
+    assert [w["message"] for w in top] == reported
+    assert all(w["severity"] == "warning" and w["line"] == 0 for w in top)
+
+
+def test_render_without_render_warnings_adds_none(client: TestClient, hello_src: str) -> None:
+    job = _wait(
+        client,
+        client.post("/render", json={"source": hello_src, "sample_rate": 22050}).json()["id"],
+    )
+    assert job["status"] == "completed", job["error"]
+    assert "warnings" not in job["result"]["render"]
+    assert not [w for w in job["result"]["warnings"] if w["code"] == "render"]
+
+
 def test_render_compile_error_is_failed_job(client: TestClient) -> None:
     r = client.post("/render", json={"source": "piece {"})
     job = _wait(client, r.json()["id"])

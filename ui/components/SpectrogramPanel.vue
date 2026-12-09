@@ -5,7 +5,17 @@ import { formatHz, frequencyTicks, spectrogramPixels } from '~/lib/spectrogram'
 
 const { state, retrySpectrogram } = useStudio()
 const canvas = ref<HTMLCanvasElement | null>(null)
+const heading = ref<HTMLElement | null>(null)
 const RANGE_DB = 90
+
+const retrying = computed(() => !!state.output && state.retryingFor === state.output)
+
+/** Park keyboard focus on the heading before the request starts: the button is disabled while it
+ *  runs and vanishes when it succeeds, and either would drop focus to <body> (#178). */
+function onRetry() {
+  heading.value?.focus()
+  void retrySpectrogram()
+}
 
 const spec = computed(() => state.output?.spectrogram ?? null)
 const duration = computed(() => {
@@ -35,7 +45,11 @@ watch(spec, async (s) => {
     aria-labelledby="spectrogram-heading"
   >
     <div class="panel-head">
-      <h2 id="spectrogram-heading">
+      <h2
+        id="spectrogram-heading"
+        ref="heading"
+        tabindex="-1"
+      >
         Spectrogram
       </h2>
       <span
@@ -57,8 +71,8 @@ watch(spec, async (s) => {
       <button
         type="button"
         data-testid="spectrogram-retry"
-        :disabled="state.spectrogramRetrying"
-        @click="retrySpectrogram()"
+        :disabled="retrying"
+        @click="onRetry"
       >
         Retry spectrogram
       </button>

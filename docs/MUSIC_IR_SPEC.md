@@ -127,7 +127,7 @@ Standalone rendering with a layout (`runtime/standalone/spatial.py`):
 |---|---|---|
 | `asset` | — | registry id; must match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$` (no `/`, `~`, `:`), so a path cannot be stored |
 | `offset`, `length` | 0, null | region `[offset, offset + length)` of the asset in seconds (null = to the asset end) |
-| `slice` | null | `{by: onsets, index}`, `{by: count, index, count}` or `{by: times, index, times}` (cuts in s from the region start, ascending); one slice of the region |
+| `slice` | null | `{by: onsets, index}`, `{by: count, index, count}` or `{by: times, index, times}` (cuts in s from the region start, ascending; at most 4 095 per event; the MusicaScript compiler also caps the cuts of all events at 200 000, MS298); one slice of the region |
 | `reverse` | false | play the (sliced) material backwards |
 | `loop`, `loop_xfade` | false, 0.01 s | repeat the material until `dur`, crossfading `loop_xfade` s at the loop point |
 | `rate` | 1 | varispeed (tape-style): pitch and speed change together |
@@ -210,6 +210,8 @@ overlap (validated: each starts at or after the previous end). The span is the s
 end of its last sound; sounds that ring past the span stay in the tracks (the compiler warns, MS312). Events keep
 living in `tracks` (a section is structure, not a container), so a runtime that ignores `form` renders the same
 audio. `form` is for analysis, export (rehearsal marks, Ableton locators) and explanation.
+The MusicaScript compiler limits section names to 64 characters (LANGUAGE_SPEC MS209), since every instance repeats
+the name; the schema itself does not cap `name`, so IR from other producers is not rejected for it.
 
 ## Versioning and compatibility
 

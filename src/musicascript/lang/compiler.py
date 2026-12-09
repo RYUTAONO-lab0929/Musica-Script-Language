@@ -36,6 +36,7 @@ MAX_CHOICES = 256  # candidates of one choose(...)
 MAX_NOTE_PARAMS = 32  # entries of one per-note parameter map
 MAX_PARAM_LIST = 256  # numbers in one per-note list value
 MAX_PARAM_TEXT = 256  # UTF-8 bytes of one per-note string or word value
+MAX_PARAM_NAME_LEN = 64  # characters of a per-note parameter name, copied into every event (MS213)
 MAX_PARAM_UNITS = 200_000  # per-note parameter size summed over all IR events
 MAX_CHORD_NOTES = 64  # pitches in one chord
 MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
@@ -1084,6 +1085,17 @@ def _note_params(
         return ()
     out: dict[str, IR.ParamValue] = {}
     for name, raw in params:
+        # #108: the name becomes a key of every event's params. Like MS209 this only reports
+        # (not again for a repeated name); the entry is still checked, and the error stops
+        # compilation, so no IR carries the name.
+        if len(name) > MAX_PARAM_NAME_LEN and name not in out:
+            ctx.err(
+                "MS213",
+                f"per-note parameter name is {len(name)} characters long "
+                f"(limit {MAX_PARAM_NAME_LEN})",
+                _span_of(raw),
+                "use a shorter name",
+            )
         if name in out:
             ctx.err("MS272", f"per-note parameter '{shorten(name)}' given twice", _span_of(raw))
             continue

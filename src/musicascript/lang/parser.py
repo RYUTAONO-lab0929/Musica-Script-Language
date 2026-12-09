@@ -76,6 +76,75 @@ def _whole(tok: Token, what: str, code: str) -> int:
     return int(v)
 
 
+# JSON string escapes (LANGUAGE_SPEC §2), besides `\uXXXX`
+_SIMPLE_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
+_HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
+
+
+def _decode_string(tok: Token) -> str:
+    """The value of a string literal token: its JSON escapes decoded, every other character
+    kept as written (#108: the source is already a str, so non-ASCII text such as `é` or
+    `武満` is never re-decoded). `\\uXXXX` escapes of a UTF-16 surrogate pair give one
+    character. Other escapes and unpaired surrogates are MS003."""
+    inner = str(tok)[1:-1]
+    if "\\" not in inner:
+        return inner
+    out: list[str] = []
+    i, n = 0, len(inner)
+    while i < n:
+        c = inner[i]
+        if c != "\\":
+            j = inner.find("\\", i)
+            j = n if j < 0 else j
+            out.append(inner[i:j])
+            i = j
+            continue
+        e = inner[i + 1] if i + 1 < n else ""
+        if e in _SIMPLE_ESCAPES:
+            out.append(_SIMPLE_ESCAPES[e])
+            i += 2
+            continue
+        if e != "u" or not _HEX4.fullmatch(inner, i + 2, i + 6):
+            raise _string_error(tok, f"unsupported escape '{shorten(inner[i : i + 2])}'")
+        cp = int(inner[i + 2 : i + 6], 16)
+        i += 6
+        if (
+            0xD800 <= cp <= 0xDBFF
+            and inner.startswith("\\u", i)
+            and _HEX4.fullmatch(inner, i + 2, i + 6)
+        ):
+            low = int(inner[i + 2 : i + 6], 16)
+            if 0xDC00 <= low <= 0xDFFF:
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00)
+                i += 6
+        if 0xD800 <= cp <= 0xDFFF:
+            raise _string_error(tok, f"unpaired surrogate escape '\\u{cp:04x}'")
+        out.append(chr(cp))
+    return "".join(out)
+
+
+def _string_error(tok: Token, what: str) -> _LiteralError:
+    return _LiteralError(
+        Diagnostic(
+            "MS003",
+            "error",
+            f"string literal has an {what}",
+            tok.line or 0,
+            tok.column or 0,
+            'strings take JSON escapes only: \\" \\\\ \\/ \\b \\f \\n \\r \\t \\uXXXX',
+        )
+    )
+
+
 def _cents(tok: Token | None) -> float:
     if tok is None:
         return 0.0
@@ -97,8 +166,7 @@ class _ToAst(Transformer[Token, Any]):
         return A.Number(_num(ch[0]), _tsp(ch[0]))
 
     def string(self, meta: Meta, ch: list[Token]) -> A.String:
-        raw = str(ch[0])
-        return A.String(raw[1:-1].encode().decode("unicode_escape"), _tsp(ch[0]))
+        return A.String(_decode_string(ch[0]), _tsp(ch[0]))
 
     def time(self, meta: Meta, ch: list[Any]) -> A.Quantity:
         q: A.Quantity = ch[0]

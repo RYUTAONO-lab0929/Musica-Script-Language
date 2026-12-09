@@ -1,0 +1,288 @@
+"""String literals keep non-ASCII text, IR validators shorten echoed names, and per-note
+parameter names are capped (#108, follow-ups to the #106 review)."""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from musicascript.ir import MusicIR, load_ir
+from musicascript.ir.migrate import MigrationError, migrate
+from musicascript.ir.models import SectionSpan, speaker_layout
+from musicascript.lang import ast as A
+from musicascript.lang.compiler import MAX_PARAM_NAME_LEN, check_source, compile_source
+from musicascript.lang.diagnostics import MusicaError, shorten
+from musicascript.lang.parser import parse
+
+
+def _value(literal: str) -> str:
+    """The decoded value of a string literal, read through `meta { s: <literal> }`."""
+    value = parse(f'piece "x" {{ meta {{ s: {literal} }} }}').meta["s"]
+    assert isinstance(value, A.String)
+    return value.value
+
+
+# ------------------------------------------------------------------ 1. string literals
+@pytest.mark.parametrize(
+    "text",
+    ["é", "naïve café", "武満徹", "坂本龍一 – async", "±½°§¶µ→≠∞", "Ωμέγα", "ἀρχή"],
+)
+def test_non_ascii_text_is_kept_as_written(text: str) -> None:
+    value = _value(f'"{text}"')
+    assert value == text
+    assert len(value) == len(text)  # not counted double (was "Ã©" for "é")
+
+
+@pytest.mark.parametrize(
+    ("literal", "value"),
+    [
+        (r'"a\"b"', 'a"b'),
+        (r'"a\\b"', "a\\b"),
+        (r'"a\/b"', "a/b"),
+        (r'"\b"', "\b"),
+        (r'"\f"', "\f"),
+        (r'"\n"', "\n"),
+        (r'"\r"', "\r"),
+        (r'"\t"', "\t"),
+        (r'"é"', "é"),
+        (r'"é"', "é"),
+        (r'"武満"', "武満"),
+        (r'"𝄞"', "\U0001d11e"),  # surrogate pair: one character (musical G clef)
+        (r'"\\n"', "\\n"),  # an escaped backslash followed by n
+        (r'"é\n武"', "é\n武"),  # escapes next to non-ASCII text
+        ('""', ""),
+    ],
+)
+def test_every_json_escape_is_decoded(literal: str, value: str) -> None:
+    assert _value(literal) == value
+
+
+@pytest.mark.parametrize(
+    ("literal", "shown"),
+    [
+        (r'"\x41"', r"\x"),
+        (r'"\q"', r"\q"),
+        (r'"\a"', r"\a"),
+        (r'"\0"', r"\0"),
+        (r'"\N{BULLET}"', r"\N"),
+        (r'"\u12"', r"\u"),  # fewer than four hex digits
+        (r'"\ud834"', r"\ud834"),  # unpaired high surrogate
+        (r'"\udd1e"', r"\udd1e"),  # unpaired low surrogate
+        (r'"\ud834A"', r"\ud834"),  # high surrogate not followed by a low one
+    ],
+)
+def test_other_escapes_are_ms003(literal: str, shown: str) -> None:
+    with pytest.raises(MusicaError) as ei:
+        parse(f'piece "x" {{ meta {{ s: {literal} }} }}')
+    (d,) = ei.value.diagnostics
+    assert d.code == "MS003" and shown in d.message
+    assert (d.line, d.column) == (1, 23)
+    assert d.hint is not None and "JSON escapes" in d.hint
+
+
+def test_non_ascii_strings_reach_the_ir_unchanged() -> None:
+    src = (
+        'piece "x" { meta { composer: "武満徹" } instrument i = synth.sine() '
+        'part p on i { at 0s: seq [C4:1b {word: "café", sym: "→\\u00e9"}] } }'
+    )
+    ir, _ = compile_source(src)
+    assert ir.meta["composer"] == "武満徹"
+    ev = ir.tracks[0].events[0]
+    assert ev.params == {"word": "café", "sym": "→é"}
+    assert load_ir(ir.to_json()) == ir
+
+
+def test_text_size_limit_counts_utf8_bytes_of_the_decoded_text() -> None:
+    # 128 x "é" = 256 UTF-8 bytes: at the MS272 limit. Mis-decoded it was 512 bytes.
+    ok = 'piece "x" { instrument i = synth.sine() part p on i { at 0s: seq [C4:1b {w: "%s"}] } }'
+    assert "MS272" not in {d.code for d in check_source(ok % ("é" * 128))}
+    assert "MS272" in {d.code for d in check_source(ok % ("é" * 129))}
+
+
+# ------------------------------------------------------------------ 2. IR validator echoes
+LONG = "\n" + "x" * 100_000  # a control character and a huge name, as loaded IR JSON may hold
+
+
+def _doc() -> dict[str, Any]:
+    src = (
+        'piece "x" { instrument i = synth.sine() bus b = fx.reverb(size: 0.5) '
+        "part p on i -> b { at 0s: seq [C4:1b] } }"
+    )
+    ir, _ = compile_source(src)
+    data: dict[str, Any] = json.loads(ir.to_json())
+    return data
+
+
+def _with(change: Any) -> dict[str, Any]:
+    data = copy.deepcopy(_doc())
+    change(data)
+    return data
+
+
+def _ring8(d: dict[str, Any], name: str) -> None:
+    d["channels"] = 8
+    d["speakers"] = speaker_layout("ring8").model_dump()
+    d["speakers"]["name"] = name
+
+
+BAD_DOCS = [
+    ("unknown instrument", lambda d: d["tracks"][0].update(instrument=LONG)),
+    ("unknown instrument", lambda d: d["tracks"][0].update(id=LONG, instrument=LONG)),
+    ("unknown bus", lambda d: d["tracks"][0].update(bus=LONG)),
+    (
+        "duplicate control targets",
+        lambda d: d["tracks"][0].update(
+            id=LONG, controls=[{"target": "gain", "points": [[0, 0]]}] * 2
+        ),
+    ),
+    (
+        "device must be",
+        lambda d: d["tracks"][0].update(
+            controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
+        ),
+    ),
+    (
+        "must name one of",
+        lambda d: d["buses"][0].update(
+            id=LONG, controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
+        ),
+    ),
+    (
+        "duplicate (device, target)",
+        lambda d: d["buses"][0].update(
+            id=LONG, controls=[{"target": "mix", "points": [[0, 0]], "device": "x"}] * 2
+        ),
+    ),
+    ("speakers but channels", lambda d: (_ring8(d, LONG), d.update(channels=2))),
+    (
+        "not used with a speaker layout",
+        lambda d: (
+            _ring8(d, "ring8"),
+            d["tracks"][0].update(id=LONG, controls=[{"target": "pan", "points": [[0, 0]]}]),
+        ),
+    ),
+    (
+        "needs a speaker layout",
+        lambda d: d["tracks"][0].update(
+            id=LONG, controls=[{"target": "elevation", "points": [[0, 0]]}]
+        ),
+    ),
+    (
+        "values must be in",
+        lambda d: (
+            _ring8(d, "ring8"),
+            d["tracks"][0].update(id=LONG, controls=[{"target": "elevation", "points": [[0, 99]]}]),
+        ),
+    ),
+    (
+        "starts before section",
+        lambda d: d.update(
+            form=[
+                {"name": LONG, "start": 0, "end": 1},
+                {"name": LONG, "start": 0.5, "end": 1},
+            ]
+        ),
+    ),
+    (
+        "share a direction",
+        lambda d: (
+            _ring8(d, LONG),
+            d["speakers"]["speakers"][1].update(azimuth=0),
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(("fragment", "change"), BAD_DOCS, ids=[f for f, _ in BAD_DOCS])
+def test_ir_validators_shorten_echoed_names(fragment: str, change: Any) -> None:
+    with pytest.raises(ValidationError) as ei:
+        MusicIR.model_validate(_with(change))
+    msgs = [e["msg"] for e in ei.value.errors()]
+    assert any(fragment in m for m in msgs), msgs
+    for m in msgs:
+        assert len(m) < 300, len(m)
+        assert "\n" not in m
+    assert any("\\nxxxx" in m and "(100001 chars)" in m for m in msgs), msgs
+
+
+def test_section_span_and_speaker_layout_shorten_their_names() -> None:
+    with pytest.raises(ValidationError) as ei:
+        SectionSpan(name=LONG, start=2, end=2)
+    (err,) = ei.value.errors()
+    assert err["msg"].endswith(f"section {shorten(LONG)}: end must be after start")
+    with pytest.raises(ValueError) as e2:
+        speaker_layout(LONG)
+    assert len(str(e2.value)) < 200 and "\n" not in str(e2.value)
+
+
+def test_short_names_are_echoed_unchanged() -> None:
+    with pytest.raises(ValidationError, match="track p: unknown instrument nope"):
+        MusicIR.model_validate(_with(lambda d: d["tracks"][0].update(instrument="nope")))
+
+
+def test_lone_surrogates_from_json_are_escaped_in_messages() -> None:
+    # JSON may carry an unpaired surrogate; echoing it must not break UTF-8 output
+    data = _with(lambda d: d["tracks"][0].update(instrument="\ud800"))
+    with pytest.raises(ValidationError) as ei:
+        MusicIR.model_validate(data)
+    (msg,) = [e["msg"] for e in ei.value.errors()]
+    assert msg.endswith("unknown instrument \\ud800")
+    msg.encode("utf-8")
+
+
+def test_migration_errors_shorten_echoed_names() -> None:
+    with pytest.raises(MigrationError) as ei:
+        migrate({"schema_version": LONG})
+    assert "unknown Music IR schema_version" in str(ei.value)
+    assert len(str(ei.value)) < 300 and "\n" not in str(ei.value)
+    with pytest.raises(MigrationError) as ei:
+        migrate({"schema_version": "0.1.0", "buses": [{"id": LONG, "controls": []}]})
+    assert "0.1.0 has no Bus.controls" in str(ei.value)
+    assert len(str(ei.value)) < 300 and "\n" not in str(ei.value)
+
+
+# ------------------------------------------------------------------ 3. per-note param names
+def _with_param(name: str) -> str:
+    return (
+        'piece "x" { instrument i = synth.sine() '
+        f"part p on i {{ at 0s: seq [C4:1b {{{name}: 1}}, D4:1b {{{name}: 2}}] }} }}"
+    )
+
+
+def test_param_name_at_the_limit_compiles() -> None:
+    name = "a" * MAX_PARAM_NAME_LEN
+    ir, _ = compile_source(_with_param(name))
+    assert [e.params for e in ir.tracks[0].events] == [{name: 1.0}, {name: 2.0}]
+
+
+def test_longer_param_name_is_ms213() -> None:
+    assert MAX_PARAM_NAME_LEN == 64
+    diags = check_source(_with_param("a" * 65))
+    ms213 = [d for d in diags if d.code == "MS213"]
+    assert len(ms213) == 2  # one per note that writes it, each at its value
+    assert ms213[0].message == "per-note parameter name is 65 characters long (limit 64)"
+    assert ms213[0].severity == "error" and ms213[0].hint == "use a shorter name"
+    assert ms213[0].line == 1 and ms213[0].column > 0
+    with pytest.raises(MusicaError):
+        compile_source(_with_param("a" * 65))
+
+
+def test_long_param_name_is_not_echoed() -> None:
+    name = "n" * 100_000
+    diags = check_source(_with_param(name))
+    assert "MS213" in {d.code for d in diags}
+    assert all(len(d.message) < 200 for d in diags)
+
+
+def test_param_name_cap_reports_a_repeated_name_once_per_map() -> None:
+    name = "b" * 70
+    src = (
+        'piece "x" { instrument i = synth.sine() '
+        f"part p on i {{ at 0s: seq [C4:1b {{{name}: 1, {name}: 2}}] }} }}"
+    )
+    codes = [d.code for d in check_source(src)]
+    assert codes.count("MS213") == 1 and "MS272" in codes

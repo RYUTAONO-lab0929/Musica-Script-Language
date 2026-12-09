@@ -139,6 +139,39 @@ test('compose → listen → edit → re-render', async ({ page, request }) => {
   expect(violations).toEqual([])
 })
 
+test('#134: a failed /check is retried when rendering, once the backend answers again', async ({ page, request }) => {
+  const violations = cspViolations(page)
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+
+  // the next POST /check fails at the network level; every later one reaches the backend
+  let failed = 0
+  await page.route('**/check', (route) => {
+    if (route.request().method() === 'POST' && failed === 0) {
+      failed++
+      return route.abort('connectionrefused')
+    }
+    return route.continue()
+  })
+  const editor = page.getByTestId('editor')
+  const source = (await editor.inputValue()).replace(/tempo \d+/, 'tempo 77')
+  await editor.fill(source)
+  await expect(page.getByTestId('check-announcement')).toHaveText(/^Check failed/)
+  expect(failed).toBe(1)
+
+  await page.getByLabel('Render rate (Hz)').selectOption('22050')
+  await page.getByTestId('render-button').click()
+  await expect(page.getByTestId('job-status')).toContainText('render', { timeout: 10_000 })
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+  await expect(page.getByTestId('check-announcement')).toHaveText('No errors')
+  // this test's own job rendered exactly the edited text
+  const { src } = await audioMetadata(page)
+  const msc = await request.get(src.replace(/mix\.wav$/, 'piece.msc'))
+  expect(await msc.text()).toBe(source)
+  expect(violations).toEqual([])
+})
+
 test('timeline shows notes, synth gestures and control curves of a hand-written piece', async ({ page }) => {
   const source = readFileSync(new URL('../../examples/param_control.msc', import.meta.url), 'utf-8')
   await page.goto('/')

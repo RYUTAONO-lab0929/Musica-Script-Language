@@ -205,7 +205,7 @@ async function open(id: string) {
               <td class="actions">
                 <button
                   type="button"
-                  :disabled="studio.busy || (j.status !== 'completed' && j.status !== 'failed')"
+                  :disabled="studio.busy || studio.opening || (j.status !== 'completed' && j.status !== 'failed')"
                   :aria-label="`Open ${j.kind} job ${j.id.slice(0, 8)} in the Studio`"
                   @click="open(j.id)"
                 >

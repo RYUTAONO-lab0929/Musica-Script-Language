@@ -17,7 +17,7 @@ const errorCount = computed(() => state.diagnostics.filter(d => d.severity === '
 const warnCount = computed(() => state.diagnostics.filter(d => d.severity === 'warning').length)
 // The button reflects the last known diagnostics; render() itself re-checks the exact text
 // first, so a keystroke inside the /check debounce cannot submit unchecked source.
-const canRender = computed(() => !!state.backend && !state.busy && !hasErrors(state.diagnostics))
+const canRender = computed(() => !!state.backend && !state.busy && !state.opening && !hasErrors(state.diagnostics))
 // Screen-reader summary: changes (and is announced) only when the outcome changes,
 // not on every debounced "checking…" while typing.
 const announcement = computed(() => {

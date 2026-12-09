@@ -60,7 +60,7 @@ function when(t: number) {
         <button
           type="button"
           class="item"
-          :disabled="state.busy || (h.status !== 'completed' && h.status !== 'failed')"
+          :disabled="state.busy || state.opening || (h.status !== 'completed' && h.status !== 'failed')"
           :aria-label="`Open ${h.kind} job ${h.id.slice(0, 8)}, ${h.status}, ${when(h.created_at)}`"
           @click="openHistoryItem(h.id)"
         >

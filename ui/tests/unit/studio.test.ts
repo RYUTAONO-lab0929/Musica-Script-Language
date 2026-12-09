@@ -406,9 +406,9 @@ describe('review follow-ups (#126)', () => {
     expect(api.render).not.toHaveBeenCalled()
     expect(s.state.notice).toContain('cannot check')
     expect(s.state.checkError).toContain('boom')
-    // and again with the failure already shown for this text
+    // and again with the failure already shown for this text: the failed /check is retried (#134)
     await s.render()
-    expect(api.check).toHaveBeenCalledTimes(1)
+    expect(api.check).toHaveBeenCalledTimes(2)
     expect(api.render).not.toHaveBeenCalled()
   })
 
@@ -455,5 +455,187 @@ describe('review follow-ups (#126)', () => {
     await s.openHistoryItem(noSource.id)
     expect(confirmDiscard).not.toHaveBeenCalled()
     expect(s.state.source).toBe('typed while loading')
+  })
+})
+
+describe('studio races (#134)', () => {
+  const ok = { ok: true, diagnostics: [] as never[] }
+  function deferred<T>() {
+    let resolve: (v: T) => void = () => {}
+    let reject: (e: unknown) => void = () => {}
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+  const withSource = (id: string) =>
+    job({ id, files: { mix: null, stems: {}, ir: null, source: `/jobs/${id}/files/piece.msc` } })
+
+  it('1: retries a failed /check, so rendering works again once the backend recovers', async () => {
+    const first = deferred<typeof ok>()
+    const second = deferred<typeof ok>()
+    const check = vi.fn()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+    const api = fakeApi({ check, render: vi.fn(async () => job({})) })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    s.state.source = 'x'
+
+    const failing = s.render()
+    first.reject(new Error('backend down'))
+    await failing
+    expect(api.render).not.toHaveBeenCalled()
+    expect(s.state.checkError).toContain('backend down')
+    expect(s.state.notice).toContain('cannot check')
+
+    const retrying = s.render() // same text, failure on record: /check again, not the old error
+    expect(check).toHaveBeenCalledTimes(2)
+    second.resolve(ok)
+    await retrying
+    expect(s.state.checkError).toBeNull()
+    expect(api.render).toHaveBeenCalledWith('x', 48000)
+  })
+
+  it('1: still reuses a successful check of the same text', async () => {
+    const api = fakeApi({ render: vi.fn(async () => job({ status: 'failed' })) })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    s.state.source = 'x'
+    await s.check()
+    await s.render()
+    expect(api.check).toHaveBeenCalledTimes(1)
+    expect(api.render).toHaveBeenCalledTimes(1)
+  })
+
+  it('2: refuses to open a history item while the pre-render check runs', async () => {
+    const gate = deferred<typeof ok>()
+    const api = fakeApi({
+      check: vi.fn().mockImplementationOnce(() => gate.promise),
+      job: vi.fn(async () => withSource('b'.repeat(32))),
+      text: vi.fn(async () => 'from history'),
+      render: vi.fn(async () => job({ status: 'failed' })),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
+    s.state.source = 'mine'
+    const rendering = s.render()
+    await s.openHistoryItem('b'.repeat(32))
+    expect(s.state.notice).toContain('render is starting')
+    expect(api.job).not.toHaveBeenCalled()
+    gate.resolve(ok)
+    await rendering
+    expect(api.render).toHaveBeenCalledWith('mine', 48000)
+    expect(s.state.source).toBe('mine')
+  })
+
+  it('2: refuses to render while a history item loads (job fetch and file loading)', async () => {
+    const fetched = deferred<Job>()
+    const text = deferred<string>()
+    const opened = withSource('b'.repeat(32))
+    const api = fakeApi({
+      job: vi.fn(() => fetched.promise),
+      text: vi.fn(() => text.promise),
+      render: vi.fn(async () => job({ status: 'failed' })),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
+    const opening = s.openHistoryItem(opened.id)
+
+    await s.render() // while GET /jobs/{id} is pending
+    expect(s.state.notice).toContain('finish loading')
+    fetched.resolve(opened)
+    await vi.waitFor(() => expect(api.text).toHaveBeenCalled())
+    s.state.notice = null
+    await s.render() // while the job's source is being fetched
+    expect(s.state.notice).toContain('finish loading')
+    expect(api.check).not.toHaveBeenCalled()
+    expect(api.render).not.toHaveBeenCalled()
+
+    text.resolve('from history')
+    await opening
+    expect(s.state.source).toBe('from history')
+    await s.render() // allowed again, and renders the text the editor shows
+    expect(api.render).toHaveBeenCalledWith('from history', 48000)
+  })
+
+  it('3: skips the render when a compose finished during the pre-render check', async () => {
+    const gate = deferred<typeof ok>()
+    const files = { mix: '/jobs/c/files/piece.wav', stems: {}, ir: null, source: '/jobs/c/files/piece.msc' }
+    const composed = job({ id: 'c'.repeat(32), kind: 'compose', files, result: { ok: true } })
+    const api = fakeApi({
+      check: vi.fn().mockImplementationOnce(() => gate.promise).mockImplementation(async () => ok),
+      compose: vi.fn(async () => job({ id: 'c'.repeat(32), kind: 'compose', status: 'queued' })),
+      job: vi.fn(async () => composed),
+      text: vi.fn(async () => 'composed'),
+      analyze: vi.fn(async () => { throw new Error('skip') }),
+      render: vi.fn(async () => job({})),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    s.state.source = 'old'
+    const rendering = s.render()
+    await s.compose() // starts and finishes while the render's /check is pending
+    expect(s.state.source).toBe('composed')
+    gate.resolve(ok)
+    await rendering
+    expect(api.render).not.toHaveBeenCalled()
+    expect(s.state.output?.jobId).toBe('c'.repeat(32))
+    expect(s.state.notice).toContain('not rendering the older text')
+  })
+
+  it('4: refuses a second history open while one loads, so the first guard stays in force', async () => {
+    const textA = deferred<string>()
+    const a = withSource('a'.repeat(32))
+    const b = withSource('b'.repeat(32))
+    const api = fakeApi({
+      job: vi.fn(async (id: string) => (id === a.id ? a : b)),
+      text: vi.fn().mockImplementationOnce(() => textA.promise).mockImplementation(async () => 'from b'),
+    })
+    const s = createStudio(api, { confirmDiscard: () => true })
+    const openingA = s.openHistoryItem(a.id)
+    await vi.waitFor(() => expect(api.text).toHaveBeenCalledTimes(1))
+    await s.openHistoryItem(b.id) // back to back: refused, and cannot clear A's guard
+    expect(s.state.notice).toContain('still opening')
+    expect(api.job).toHaveBeenCalledTimes(1)
+    s.state.source = 'typed while A loads'
+    textA.resolve('from a')
+    await openingA
+    expect(s.state.source).toBe('typed while A loads')
+    expect(s.state.notice).toContain('kept your edits')
+
+    await s.openHistoryItem(b.id) // A finished: opening works again
+    expect(s.state.source).toBe('from b')
+  })
+
+  it('2/4: HistoryPanel items and the render button are disabled while a job opens', async () => {
+    const fetched = deferred<Job>()
+    const api = fakeApi({ job: vi.fn(() => fetched.promise) })
+    const s = createStudio(api)
+    s.state.backend = DIAG
+    s.state.history = [{ id: 'b'.repeat(32), kind: 'render', status: 'completed', created_at: 0 } as never]
+    const provide = { [STUDIO_KEY as symbol]: s }
+    const hist = mount(HistoryPanel, { global: { provide } })
+    const editor = mount(EditorPanel, { global: { provide } })
+    expect(hist.get('button.item').attributes('disabled')).toBeUndefined()
+    expect(editor.get('[data-testid="render-button"]').attributes('disabled')).toBeUndefined()
+    const opening = s.openHistoryItem('b'.repeat(32))
+    await nextTick()
+    expect(s.state.opening).toBe(true)
+    expect(hist.get('button.item').attributes('disabled')).toBeDefined()
+    expect(editor.get('[data-testid="render-button"]').attributes('disabled')).toBeDefined()
+    fetched.resolve(job({ id: 'b'.repeat(32), status: 'failed', error: { type: 'X', message: 'e' } }))
+    await opening
+    await nextTick()
+    expect(s.state.opening).toBe(false)
+    expect(hist.get('button.item').attributes('disabled')).toBeUndefined()
+    hist.unmount()
+    editor.unmount()
+  })
+
+  it('4: the guard belongs to its own call: an unguarded (compose) load is not blocked by it', async () => {
+    const s = createStudio(fakeApi({ text: vi.fn(async () => 'loaded') }))
+    const files = { mix: null, stems: {}, ir: null, source: '/s.msc' }
+    s.state.source = 'edited'
+    await s.loadJob(job({ files }), true, 'what the user agreed to replace')
+    expect(s.state.source).toBe('edited')
+    await s.loadJob(job({ files }), true)
+    expect(s.state.source).toBe('loaded')
   })
 })

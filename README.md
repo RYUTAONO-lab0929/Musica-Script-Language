@@ -100,7 +100,7 @@ when started with `musica serve --allow-provider NAME`.
 
 ## Documentation
 
-[Product spec](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Language](docs/LANGUAGE_SPEC.md) ·
+[User guide](docs/USER_GUIDE.md) · [Product spec](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Language](docs/LANGUAGE_SPEC.md) ·
 [Music IR](docs/MUSIC_IR_SPEC.md) · [Research log](docs/RESEARCH.md) · [Roadmap](docs/ROADMAP.md) ·
 [Definition of Done](docs/DEFINITION_OF_DONE.md) · [Security](docs/SECURITY.md) · [Data provenance](docs/DATA_PROVENANCE.md) · [ADRs](docs/adr/)
 

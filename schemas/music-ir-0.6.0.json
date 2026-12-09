@@ -218,6 +218,7 @@
           "type": "number"
         },
         "id": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
           "title": "Id",
           "type": "string"
         }
@@ -301,6 +302,7 @@
       "description": "An instrument or effect. `kind` is a namespaced id such as `synth.fm` or `fx.reverb`.\n\nPlugin-backed devices use `plugin.<registry-id>`; their params are only valid if the\nregistry has reported those parameter names from the real plugin.",
       "properties": {
         "id": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}(\\.[0-9]{1,4})?$",
           "title": "Id",
           "type": "string"
         },
@@ -684,6 +686,7 @@
         "bus": {
           "anyOf": [
             {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
               "type": "string"
             },
             {
@@ -728,10 +731,12 @@
           "type": "array"
         },
         "id": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
           "title": "Id",
           "type": "string"
         },
         "instrument": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
           "title": "Instrument",
           "type": "string"
         }

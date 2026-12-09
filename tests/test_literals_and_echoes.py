@@ -134,6 +134,42 @@ def _ring8(d: dict[str, Any], name: str) -> None:
 
 
 BAD_DOCS = [
+    (
+        "device must be",
+        lambda d: d["tracks"][0].update(
+            controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
+        ),
+    ),
+    (
+        "must name one of",
+        lambda d: d["buses"][0].update(
+            controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
+        ),
+    ),
+    ("speakers but channels", lambda d: (_ring8(d, LONG), d.update(channels=2))),
+    (
+        "starts before section",
+        lambda d: d.update(
+            form=[
+                {"name": LONG, "start": 0, "end": 1},
+                {"name": LONG, "start": 0.5, "end": 1},
+            ]
+        ),
+    ),
+    (
+        "share a direction",
+        lambda d: (
+            _ring8(d, LONG),
+            d["speakers"]["speakers"][1].update(azimuth=0),
+        ),
+    ),
+]
+
+# #187: track, instrument and bus ids are NAMEs of at most 64 characters, so a long id is
+# rejected by the field pattern before any validator could echo it; pydantic's pattern
+# message does not repeat the input. These are the documents that used to reach a validator
+# message with a long id in it.
+LONG_ID_DOCS = [
     ("unknown instrument", lambda d: d["tracks"][0].update(instrument=LONG)),
     ("unknown instrument", lambda d: d["tracks"][0].update(id=LONG, instrument=LONG)),
     ("unknown bus", lambda d: d["tracks"][0].update(bus=LONG)),
@@ -144,24 +180,11 @@ BAD_DOCS = [
         ),
     ),
     (
-        "device must be",
-        lambda d: d["tracks"][0].update(
-            controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
-        ),
-    ),
-    (
-        "must name one of",
-        lambda d: d["buses"][0].update(
-            id=LONG, controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
-        ),
-    ),
-    (
         "duplicate (device, target)",
         lambda d: d["buses"][0].update(
             id=LONG, controls=[{"target": "mix", "points": [[0, 0]], "device": "x"}] * 2
         ),
     ),
-    ("speakers but channels", lambda d: (_ring8(d, LONG), d.update(channels=2))),
     (
         "not used with a speaker layout",
         lambda d: (
@@ -182,23 +205,18 @@ BAD_DOCS = [
             d["tracks"][0].update(id=LONG, controls=[{"target": "elevation", "points": [[0, 99]]}]),
         ),
     ),
-    (
-        "starts before section",
-        lambda d: d.update(
-            form=[
-                {"name": LONG, "start": 0, "end": 1},
-                {"name": LONG, "start": 0.5, "end": 1},
-            ]
-        ),
-    ),
-    (
-        "share a direction",
-        lambda d: (
-            _ring8(d, LONG),
-            d["speakers"]["speakers"][1].update(azimuth=0),
-        ),
-    ),
 ]
+
+
+@pytest.mark.parametrize(("fragment", "change"), LONG_ID_DOCS, ids=[f for f, _ in LONG_ID_DOCS])
+def test_long_ids_are_rejected_without_being_echoed(fragment: str, change: Any) -> None:
+    with pytest.raises(ValidationError) as ei:
+        MusicIR.model_validate(_with(change))
+    msgs = [e["msg"] for e in ei.value.errors()]
+    assert any("should match pattern" in m for m in msgs), msgs
+    for m in msgs:
+        assert len(m) < 300, len(m)
+        assert "\n" not in m and "xxxx" not in m
 
 
 @pytest.mark.parametrize(("fragment", "change"), BAD_DOCS, ids=[f for f, _ in BAD_DOCS])
@@ -230,11 +248,16 @@ def test_short_names_are_echoed_unchanged() -> None:
 
 def test_lone_surrogates_from_json_are_escaped_in_messages() -> None:
     # JSON may carry an unpaired surrogate; echoing it must not break UTF-8 output
-    data = _with(lambda d: d["tracks"][0].update(instrument="\ud800"))
+    # (#187: ids cannot hold one any more, so a control target carries it)
+    data = _with(
+        lambda d: d["tracks"][0].update(
+            controls=[{"target": "\ud800", "points": [[0, 0]], "device": "x"}]
+        )
+    )
     with pytest.raises(ValidationError) as ei:
         MusicIR.model_validate(data)
     (msg,) = [e["msg"] for e in ei.value.errors()]
-    assert msg.endswith("unknown instrument \\ud800")
+    assert "control '\\ud800' device must be" in msg
     msg.encode("utf-8")
 
 

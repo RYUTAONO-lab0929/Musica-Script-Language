@@ -56,7 +56,7 @@ MAX_METER_TERM = 255  # meter count and unit (MS215); a MIDI time-signature coun
 MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
 # #78: size limits on what the IR copies. A section name is written into every `form` instance,
 # and an audio `cuts:` list into every event that uses it.
-MAX_NAME_LEN = 64  # characters of a section or part name (MS209)
+MAX_NAME_LEN = 64  # characters of a section, part, instrument or bus name (MS209)
 MAX_SLICE_TIMES = 200_000  # audio `cuts:` entries summed over all IR events (MS298)
 BUILTIN_FUNCTIONS = (
     "transpose",
@@ -323,15 +323,16 @@ def compile_piece(
         if inst.name in inst_ids:
             ctx.err("MS201", f"instrument '{shorten(inst.name)}' defined twice", inst.span)
         inst_ids.add(inst.name)
-        dev = _device(inst.name, inst.call, ctx, instrument=True)
-        if dev:
+        # an over-long name (MS209, reported) cannot be an IR id: check the call, drop the device
+        dev = _device(_ir_name(inst.name), inst.call, ctx, instrument=True)
+        if dev and dev.id == inst.name:
             instruments.append(dev)
 
     buses: list[IR.Bus] = []
+    too_long_buses: set[str] = set()
     for bus in piece.buses:
-        fx = [
-            d for i, c in enumerate(bus.chain) if (d := _device(f"{bus.name}.{i}", c, ctx, False))
-        ]
+        prefix = _ir_name(bus.name)
+        fx = [d for i, c in enumerate(bus.chain) if (d := _device(f"{prefix}.{i}", c, ctx, False))]
         controls = _bus_controls(bus, fx, ctx)
         if len(bus.chain) > MAX_FX_PER_BUS or len(bus.controls) > MAX_CONTROLS_PER_BUS:
             ctx.err(
@@ -340,8 +341,11 @@ def compile_piece(
                 f"{MAX_CONTROLS_PER_BUS} controls",
                 bus.span,
             )
-        buses.append(IR.Bus(id=bus.name, effects=fx, controls=controls))
-    bus_ids = {b.id for b in buses}
+        if prefix == bus.name:
+            buses.append(IR.Bus(id=bus.name, effects=fx, controls=controls))
+        else:
+            too_long_buses.add(bus.name)
+    bus_ids = {b.id for b in buses} | too_long_buses
 
     # parts that compile to tracks (name -> (declaration, instrument kind))
     valid: dict[str, tuple[A.PartDecl, IR.DeviceDef]] = {}
@@ -368,6 +372,8 @@ def compile_piece(
         inst_dev = next((i for i in instruments if i.id == part.instrument), None)
         if inst_dev is None:  # instrument declaration itself was invalid (already reported)
             continue
+        if part.route in too_long_buses or _ir_name(part.name) != part.name:
+            continue  # MS209, already reported: not an IR id
         if part.name not in valid:
             valid[part.name] = (part, inst_dev)
 
@@ -477,9 +483,15 @@ def compile_piece(
 # ---------------------------------------------------------------- declarations
 def _check_names(piece: A.Piece, ctx: _Ctx) -> None:
     """MS209: section and part names are copied into the IR (a section name into every
-    `form` instance), so their length is capped. The message does not repeat the name."""
-    decls: list[tuple[str, A.PartDecl | A.SectionDecl]] = [("part", p) for p in piece.parts]
+    `form` instance), so their length is capped. Instrument and bus names are capped too
+    (#187): they become IR ids, which the schema limits to 64 characters like a track id.
+    The message does not repeat the name."""
+    decls: list[tuple[str, A.PartDecl | A.SectionDecl | A.InstrumentDecl | A.BusDecl]] = [
+        ("part", p) for p in piece.parts
+    ]
     decls += [("section", s) for s in piece.sections]
+    decls += [("instrument", i) for i in piece.instruments]
+    decls += [("bus", b) for b in piece.buses]
     for kind, decl in decls:
         if len(decl.name) > MAX_NAME_LEN:
             ctx.err(
@@ -488,6 +500,13 @@ def _check_names(piece: A.Piece, ctx: _Ctx) -> None:
                 decl.span,
                 "use a shorter name",
             )
+
+
+def _ir_name(name: str) -> str:
+    """`name` if it can be an IR id, else the placeholder `_`: a name longer than
+    MAX_NAME_LEN is an MS209 error, so the compile fails, but its declaration is still
+    checked (with the placeholder id) to report the other errors in it."""
+    return name if len(name) <= MAX_NAME_LEN else "_"
 
 
 def _validation_text(e: ValueError) -> str:

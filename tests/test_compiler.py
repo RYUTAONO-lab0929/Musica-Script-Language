@@ -160,3 +160,40 @@ def test_length_warning_truncates() -> None:
 
 def test_deterministic_compile(hello_src: str) -> None:
     assert compile_source(hello_src)[0].to_json() == compile_source(hello_src)[0].to_json()
+
+
+# ---------------------------------------------------------------- #137: meter values (MS215)
+@pytest.mark.parametrize(
+    ("meter", "messages"),
+    [
+        ("0/4", ["meter count 0 must be a whole number in 1..255"]),
+        ("3/0", ["meter unit 0 must be a whole number in 1..255"]),
+        ("-3/4", ["meter count -3 must be a whole number in 1..255"]),
+        ("3/-4", ["meter unit -4 must be a whole number in 1..255"]),
+        ("256/4", ["meter count 256 must be a whole number in 1..255"]),
+        ("4/100000000000", ["meter unit 1e+11 must be a whole number in 1..255"]),
+        ("3.5/4", ["meter count 3.5 must be a whole number in 1..255"]),
+        (
+            "0/0.5",
+            [
+                "meter count 0 must be a whole number in 1..255",
+                "meter unit 0.5 must be a whole number in 1..255",
+            ],
+        ),
+    ],
+)
+def test_meter_out_of_range_is_ms215(meter: str, messages: list[str]) -> None:
+    diags = check_source(BASE.format(decl=f"meter {meter}", body="at 0s: tone 1s"))
+    ms215 = [d for d in diags if d.code == "MS215"]
+    assert [d.message for d in ms215] == messages
+    assert all(d.severity == "error" and d.line == 1 and d.hint for d in ms215)
+
+
+@pytest.mark.parametrize(
+    ("meter", "want"),
+    [("1/1", (1, 1)), ("255/255", (255, 255)), ("4.0/4", (4, 4)), ("4/3", (4, 3)), ("7/8", (7, 8))],
+)
+def test_meter_in_range_compiles(meter: str, want: tuple[int, int]) -> None:
+    """Whole numbers 1..255; the unit need not be a power of two (irrational meters)."""
+    ir, diags = compile_source(BASE.format(decl=f"meter {meter}", body="at 0s: tone 1s"))
+    assert ir.meter == want and not diags

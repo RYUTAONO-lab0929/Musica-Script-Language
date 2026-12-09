@@ -80,6 +80,41 @@ class RenderResult:
     report: dict[str, object] = field(default_factory=dict)
 
 
+# Nyquist guard (#137). The IR allows pitches up to 24 kHz at every sample rate, so at 22.05
+# or 44.1 kHz a pitch can lie at or above the Nyquist frequency sr/2, where a sampled
+# oscillator aliases to a wrong, lower pitch. Voices of these kinds whose fundamental is at or
+# above sr/2 are not synthesised, and an FM modulator at or above sr/2 is removed (the carrier
+# plays unmodulated where it would alias). Both are counted in `report["warnings"]`. Not
+# guarded: FM sidebands above sr/2 (FM is not band-limited), granular sine grains, the
+# sampler's resampling and the pluck string (its delay line is at least 2 samples long).
+# `synth.additive` already skips partials above 0.95 x sr/2 (dsp.additive) and filter cutoffs
+# are clipped to 0.95 x sr/2. At 48 and 96 kHz no IR pitch (< 24000 Hz) reaches sr/2, so only
+# an FM modulator (pitch x ratio, ratio up to 32) can trigger the guard there.
+NYQUIST_GUARDED = frozenset({"synth.sine", "synth.fm", "synth.subtractive"})
+
+
+@dataclass
+class AliasLog:
+    """What the Nyquist guard left out during one render."""
+
+    silent: dict[str, int] = field(default_factory=dict)  # kind -> voices not synthesised
+    fm_modulator: int = 0  # FM voices whose modulator was removed (wholly or in part)
+
+    def warnings(self, sr: int) -> list[str]:
+        ny = f"{sr / 2:g} Hz at {sr} Hz"
+        out = [
+            f"{k} voice(s) of {kind} at or above the Nyquist frequency ({ny}) were not "
+            "synthesised (they would alias to a wrong pitch)"
+            for kind, k in sorted(self.silent.items())
+        ]
+        if self.fm_modulator:
+            out.append(
+                f"{self.fm_modulator} synth.fm voice(s) had a modulator (pitch x ratio) at or "
+                f"above the Nyquist frequency ({ny}); the carrier plays unmodulated there"
+            )
+        return out
+
+
 # ---------------------------------------------------------------- curves
 def curve_values(c: ControlCurve, n: int, sr: int, start: int = 0) -> np.ndarray:
     """Per-sample values of `c` for samples start .. start+n-1 (absolute sample index)."""
@@ -179,9 +214,11 @@ def _voice(
     mods: dict[str, ControlCurve] | None = None,
     start: int = 0,
     deadline: float | None = None,
+    aliasing: AliasLog | None = None,
 ) -> np.ndarray:
     """One voice. `mods` maps continuous params to curves; they are rendered per sample over
-    this voice's absolute span (start .. start+n)."""
+    this voice's absolute span (start .. start+n). An FM modulator at or above sr/2 is removed
+    and counted in `aliasing` (see NYQUIST_GUARDED)."""
     p = dev.params
     attack = _num(p, "attack", 0.01)
     release = _num(p, "release", 0.3)
@@ -218,14 +255,13 @@ def _voice(
         x = dsp.resonant_lowpass(x, sr, pv("cutoff", 2000), pv("resonance", 0.2), deadline)
         x /= max(1.0, float(np.max(np.abs(x))))
     elif k == "synth.fm":
-        x = dsp.fm(
-            f,
-            n,
-            sr,
-            ps("ratio", 2),
-            ps("index", 2),
-            _num(p, "index_decay", 0),
-        )
+        ratio, index = ps("ratio", 2), ps("index", 2)
+        above = np.asarray(ratio) * f >= sr / 2  # the modulator would alias (#137)
+        if np.any(above):
+            index = np.where(above, 0.0, index) if isinstance(ratio, np.ndarray) else 0.0
+            if aliasing is not None:
+                aliasing.fm_modulator += 1
+        x = dsp.fm(f, n, sr, ratio, index, _num(p, "index_decay", 0))
     elif k == "synth.noise":
         x = dsp.noise(str(p.get("color", "white")), n, rng)
         cut = pv("cutoff", 20000)
@@ -289,6 +325,7 @@ def _render_track(
     n: int,
     load_asset: AssetLoader | None,
     deadline: float | None = None,
+    aliasing: AliasLog | None = None,
 ) -> np.ndarray:
     dev = next(i for i in ir.instruments if i.id == tr.instrument)
     if dev.kind.startswith("plugin."):
@@ -313,6 +350,10 @@ def _render_track(
             mono[s : s + len(v)] += v
             continue
         freq = getattr(ev, "freq", None)
+        if dev.kind in NYQUIST_GUARDED and freq is not None and freq >= sr / 2:
+            if aliasing is not None:  # would alias (#137): not synthesised
+                aliasing.silent[dev.kind] = aliasing.silent.get(dev.kind, 0) + 1
+            continue
         params_dev = dev
         # non-continuous instrument params are sampled at note onset
         overrides = {
@@ -335,6 +376,7 @@ def _render_track(
             mods=mods,
             start=s,
             deadline=deadline,
+            aliasing=aliasing,
         )
         if deadline is not None and time.monotonic() > deadline:
             raise RenderError("render exceeded wall-clock limit")
@@ -441,8 +483,9 @@ def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bo
     buses = {b.id: b for b in ir.buses}
     bus_in: dict[str | None, np.ndarray] = {}
     track_out: dict[str, np.ndarray] = {}
+    aliasing = AliasLog()
     for tr in ir.tracks:
-        x = _render_track(ir, tr, sr, n, load_asset, deadline)
+        x = _render_track(ir, tr, sr, n, load_asset, deadline, aliasing)
         bus_in[tr.bus] = bus_in.get(tr.bus, np.zeros_like(x)) + x
         if want_stems:
             track_out[tr.id] = x
@@ -489,6 +532,9 @@ def _render(ir: MusicIR, sr: int, load_asset: AssetLoader | None, want_stems: bo
         "render_seconds": round(time.monotonic() - t0, 3),
         "midi_used": False,
     }
+    warnings = aliasing.warnings(sr)
+    if warnings:  # only then, so reports of renders without them are unchanged
+        report["warnings"] = warnings
     return RenderResult(sr, mix, stems, report)
 
 

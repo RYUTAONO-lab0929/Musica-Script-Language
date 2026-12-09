@@ -40,6 +40,7 @@ MAX_PARAM_NAME_LEN = 64  # characters of a per-note parameter name, copied into 
 MAX_PARAM_UNITS = 200_000  # per-note parameter size summed over all IR events
 MAX_CHORD_NOTES = 64  # pitches in one chord
 MAX_SEED = 2**53 - 1  # larger written integers are not exact as floats (source numbers)
+MAX_METER_TERM = 255  # meter count and unit (MS215); a MIDI time-signature count is one byte
 MAX_SECTION_INSTANCES = 2_000  # sections played by the form, repeats included
 # #78: size limits on what the IR copies. A section name is written into every `form` instance,
 # and an audio `cuts:` list into every event that uses it.
@@ -289,6 +290,7 @@ def compile_piece(
     diags: list[Diagnostic] = []
     tuning = _tuning(piece.tuning, diags)
     tempo = _tempo(piece.tempo, diags)
+    meter = _meter(piece.meter, diags)
     lets: dict[str, A.Expr] = {}
     for let in piece.lets:
         if let.name in lets:
@@ -443,7 +445,7 @@ def compile_piece(
         duration=max(duration, 0.01),
         channels=channels,
         speakers=speakers,
-        meter=piece.meter,
+        meter=meter,
         tempo=tempo.segments(),
         tuning=tuning,
         instruments=instruments,
@@ -527,6 +529,28 @@ def _tuning(call: A.Call | None, diags: list[Diagnostic]) -> IR.Tuning:
         except (ValueError, OverflowError):  # e.g. cents([0, 1300000]): 2 ** (c / 1200)
             tonic_hz = ref_hz * 2 ** (-9 / 12)
     return t.model_copy(update={"tonic_hz": tonic_hz})
+
+
+def _meter(decl: A.MeterDecl | None, diags: list[Diagnostic]) -> tuple[int, int] | None:
+    """`meter n/d` (MS215): both whole numbers in 1..MAX_METER_TERM. The denominator need not
+    be a power of two (irrational meters such as 4/3 are kept); exports that cannot write such a
+    meter say so (docs/LANGUAGE_SPEC.md, header)."""
+    if decl is None:
+        return None
+    ok = True
+    for what, v in (("count", decl.count), ("unit", decl.unit)):
+        if v != int(v) or not 1 <= v <= MAX_METER_TERM:
+            ok = False
+            diags.append(
+                Diagnostic(
+                    "MS215",
+                    "error",
+                    f"meter {what} {v:g} must be a whole number in 1..{MAX_METER_TERM}",
+                    *decl.span,
+                    "e.g. meter 3/4 or meter 7/8",
+                )
+            )
+    return (int(decl.count), int(decl.unit)) if ok else None
 
 
 def _tempo(decl: A.TempoDecl | None, diags: list[Diagnostic]) -> TempoMap:

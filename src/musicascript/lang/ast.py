@@ -279,6 +279,15 @@ class SpeakersDecl:
 
 
 @dataclass(frozen=True)
+class MeterDecl:
+    """`meter <n>/<d>` as written (checked by the compiler, MS215)."""
+
+    count: float
+    unit: float
+    span: Span = (0, 0)
+
+
+@dataclass(frozen=True)
 class TempoDecl:
     bpm: float
     to_bpm: float | None = None
@@ -291,7 +300,7 @@ class Piece:
     title: str
     meta: dict[str, Value] = field(default_factory=dict)
     tempo: TempoDecl | None = None
-    meter: tuple[int, int] | None = None
+    meter: MeterDecl | None = None
     tuning: Call | None = None
     length: Quantity | None = None
     channels: int = 2

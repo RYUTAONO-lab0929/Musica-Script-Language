@@ -303,3 +303,23 @@ A stem is the track rendered alone through its bus chain and bus gain ("solo-thr
 Each stem of a track that shares its bus costs one more pass of that bus chain (a track alone on its bus reuses the bus
 output); `render(ir, stems=False)` skips them. Every render stage, including bus chains and stems, is bounded by the
 runtime's wall-clock limit.
+
+## Sample rate and the Nyquist frequency (standalone runtime, #137)
+
+`freq` is limited to `0 < f < 24000` Hz whatever the render sample rate, so at 22050 or 44100 Hz a pitch can lie
+at or above the Nyquist frequency sr/2, where a sampled oscillator aliases to a wrong, lower pitch. The standalone
+runtime (and the standalone tracks of the plugin runtime) therefore:
+
+- does not synthesise a `synth.sine`, `synth.fm` or `synth.subtractive` voice whose pitch is ≥ sr/2;
+- removes a `synth.fm` modulator wherever pitch × `ratio` is ≥ sr/2 (per sample when `ratio` is a curve), so the
+  carrier plays unmodulated there;
+- lists both, counted, in `report["warnings"]` (the key is present only when something was left out; `musica render`
+  also prints them).
+
+Already guarded before #137: `synth.additive` skips partials above 0.95 × sr/2, and filter cutoffs are clipped to
+0.95 × sr/2. Not guarded: FM sidebands above sr/2 (two-operator FM is not band-limited), granular sine grains, the
+sampler's resampling, and `synth.pluck` (its delay line is at least two samples, so it cannot go above sr/2).
+
+At 48 and 96 kHz no IR pitch reaches sr/2, so only the FM modulator rule can apply there (pitch × ratio ≥ 24 kHz,
+e.g. 10 kHz × ratio 3). None of the repository's demos and examples has such a voice (largest pitch × ratio is below
+11025 Hz), so their renders are unchanged at every supported rate.

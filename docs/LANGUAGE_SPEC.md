@@ -73,6 +73,14 @@ Part items:
   Inside a section a negative position is a pickup before the instance start and is valid while the event still
   starts at or after 0s.
 
+`meter <n>/<d>`: both numbers must be whole numbers in 1..255 (MS215, #137; `meter 0/4`, `-3/4`, `3.5/4` and
+`256/4` are errors, and `3.5/4` is no longer truncated to 3/4). 255 is the largest count a MIDI time signature can
+hold (one byte). The unit need **not** be a power of two: the meter is a notational label (time is beats under the
+tempo map, §4), and irrational meters such as `4/3` exist in notated music. Exports that cannot write such a meter say
+so instead of rejecting the piece: MusicXML / MEI use 4/4 as a notational frame and warn, MIDI omits the time
+signature and warns. Every meter in the repository's examples, demos and tests (2/4, 3/4, 4/4, 6/8, 7/8) passes
+this rule.
+
 Events/expressions:
 - `seq [item, ...]` where item = `<pitch>:<dur> [{params}]` | `rest:<dur>` | `chord [<pitch>, ...]:<dur> [{params}]` | `<name>` | `<call>`
 - `chord [...]:<dur> [{params}]` — `{params}` = `{<name>: <value>, ...}` per-note parameters (v0.2)
@@ -390,6 +398,7 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 | MS212 | seed is not an integer in 0..2^53−1 |
 | MS213 | per-note parameter name longer than 64 characters |
 | MS214 | `meta` list mixes numbers and strings (e.g. `style: ["baroque", 3]`), or holds an item that is not a number, string or name — a nested list, an expression such as `1+2`, a note value such as `C4`, a call — which the IR cannot hold (#124; such items used to be dropped silently). A scalar value of such a kind (`key: C4`, `x: 1+2`) is MS214 too (#130); `seed` reports MS212 instead. The message names the item kind, shortened, and the hint fits it: quote a note value (`key: "C4"`), flatten a nested list, write an expression's result as a number. A list of strings or names is kept as strings (Music IR 0.6.0), a list of numbers as numbers |
+| MS215 | `meter` count or unit is not a whole number in 1..255 (e.g. `meter 0/4`, `-3/4`, `3.5/4`, `256/4`; #137). The unit need not be a power of two (§3) |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |
 | MS232 | event would start before 0s (`at`, `repeat ... from`/`every`, also via a section), or a position / curve-point time that is not a finite time |

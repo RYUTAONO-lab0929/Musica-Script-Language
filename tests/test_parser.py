@@ -8,7 +8,7 @@ from musicascript.lang.parser import parse
 def test_parses_example(hello_src: str) -> None:
     p = parse(hello_src)
     assert p.title == "Hello, MusicaScript"
-    assert p.meter == (3, 4)
+    assert p.meter is not None and (p.meter.count, p.meter.unit) == (3, 4)
     assert [i.name for i in p.instruments] == ["bell", "air"]
     assert p.parts[0].route == "hall" and p.parts[1].route is None
 

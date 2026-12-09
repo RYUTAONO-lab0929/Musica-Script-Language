@@ -13,7 +13,7 @@ from musicascript.ir.models import MusicIR
 
 from .pitch import Spelling
 from .result import FormatResult
-from .score import DIV, Item, Score, build_score, has_notes
+from .score import DIV, Item, Score, build_score, has_notes, no_writable_notes
 from .xmltext import clean_tree
 
 DOCTYPE = (
@@ -138,6 +138,11 @@ def export_musicxml(ir: MusicIR, score: Score | None = None) -> tuple[bytes | No
         res.reason = "the piece has no note events, so a staff-notation score would be empty"
         return None, res
     score = score or build_score(ir)
+    if not score.parts:
+        res.status = "skipped"
+        res.reason = no_writable_notes(score)
+        res.warnings += score.warnings
+        return None, res
     res.warnings += score.warnings
     if score.microtonal_notes:
         res.warnings.append(

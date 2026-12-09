@@ -139,3 +139,56 @@ def test_loud_input_is_limited() -> None:
     _, res = r(src)
     assert np.abs(res.mix).max() <= 10 ** (CEILING_DBFS / 20) + 1e-9
     assert res.report["safety_gain_db"] < 0
+
+
+# ---------------------------------------------------------------- #137: Nyquist guard
+def _one(inst: str, pitch: str = "20000hz", extra: str = "") -> str:
+    return (
+        f'piece "n" {{ instrument s = {inst} part p on s {{ {extra} at 0s: seq [{pitch}:0.5s] }} }}'
+    )
+
+
+@pytest.mark.parametrize(
+    "inst", ["synth.sine()", "synth.fm(ratio: 1, index: 1)", "synth.subtractive()"]
+)
+def test_voice_above_nyquist_is_not_synthesised(inst: str) -> None:
+    """20 kHz at 22.05 kHz used to alias to 2050 Hz; now silent and reported."""
+    _, res = r(_one(inst))
+    assert np.abs(res.mix).max() == 0.0
+    kind = inst.split("(")[0]
+    assert res.report["warnings"] == [
+        f"1 voice(s) of {kind} at or above the Nyquist frequency (11025 Hz at 22050 Hz) were "
+        "not synthesised (they would alias to a wrong pitch)"
+    ]
+
+
+def test_voice_above_nyquist_at_22k_still_plays_at_48k() -> None:
+    _, res = r(_one("synth.sine()"), sr=48000)
+    assert has_frequency(res.mix, 48000, 20000.0, tol_cents=5)
+    assert "warnings" not in res.report
+
+
+def test_fm_modulator_above_nyquist_is_removed() -> None:
+    """4 kHz x ratio 3 = 12 kHz > 11025 Hz: the carrier plays alone, without the aliased
+    sidebands (the modulator would alias to 10050 Hz, giving sidebands at 6050 Hz, ...)."""
+    _, res = r(_one("synth.fm(ratio: 3, index: 2)", "4000hz"))
+    assert has_frequency(res.mix, SR, 4000.0, tol_cents=5)
+    assert not has_frequency(res.mix, SR, 6050.0, tol_cents=20, rel_db=-60)
+    assert res.report["warnings"] == [
+        "1 synth.fm voice(s) had a modulator (pitch x ratio) at or above the Nyquist "
+        "frequency (11025 Hz at 22050 Hz); the carrier plays unmodulated there"
+    ]
+    # the same voice at 48 kHz keeps its modulator (12 kHz < 24 kHz)
+    _, hi = r(_one("synth.fm(ratio: 3, index: 2)", "4000hz"), sr=48000)
+    assert "warnings" not in hi.report
+    assert has_frequency(hi.mix, 48000, 4000.0 + 12000.0, tol_cents=5, rel_db=-40)
+
+
+def test_fm_modulator_curve_crossing_nyquist_is_removed_only_above_it() -> None:
+    src = _one("synth.fm(ratio: 1, index: 2)", "4000hz", "ratio: curve(0s: 1, 0.5s: 4)")
+    _, res = r(src)
+    assert res.report["warnings"][0].startswith("1 synth.fm voice(s) had a modulator")
+    # the first part (ratio below 11025 / 4000 = 2.76) is still modulated: not a pure sine
+    plain = r(_one("synth.sine()", "4000hz"))[1].mix
+    n = len(res.mix) // 4
+    assert np.abs(res.mix[:n] - plain[:n]).max() > 0.01

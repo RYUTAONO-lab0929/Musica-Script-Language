@@ -196,6 +196,8 @@ def export_ir(
         xml, mx_res = musicxml(score)
         if fmt == "musicxml":
             return xml, mx_res
+        if xml is None and mx_res.status == "skipped":  # e.g. no note in the octave range
+            return None, FormatResult("pdf", "skipped", reason=mx_res.reason)
         if xml is None:
             reason = "no MusicXML to engrave"
             if mx_res.status == "failed":

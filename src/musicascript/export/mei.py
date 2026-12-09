@@ -10,13 +10,12 @@ validated against the MEI RelaxNG schema (not bundled; see docs/ARCHITECTURE.md,
 
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
 
 from musicascript.ir.models import MusicIR
 
 from .result import FormatResult
-from .score import Item, Score, build_score, has_notes
+from .score import OCTAVE_RANGE, Item, Score, build_score, has_notes, no_writable_notes
 from .xmltext import clean_tree
 
 MEI_NS = "http://www.music-encoding.org/ns/mei"
@@ -28,7 +27,7 @@ VALIDATION = (
 )
 _PNAMES = frozenset("abcdefg")
 _TIES = frozenset("imt")
-_OCT = re.compile(r"-?[0-9]+")
+_OCTS = frozenset(str(o) for o in range(OCTAVE_RANGE[0], OCTAVE_RANGE[1] + 1))
 
 
 def _sub(parent: ET.Element, tag: str, text: str | None = None, **attrib: str) -> ET.Element:
@@ -178,9 +177,10 @@ def check_mei(data: bytes) -> list[str]:
                 errs.append("<chord> has fewer than two notes")
             if tag != "note":
                 continue
-            # any signed integer octave (oct="-1" below C0): the range MEI allows is not
-            # checked until schema validation exists (docs/ARCHITECTURE.md, Export)
-            if el.get("pname") not in _PNAMES or not _OCT.fullmatch(el.get("oct", "")):
+            # the writer's own octave range (score.OCTAVE_RANGE, #137; notes outside it are
+            # left out of the score). Whether MEI's schema allows exactly this range is not
+            # checked until schema validation exists [verify] (docs/ARCHITECTURE.md, Export)
+            if el.get("pname") not in _PNAMES or el.get("oct") not in _OCTS:
                 errs.append(f"<note> has pitch {el.get('pname')!r}/{el.get('oct')!r}")
             for a in ("accid", "accid.ges"):
                 if el.get(a) is not None and el.get(a) not in accids:
@@ -197,6 +197,11 @@ def export_mei(ir: MusicIR, score: Score | None = None) -> tuple[bytes | None, F
         res.reason = "the piece has no note events, so MEI notation would be empty"
         return None, res
     score = score or build_score(ir)
+    if not score.parts:
+        res.status = "skipped"
+        res.reason = no_writable_notes(score).replace("staff-notation score", "MEI score")
+        res.warnings += score.warnings
+        return None, res
     if score.microtonal_notes or score.max_abs_alter > 2:
         res.status = "skipped"
         res.reason = (

@@ -21,6 +21,7 @@ from musicascript.ir.models import Bus, DeviceDef, MusicIR, Track
 from musicascript.runtime.standalone.renderer import (
     CEILING_DBFS,
     MAX_RENDER_SECONDS_WALL,
+    AliasLog,
     AssetLoader,
     RenderError,
     RenderResult,
@@ -67,6 +68,7 @@ class _Ctx:
         self.plugins: list[dict[str, object]] = []
         self.fallbacks: list[dict[str, str]] = []
         self.dead: dict[str, PluginUnavailableError] = {}  # device id -> why
+        self.aliasing = AliasLog()  # standalone voices left out above Nyquist (#137)
 
     def remaining(self) -> float:
         left = MAX_RENDER_SECONDS_WALL - (time.monotonic() - self.t0)
@@ -177,7 +179,8 @@ def _plugin_track(
     sub = DeviceDef(id=dev.id, kind=FALLBACK_INSTRUMENT)
     ir2 = ctx.ir.model_copy(update={"instruments": [sub]})
     tr2 = tr.model_copy(update={"controls": [c for c in tr.controls if is_mixer_control(c)]})
-    return _render_track(ir2, tr2, ctx.sr, ctx.n, load_asset, ctx.t0 + MAX_RENDER_SECONDS_WALL)
+    deadline = ctx.t0 + MAX_RENDER_SECONDS_WALL
+    return _render_track(ir2, tr2, ctx.sr, ctx.n, load_asset, deadline, ctx.aliasing)
 
 
 def _plugin_fx(ctx: _Ctx, x: np.ndarray, fx: DeviceDef) -> np.ndarray:
@@ -228,7 +231,7 @@ def render(
             if is_plugin(dev):
                 x = _plugin_track(ctx, tr, dev, load_asset)
             else:
-                x = _render_track(ir, tr, sr, ctx.n, load_asset, deadline)
+                x = _render_track(ir, tr, sr, ctx.n, load_asset, deadline, ctx.aliasing)
             ctx.remaining()
             bus_in[tr.bus] = bus_in.get(tr.bus, np.zeros_like(x)) + x
             dry[tr.id] = x
@@ -279,4 +282,7 @@ def render(
         "midi_used": any(p["role"] == "instrument" for p in ctx.plugins),
         "midi_role": "internal transport to plugin instruments only",
     }
+    warnings = ctx.aliasing.warnings(sr)
+    if warnings:  # as in the standalone report: only when there are some
+        report["warnings"] = warnings
     return RenderResult(sr, mix, out_stems, report)

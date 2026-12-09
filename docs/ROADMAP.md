@@ -16,7 +16,7 @@ Status checked against GitHub on 2026-12-09.
 | M4 Audio assets and advanced runtime | MS-040 (#20), MS-041 (#21), MS-042 (#22) | done |
 | M5 Ableton and commercial plugins | MS-050 (#23), MS-051 (#24), MS-052 (#25) | open: #23 is closed; #24 is blocked on the user (an empty Live 12 test Set) and #25 waits for #24. Follow-ups #48 and #211 (licensed plugins) are open |
 | M6 AI composition and evaluation | MS-060 (#26), MS-061 (#27) | done |
-| M7 UI and full integration | MS-070 (#28), MS-071 (#29), MS-072 (#30), MS-073 (#31) | done (follow-up #107 is open, PR #234 in review) |
+| M7 UI and full integration | MS-070 (#28), MS-071 (#29), MS-072 (#30), MS-073 (#31) | done |
 | M8 Release v1.0.0 | MS-080 (#32), MS-081 (#33) | open: #32 is closed; #33 waits for the Definition of Done rows that are not done yet |
 
 ## Dependency DAG

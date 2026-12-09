@@ -13,7 +13,6 @@ Date: 2026-12-09. Source: `gh issue list --state open --json number,title,labels
 | #25 | Ableton runtime adapter | priority:P1, status:blocked | no: feature, depends on #24 |
 | #33 | Release v1.0.0 | priority:P0, status:in-progress | no: the release task itself |
 | #48 | Plugin runtime follow-ups | priority:P2 | no: follow-ups (App Sandbox helper, licensed full render) |
-| #107 | Export follow-ups (item 1: MEI RelaxNG validation) | priority:P2, status:review | no: test coverage, PR #234 in review |
 | #202 | Track starlette 1.x advisories | priority:P2 | no: task 3 (upgrade) deferred, current exposure none (see [24-security-review.md](24-security-review.md)) |
 | #211 | Plugin sandbox: verify with licensed plugins | **bug**, priority:P2, status:in-progress | not critical: licensed third-party AUs hang at the cold-open test under the sandbox with a temp HOME. The standalone runtime and the system AU path are not affected |
 | #235 | Docs: user guide | documentation, priority:P2 | no |

@@ -2,7 +2,7 @@
 
 The number in the file name is the Definition of Done row, not an issue number.
 
-Date: 2026-12-09, against GitHub and `main` at `191a5a1`.
+Date: 2026-12-09, against GitHub and `main` at `191a5a1` (then `a8d9ab7`).
 
 ## Status labels of open issues
 
@@ -10,14 +10,14 @@ Checked each open issue against open PRs, comments and docs/DEFINITION_OF_DONE.m
 
 | Issue | Before | After | Why |
 |---|---|---|---|
-| #107 | status:ready | status:review | PR #234 (item 1, MEI RelaxNG validation) is open |
+| #107 | status:ready | status:review | PR #234 (item 1, MEI RelaxNG validation) was open; it was merged and #107 closed during this check |
 | #211 | status:ready | status:in-progress | being worked on (licensed-plugin sandbox verification) |
 | #25 | status:ready | status:blocked | depends on #24, which is blocked on the user |
 | #33 | status:ready | status:in-progress | the release-readiness rows (DoD 24–28) are being worked on |
 
 Unchanged and correct: #24 (status:blocked, needs-user-action), #48 and #202 (status:ready: #48's open items are the
 App Sandbox helper and a licensed full render; #202 task 3 waits for a decision at the release).
-#230 was closed by PR #232 during this check.
+#230 was closed by PR #232, and #107 by PR #234, during this check.
 
 ## References
 

@@ -736,3 +736,27 @@ def test_provenance_records_licence_of_shown_items(tmp_path: Path) -> None:
     prov = DossierContext(d).provenance([])
     assert prov["items_cited"] == [] and prov["licence"]["non_commercial"] is False
     assert prov["items_shown"] == 3 and prov["licence_shown"]["non_commercial"] is True
+
+
+# ------------------------------------------------------- render budget (#188 / #199)
+def test_kept_version_ranking() -> None:
+    from musicascript.agent.loop import _better
+
+    flagged = {"flagged": True}
+    a = (1, "", None, None, [], 0.0, flagged)  # flagged, perfect deficit
+    b = (2, "", None, None, [], 0.5, {"flagged": False})
+    assert _better(b, a) and not _better(a, b)  # unflagged beats flagged
+    assert not _better((3, "", None, None, [], 0.5, None), b)  # ties keep the earlier one
+    assert _better((3, "", None, None, [], 0.1, None), b)
+    assert not _better((4, "", None, None, [], float("nan"), None), None)
+
+
+def test_anti_copy_revision_respects_the_render_budget(tmp_path: Path) -> None:
+    ctx, _ = midi_context(tmp_path)
+    prov = Replies([reply([], program(MELODY)), reply([], program(UNRELATED, "Revised"))])
+    res = compose(
+        "x", tmp_path / "out", provider=prov, max_iters=3, sr=SR, dossier=ctx, max_render_bytes=1
+    )
+    assert all("render_error" in h for h in res["history"])
+    assert res["anti_copy"]["status"] == "not_checked" and not res["ok"]
+    assert "final_iteration" not in res

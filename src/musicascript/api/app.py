@@ -8,6 +8,7 @@ inside a job's own directory, no credentials in requests, no absolute paths in r
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.metadata
 import importlib.util
 import ipaddress
@@ -645,10 +646,12 @@ def serve(
     enabled_providers: tuple[str, ...] = (),
     max_jobs_gib: float | None = 4.0,
     job_ttl_days: float | None = 7.0,
+    max_render_bytes: int | None = None,
 ) -> None:
     """Run the API with uvicorn. Only loopback addresses are accepted. LLM providers are
     usable only if listed in `enabled_providers` (server-side opt-in, never per request).
-    Job output retention: total size and age limits (None or 0 = no limit)."""
+    Job output retention: total size and age limits (None or 0 = no limit).
+    `max_render_bytes`: audio-buffer budget of one render job (None = the default, #188)."""
     import uvicorn
 
     if not is_loopback(host):
@@ -664,6 +667,10 @@ def serve(
         max_jobs_bytes=int(max_jobs_gib * 1024**3) if max_jobs_gib else None,
         job_ttl_s=job_ttl_days * 24 * 3600.0 if job_ttl_days else None,
     )
+    if max_render_bytes is not None:
+        if max_render_bytes <= 0:
+            raise ValueError("max_render_bytes must be > 0")
+        settings = dataclasses.replace(settings, max_render_bytes=max_render_bytes)
     app = create_app(settings)
     uvicorn.run(app, host=host, port=port, log_level="info", access_log=True)
 

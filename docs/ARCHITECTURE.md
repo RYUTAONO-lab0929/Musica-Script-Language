@@ -134,6 +134,17 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
   `%%EOF`）な場合だけ PDF を保持して終了コードを警告に残す。通常のエラー終了は失敗。エラー出力中のホーム・一時
   ディレクトリ・絶対パス（空白を含むものも行末/区切り文字まで）は `<home>` / `<tmp>` / `<path>` に置換。
   テストは PATH 上の偽の engraver スクリプトだけを使う（実物は HOME 下に設定を書くため CI/テストでは起動しない）。
+- PDF の閉じ込め（#189）: MusicXML の題名・パート名・歌詞は LLM や他人の IR から来ることがあり、LilyPond は入力中の
+  Scheme を実行するので、engraver はプラグインワーカーと同じ部品（`musicascript.confine`）で閉じ込める。環境変数は
+  許可リストだけ（PATH、LANG、LC_*）で、HOME・TMPDIR・XDG_* は一時作業ディレクトリ内の新しいディレクトリ（API キー等は
+  渡さない。Linux では DISPLAY も渡さず `QT_QPA_PLATFORM=offscreen`）。macOS では各 engraver プロセスを `sandbox-exec`
+  で実行し、読み取りは許可（engraver は自分のインストールを読む）、作業ディレクトリ外への書き込み・外向きネットワーク・
+  設定デーモン（cfprefsd）を拒否する。最初の PDF の前にプローブで sandbox-exec が実際に外への書き込みを止めることを
+  確かめ、使えなければ engraver を起動せず PDF だけを `failed`（理由 "engraver confinement unavailable"）にする
+  （閉じ込め無しでは決して実行しない。他の形式はそのまま書く）。Linux は今のところ環境変数と一時 HOME だけ（書き込み・
+  ネットワークの閉じ込めは未実装、docs/SECURITY.md）。LilyPond には `lilypond -dhelp`（同じ閉じ込め下で実行）が
+  `safe` を挙げる版に限り `-dsafe` を付け、結果を `details.lilypond_safe_mode` に残す。新しい LilyPond には無いことが
+  あり、`-dsafe` は追加の一層で、それだけには頼らない。結果の `details.confinement` に実際の閉じ込めを書く。
 - 書き込み: 出力ディレクトリ内の一時ファイル + `os.replace`。既存のシンボリックリンクや通常ファイル以外は上書きせず、
   その形式を failed にする（リンク先を書き換えない）。`-o` が既存のファイル、または `-o` 自体がシンボリックリンクなら
   `ExportError`（CLI 終了コード 2。親ディレクトリ側のリンクは検査しない）。新しいファイルの権限は通常のファイル作成と
@@ -231,6 +242,11 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 結果を取りに行く前に消えない。次の投入時の保持処理で対象になる）。上限は同時実行数と壁時計上限で別に抑える。
 DB の行自体は削除しない（1 ジョブ 1 行、期限切れ後は結果本体を持たない）。空きディスクが 1 GiB 未満なら 507。
 `api/` と `api/jobs/` は 0700。
+レンダージョブのメモリ: IR は compile 経由でなくても長さ 1200 s・イベント 5 万個の上限をモデル検証で受け（超過は 422）、
+レンダラは確保前に音声バッファ量を見積もって既定 8 GiB を超えれば `RenderError` でジョブを失敗させる（#188）。
+見積もりはジョブ内の解析（`analyze` / compose の `evaluate`）も含む。上限は 1 ジョブあたりで、同時実行 `max_running_jobs`（既定 2）と掛けた値（既定 16 GiB）が最悪値。
+上限は `musica serve --max-render-gib`（`Settings.max_render_bytes`）でサーバ側だけが変えられ、リクエストからは変えられない。render / compose の両ジョブに効く。
+詳細は MUSIC_IR_SPEC「Resource limits」。
 
 安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、
 CSRF 対策として Origin がローカル開発オリジン以外のリクエストと `Sec-Fetch-Site: cross-site` を 403、

@@ -605,7 +605,7 @@ def music_irs(draw: st.DrawFn) -> MusicIR:
     return MusicIR(
         title=draw(st.text(max_size=30)),
         seed=draw(st.integers(0, 2**31 - 1)),
-        duration=draw(st.floats(min_value=0.01, max_value=3600.0)),
+        duration=draw(st.floats(min_value=0.01, max_value=IR.MAX_DURATION_S)),
         channels=len(layout.speakers) if layout else draw(st.integers(1, 16)),
         meter=draw(st.none() | st.tuples(st.integers(1, 32), st.sampled_from([1, 2, 4, 8, 16]))),
         tempo=tm.segments(),

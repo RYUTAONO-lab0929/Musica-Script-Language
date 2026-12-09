@@ -425,16 +425,24 @@ def test_cli_export_from_ir_json_and_bad_format(tmp_path: Path) -> None:
 def test_export_package_consumes_ir_only() -> None:
     """Layering: export imports musicascript.ir (and itself), never lang/runtime/agent.
     `musicascript.echo` (shortening of echoed user text, #123) is a leaf module shared by the
-    IR validators and depends on nothing in the package."""
+    IR validators and depends on nothing in the package. `musicascript.confine` (engraver and
+    plugin-worker confinement, #189) is a leaf module too."""
+    leaves = ("musicascript.echo", "musicascript.confine")
+    for leaf in leaves:
+        src = (ROOT / "src" / Path(*leaf.split("."))).with_suffix(".py").read_text("utf-8")
+        assert "from musicascript" not in src and "import musicascript" not in src, leaf
     pkg = ROOT / "src" / "musicascript" / "export"
     for f in pkg.glob("*.py"):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                if node.module.startswith("musicascript"):
-                    assert node.module.startswith("musicascript.ir") or (
-                        node.module == "musicascript.echo"
-                    ), (f.name, node.module)
+                if node.module == "musicascript":
+                    assert {a.name for a in node.names} <= {"echo", "confine"}, f.name
+                elif node.module.startswith("musicascript"):
+                    assert node.module.startswith("musicascript.ir") or (node.module in leaves), (
+                        f.name,
+                        node.module,
+                    )
             elif isinstance(node, ast.Import):
                 assert not any(a.name.startswith("musicascript") for a in node.names), f.name
 
@@ -480,6 +488,9 @@ def test_pdf_timeout_kills_engraver_process_group(
     # the pid file) also on a loaded machine; with 1 s the pid file was sometimes not written
     # yet when the group was killed. The engraver itself sleeps 30 s, so it still times out.
     monkeypatch.setattr(pdf_mod, "TIMEOUT_S", 5.0)
+    # the pid file lies outside the engraver's work dir, which the macOS sandbox (#189)
+    # rightly refuses; this test is about the process group, so it runs unconfined
+    monkeypatch.setattr(pdf_mod, "CONFINE", False)
     (r,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
     assert r.status == "failed" and "TimeoutExpired" in (r.reason or "")
     pid = int(pidfile.read_text())

@@ -19,7 +19,13 @@ from typing import TYPE_CHECKING, Any
 from musicascript.analysis.evaluate import evaluate, objective_deficit
 from musicascript.lang.compiler import compile_source
 from musicascript.lang.diagnostics import MusicaError
-from musicascript.runtime.standalone.renderer import RenderError, export, render
+from musicascript.runtime.standalone.renderer import (
+    DEFAULT_MAX_RENDER_BYTES,
+    RenderError,
+    check_render_budget,
+    export,
+    render,
+)
 
 from .providers import Provider, ProviderError, get_provider
 from .stopping import TOKEN_ESTIMATE, StopPolicy, StopTracker, est_tokens
@@ -135,6 +141,7 @@ def compose(
     stop: StopPolicy | None = None,
     seed_source: str | None = None,
     dossier: DossierContext | None = None,
+    max_render_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Run the loop. `max_iters` caps provider calls (compile failures included); when `stop`
     is passed, `max_iters` is ignored and `stop.max_iterations` is the cap instead. After each
@@ -154,7 +161,11 @@ def compose(
     and each rendered version gets the anti-copy check. A flagged version earns ONE revision
     request stating the overlap (within the same iteration cap), and an unflagged version is
     preferred for export. The report records `dossier` provenance (id, content hash, cited
-    ids, their licence flags), `anti_copy` and `warnings`."""
+    ids, their licence flags), `anti_copy` and `warnings`.
+
+    `max_render_bytes` (#188; None = the renderer's default) bounds each render with its
+    evaluation, minus what the kept best version already holds. Only that one version's
+    render is kept between iterations, also with a dossier (see `_better`)."""
     prov = get_provider(provider) if isinstance(provider, str) else provider
     if stop is None:
         stop = StopPolicy(max_iterations=max_iters, patience=2)
@@ -182,8 +193,9 @@ def compose(
                 f"Original request:\n{prompt}\n\nStarting draft (it compiles):\n"
                 f"{fence(seed_source)}Revise and return the full program."
             )
-    # rendered versions: (iteration, source, ir, result, problems, deficit, anti-copy report)
-    cands: list[tuple[int, str, Any, Any, list[str], float, dict[str, Any] | None]] = []
+    # the kept version: (iteration, source, ir, result, problems, deficit, anti-copy report)
+    best: Candidate | None = None
+    max_bytes = DEFAULT_MAX_RENDER_BYTES if max_render_bytes is None else max_render_bytes
     stop_reason = "max_iterations"
     t_start = time.monotonic()
     tok_in = tok_out = 0
@@ -226,7 +238,9 @@ def compose(
             continue
         step["warnings"] = [w.to_dict() for w in warnings]
         try:
-            res = render(ir, sr=sr)
+            budget = max_bytes - (best[3].nbytes if best is not None else 0)
+            check_render_budget(ir, sr, True, budget, analysis=True)
+            res = render(ir, sr=sr, max_bytes=budget)
         except RenderError as e:
             step["render_error"] = str(e)
             history.append(step)
@@ -240,7 +254,10 @@ def compose(
         deficit = objective_deficit(a, ir.duration)
         decision = tracker.observe(deficit["deficit"], time.monotonic() - t_start, cost())
         ac = dossier.anti_copy(ir) if dossier is not None else None
-        cands.append((it, source, ir, res, problems, float(deficit["deficit"]), ac))
+        cand: Candidate = (it, source, ir, res, problems, float(deficit["deficit"]), ac)
+        if _better(cand, best):
+            best = cand
+        del cand
         if ac is not None:
             step["anti_copy"] = ac
         step.update(
@@ -253,6 +270,7 @@ def compose(
             }
         )
         history.append(step)
+        del res  # only `best` keeps a render alive into the next iteration (#188)
         if (
             ac is not None
             and ac["flagged"]
@@ -299,7 +317,6 @@ def compose(
     }
     if seed_report is not None:
         result["seed_draft"] = seed_report
-    best = _pick(cands)
     if dossier is not None:
         from .dossier import result_fields
 
@@ -333,18 +350,23 @@ def compose(
     return result
 
 
-def _pick(
-    cands: list[tuple[int, str, Any, Any, list[str], float, dict[str, Any] | None]],
-) -> tuple[int, str, Any, Any, list[str], float, dict[str, Any] | None] | None:
-    """The version to export: lowest finite deficit (earliest on ties), as the stop tracker
-    ranks them, among versions the anti-copy check did not flag; among all versions if every
-    one was flagged."""
+Candidate = tuple[int, str, Any, Any, list[str], float, dict[str, Any] | None]
 
-    def lowest(cs: list[Any]) -> Any:
-        finite = [c for c in cs if math.isfinite(c[5])]
-        return min(finite, key=lambda c: (c[5], c[0])) if finite else None
 
-    return lowest([c for c in cands if not (c[6] or {}).get("flagged")]) or lowest(cands)
+def _better(new: Candidate, old: Candidate | None) -> bool:
+    """Whether `new` replaces the kept version: versions the anti-copy check did not flag
+    beat flagged ones; then the lowest finite objective-check deficit, the earliest on
+    ties (the stop tracker's ranking). A non-finite deficit never becomes the kept version.
+    Without a dossier nothing is flagged, so this is exactly the tracker's best version."""
+    if not math.isfinite(new[5]):
+        return False
+    if old is None:
+        return True
+    new_flag = bool((new[6] or {}).get("flagged"))
+    old_flag = bool((old[6] or {}).get("flagged"))
+    if new_flag != old_flag:
+        return old_flag
+    return new[5] < old[5]
 
 
 REPAIR_PROMPT = (

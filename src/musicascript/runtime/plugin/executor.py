@@ -40,6 +40,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from musicascript.confine import CFPREFSD_SERVICES, private_env, probe_write_confinement
+from musicascript.confine import sb_quote as _sb_quote
 from musicascript.ir.models import ControlCurve, ParamValue
 
 from . import untrusted
@@ -64,9 +66,6 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 MAX_RESULT_JSON_BYTES = 16 * 1024 * 1024
 ENV_PASSTHROUGH = ("LANG", "LC_ALL", "LC_CTYPE")
 CONFINEMENT_PROBE_TIMEOUT_S = 10.0
-CFPREFSD_SERVICES = (
-    '(global-name "com.apple.cfprefsd.daemon") (global-name "com.apple.cfprefsd.agent")'
-)
 # Seconds the worker may outlive its job timeout before SIGALRM ends it (the parent normally
 # kills it at the timeout; this only matters when the parent is gone).
 WORKER_ALARM_GRACE_S = 30
@@ -282,10 +281,6 @@ def _guard_worker(timeout: float, job_dir: Path) -> None:
     threading.Thread(target=watch, name="parent-watchdog", daemon=True).start()
 
 
-def _sb_quote(p: str) -> str:
-    return '"' + p.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def sandbox_profile(job_dir: str) -> str:
     """macOS sandbox profile: writes only inside the job directory, no outbound IP, and no
     connection to the preferences daemons. `CFPreferences` / `NSUserDefaults` writes are
@@ -342,40 +337,7 @@ def _probe_confinement(tool: str) -> str | None:
     """Run `tool` like a plugin job with a profile for a scratch job dir and check that it
     (1) starts, (2) runs the confined command (a write inside the job dir appears) and
     (3) blocks a write outside it. Returns None if all hold, else the reason."""
-    if not os.path.isfile(tool) or not os.access(tool, os.X_OK):
-        return "is not available"
-    with tempfile.TemporaryDirectory(prefix="musicascript-sandbox-probe-") as t:
-        job_dir, outside = Path(t) / "job", Path(t) / "outside"
-        job_dir.mkdir()
-        inside = job_dir / "inside"
-        cmd = [
-            tool,
-            "-p",
-            sandbox_profile(str(job_dir)),
-            "/usr/bin/touch",
-            str(inside),
-            str(outside),
-        ]
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=job_dir,
-                env={"PATH": "/usr/bin:/bin"},
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=CONFINEMENT_PROBE_TIMEOUT_S,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return "did not respond"
-        except OSError as e:
-            return f"could not be started ({type(e).__name__})"
-        if outside.exists():
-            return "did not block a write outside the job directory"
-        if not inside.exists():
-            return f"did not run the confined command (exit {proc.returncode})"
-    return None
+    return probe_write_confinement(tool, sandbox_profile, CONFINEMENT_PROBE_TIMEOUT_S)
 
 
 def check_confinement(tool: str | None = None) -> None:
@@ -421,20 +383,8 @@ class SubprocessExecutor:
         return "worker process; no write confinement on this platform"
 
     def _env(self, d: Path) -> dict[str, str]:
-        env = {k: os.environ[k] for k in ENV_PASSTHROUGH if k in os.environ}
-        for sub in ("home", "tmp", "config", "cache", "data", "state"):
-            (d / sub).mkdir()
-        env.update(
-            PATH="/usr/bin:/bin",
-            HOME=str(d / "home"),
-            TMPDIR=str(d / "tmp") + os.sep,
-            XDG_CONFIG_HOME=str(d / "config"),
-            XDG_CACHE_HOME=str(d / "cache"),
-            XDG_DATA_HOME=str(d / "data"),
-            XDG_STATE_HOME=str(d / "state"),
-            PYTHONDONTWRITEBYTECODE="1",
-            PYTHONNOUSERSITE="1",
-        )
+        env = private_env(d, ENV_PASSTHROUGH)  # HOME, TMPDIR, XDG_* inside the job dir
+        env.update(PATH="/usr/bin:/bin", PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")
         if self.extra_paths:
             env["PYTHONPATH"] = os.pathsep.join(self.extra_paths)
         return env

@@ -23,6 +23,14 @@ from ..echo import shorten
 
 SCHEMA_VERSION = "0.6.0"
 
+# #188: resource limits of every Music IR document. The compiler enforces them on source
+# (MS901 / MS902 / MS904) and imports them from here; the model enforces them again on IR
+# that never went through the compiler (hand-written JSON via `POST /render {ir}`,
+# `musica render x.json`, the agent and the plugin runtime), so no entry point can ask a
+# runtime for a longer piece or more events than a compiled one could hold.
+MAX_DURATION_S = 1200.0  # seconds; `MusicIR.duration` (JSON schema `maximum`)
+MAX_EVENTS = 50_000  # events over all tracks of one document
+
 ParamValue = float | str | list[float]
 # 0.6.0: a meta value may also be a list of strings (e.g. `style: ["baroque", "serial"]`).
 # Device and note parameters keep `ParamValue`; only `MusicIR.meta` widens.
@@ -364,7 +372,7 @@ class MusicIR(_Strict):
     schema_version: str = SCHEMA_VERSION
     title: str
     seed: int = 0
-    duration: float = Field(gt=0, le=3600)
+    duration: float = Field(gt=0, le=MAX_DURATION_S)
     channels: int = Field(default=2, ge=1, le=16)
     meter: tuple[int, int] | None = None
     tempo: list[TempoSegment]
@@ -379,6 +387,9 @@ class MusicIR(_Strict):
 
     @model_validator(mode="after")
     def _refs(self) -> MusicIR:
+        n_events = sum(len(t.events) for t in self.tracks)
+        if n_events > MAX_EVENTS:
+            raise ValueError(f"too many events ({n_events} > {MAX_EVENTS})")
         self._check_ids()
         inst = {i.id for i in self.instruments}
         buses = {b.id for b in self.buses}

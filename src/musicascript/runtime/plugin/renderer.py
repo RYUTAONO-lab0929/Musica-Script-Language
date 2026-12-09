@@ -22,6 +22,7 @@ import numpy as np
 from musicascript.ir.models import Bus, DeviceDef, MusicIR, Track
 from musicascript.runtime.standalone.renderer import (
     CEILING_DBFS,
+    DEFAULT_MAX_RENDER_BYTES,
     MAX_RENDER_SECONDS_WALL,
     AliasLog,
     AssetLoader,
@@ -30,6 +31,7 @@ from musicascript.runtime.standalone.renderer import (
     _apply_fx,
     _render_track,
     _spatialize,
+    check_render_budget,
     curve_values,
     layout_spatialize,
     speaker_report,
@@ -235,13 +237,16 @@ def render(
     executor: Executor | None = None,
     fallback: Fallback = "error",
     stems: bool = True,
+    max_bytes: int = DEFAULT_MAX_RENDER_BYTES,
 ) -> RenderResult:
     """Render with plugins. `stems=False` skips the solo-through-bus stems, which would
-    otherwise run each plugin bus effect once more per track."""
+    otherwise run each plugin bus effect once more per track. `max_bytes` bounds the audio
+    buffers as in the standalone runtime (#188)."""
     if sr not in SAMPLE_RATES:
         raise RenderError("sample rate must be one of 22050, 44100, 48000, 96000")
     if ir.duration > MAX_PLUGIN_AUDIO_SECONDS:
         raise RenderError(f"plugin rendering is limited to {MAX_PLUGIN_AUDIO_SECONDS:g} s")
+    check_render_budget(ir, sr, stems, max_bytes)
     ctx = _Ctx(ir, sr, executor or SubprocessExecutor(), fallback)
     devs = {d.id: d for d in ir.instruments}
     buses = {b.id: b for b in ir.buses}

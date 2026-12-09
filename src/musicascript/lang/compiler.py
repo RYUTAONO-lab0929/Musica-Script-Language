@@ -25,8 +25,10 @@ from .parser import parse
 from .stdlib import DEVICES, EFFECT_KINDS, INSTRUMENT_KINDS, TRACK_CONTROLS, Param
 
 COMPILER_ID = "musicascript-compiler/0.2.0"
-MAX_EVENTS = 50_000
-MAX_DURATION_S = 1200.0
+# #188: the limits live in the IR model, which enforces them on every document (also IR that
+# was not compiled); the compiler reports them early, with a source position.
+MAX_EVENTS = IR.MAX_EVENTS
+MAX_DURATION_S = IR.MAX_DURATION_S
 # Sounding pitches must lie in [MIN_HZ, MAX_HZ) (#144). MIN_HZ is an engineering floor, not a
 # perceptual claim: one period of MIN_HZ (1000 s) still fits in the longest piece the compiler
 # produces (MAX_DURATION_S), whereas below 1 / MAX_DURATION_S (~0.00083 Hz) no piece can hold

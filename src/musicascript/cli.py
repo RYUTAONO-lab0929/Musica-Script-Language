@@ -16,9 +16,34 @@ from musicascript.ir.schema import schema_json
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
 from musicascript.lang.formatter import format_source
-from musicascript.runtime.standalone.renderer import RenderError, export, render
+from musicascript.runtime.standalone.renderer import (
+    DEFAULT_MAX_RENDER_BYTES,
+    RenderError,
+    check_render_budget,
+    export,
+    render,
+)
 
 SEED_HELP = "seed for choose(...); overrides meta { seed: n } (same seed = same IR)"
+
+
+def _render_gib(text: str) -> int:
+    """argparse type of `--max-render-gib`: a finite number of GiB > 0, as bytes (#188)."""
+    import math
+
+    try:
+        v = float(text)
+    except ValueError:
+        v = math.nan
+    if not (math.isfinite(v) and v > 0):
+        raise argparse.ArgumentTypeError(f"must be a finite number of GiB > 0, got {text!r}")
+    return int(v * 1024**3)
+
+
+_RENDER_GIB_HELP = (
+    f"refuse renders whose audio buffers would exceed this many GiB "
+    f"(default {DEFAULT_MAX_RENDER_BYTES / 1024**3:g}; checked before rendering)"
+)
 
 
 def _read(path: str) -> str:
@@ -109,6 +134,12 @@ def main(argv: list[str] | None = None) -> int:
         choices=("error", "standalone"),
         default="error",
         help="when a plugin.* device is unavailable: fail (default) or substitute and report",
+    )
+    c.add_argument(
+        "--max-render-gib",
+        type=_render_gib,
+        default=DEFAULT_MAX_RENDER_BYTES,
+        help=_RENDER_GIB_HELP,
     )
 
     c = sub.add_parser("validate", help="check .msc or .ir.json against a theory ruleset")
@@ -245,6 +276,12 @@ def main(argv: list[str] | None = None) -> int:
         default=7.0,
         help="delete finished job outputs older than this (0 = no limit)",
     )
+    c.add_argument(
+        "--max-render-gib",
+        type=_render_gib,
+        default=DEFAULT_MAX_RENDER_BYTES,
+        help=_RENDER_GIB_HELP + " (per render job)",
+    )
 
     c = sub.add_parser("profiles", help="composer/period/culture knowledge profiles")
     psub = c.add_subparsers(dest="profiles_cmd", required=True)
@@ -282,9 +319,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "render":
             if a.file.endswith(".json"):
+                from musicascript.ir import MigrationError, load_ir
+
                 try:
-                    ir = MusicIR.from_json(_read(a.file))
-                except ValueError as e:  # e.g. an unsafe track id (#187)
+                    ir = load_ir(_read(a.file))  # older schema versions are migrated
+                except (MigrationError, ValueError) as e:  # e.g. an unsafe track id (#187)
                     print(f"render error: invalid Music IR: {e}", file=sys.stderr)
                     return 2
             else:
@@ -292,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
                 _print_diags(diags, a.file, False)
             if a.ir_out:
                 Path(a.ir_out).write_text(ir.to_json(), encoding="utf-8")
+            # #188: the budget also covers `analyze` of the mix below
+            check_render_budget(ir, a.sr, bool(a.stems), a.max_render_gib, analysis=True)
             if _uses_plugins(ir):
                 from musicascript.runtime.plugin import render as plugin_render
 
@@ -301,13 +342,21 @@ def main(argv: list[str] | None = None) -> int:
                     load_asset=_asset_loader(),
                     fallback=a.plugin_fallback,
                     stems=bool(a.stems),
+                    max_bytes=a.max_render_gib,
                 )
                 # fallbacks and plugin requirements are printed with the warnings below
             else:
-                res = render(ir, sr=a.sr, load_asset=_asset_loader(), stems=bool(a.stems))
+                res = render(
+                    ir,
+                    sr=a.sr,
+                    load_asset=_asset_loader(),
+                    stems=bool(a.stems),
+                    max_bytes=a.max_render_gib,
+                )
             for w in list(res.report.get("warnings") or []):  # type: ignore[call-overload]
                 print(f"warning: render: {w}", file=sys.stderr)
             files = export(res, Path(a.out), Path(a.stems) if a.stems else None)
+            res.stems.clear()  # written; frees them before the analysis
             rep = {"render": res.report, "analysis": analyze(res.mix, res.sr)}
             if a.report:
                 Path(a.report).write_text(
@@ -456,7 +505,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 2
             try:
-                serve(a.host, a.port, tuple(a.allow_provider), a.max_jobs_gib, a.job_ttl_days)
+                serve(
+                    a.host,
+                    a.port,
+                    tuple(a.allow_provider),
+                    a.max_jobs_gib,
+                    a.job_ttl_days,
+                    max_render_bytes=a.max_render_gib,
+                )
             except JobHomeLockedError as e:
                 print(f"error: {e}", file=sys.stderr)
                 return 2

@@ -28,6 +28,9 @@ Date: 2026-12-09. Source: `gh issue list --state open --json number,title,labels
 CI on `main` (python, ui, ui-e2e) was green at `191a5a1`, and the full suite passed on a fresh clone
 (see [26-reproducible-install.md](26-reproducible-install.md)).
 
+Update 2026-12-10 (`gh issue list --state open --label bug`): two open `bug` issues, #211 and #248
+(test failures outside CI's setup), both priority:P2. Open `bug` issues with priority P0 or P1: still **0**.
+
 ## Assessment
 
 No critical open bug. #211 is a known limitation for licensed commercial plugins, and it is tied to DoD 13/14, which

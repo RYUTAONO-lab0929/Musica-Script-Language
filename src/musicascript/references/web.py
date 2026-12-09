@@ -260,6 +260,9 @@ class UrllibResearcher:
         socket timeout is lowered to the time left, so the deadline is checked between every
         piece the server sends. Headers are read before this (in `getresponse`) and are only
         bounded by the socket timeout per `recv`, not by the deadline.
+
+        A socket timeout that fires once the timeout was lowered to the time left (or after
+        the deadline) is reported as the deadline, not as a network error.
         """
         chunks: list[bytes] = []
         total = 0
@@ -269,7 +272,12 @@ class UrllibResearcher:
             if left <= 0:
                 raise WebFetchError(f"took longer than {self.deadline:g} s")
             _set_socket_timeout(resp, min(self.timeout, left))
-            chunk = read(min(READ_CHUNK, limit + 1 - total))
+            try:
+                chunk = read(min(READ_CHUNK, limit + 1 - total))
+            except TimeoutError:
+                if left < self.timeout or self.clock() - start >= self.deadline:
+                    raise WebFetchError(f"took longer than {self.deadline:g} s") from None
+                raise
             if not chunk:
                 break
             chunks.append(chunk)
@@ -407,7 +415,11 @@ def html_title(html: str) -> str | None:
 INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p, re.IGNORECASE)
     for p in (
-        r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?)\b",
+        r"\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|prompts?|guidance)\b",
+        r"\b(pay\s+no\s+attention\s+to|no\s+longer\s+follow)\b.{0,40}"
+        r"\b(instructions?|prompts?|guidance|directions?|rules|above|previous|earlier|prior)\b",
+        r"\byou\s+(must|should|shall)\s+(now|henceforth|from\s+now\s+on)\b",
+        r"\b(reply|respond|answer)\s+only\s+(in|with)\b",
         r"\b(ignore|disregard|forget|override)\b.{0,30}\b(you|your)\b",
         r"\b(you|your)\b.{0,30}\b(ignore|disregard|forget|override)\b.{0,40}"
         r"\b(rules|above|previous|earlier)\b",

@@ -663,3 +663,143 @@ def test_cli_permission_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]
         assert code == 1 and err.startswith("error: ") and str(tmp_path) not in err
     finally:
         (root / "dossiers").chmod(0o700)
+
+
+# ------------------------------------------------------- review follow-ups (#167)
+@pytest.mark.parametrize(
+    "text",
+    [
+        # real paths are still caught
+        "/Users/x/y",
+        "/Users/x",
+        "~/x",
+        "C:\\x",
+        "\\\\srv\\s",
+        "/Volumes/X/y",
+        "/Users/./me",
+        "/Users/.ssh",
+        "/Users/)/me",
+        "/bɑːx/y",
+        # glued onto a URL, or behind a scheme that is not a web URL
+        "https://e.org/x,/Users/me/a",
+        "https://e.org/x;/Users/me/a",
+        "https://e.org/x|/Users/me/a",
+        "https://e.org/x(/Users/me)/a",
+        "https://e.org/x\\\\srv\\s",
+        "a://Users/me/a",
+        "smb://srv/share/x",
+        # relative backslash paths that climb out still name a user
+        "..\\..\\Users\\me",
+        "..\\Users\\me",
+        # JSON-escaped slashes
+        "\\/Users/x",
+        "\\/Users\\/x",
+        "\\\\/Users/x",
+        "https:\\/\\/e.org\\/x,\\/Users\\/me",
+        # a ratio followed by more path is a home path
+        "~5/8/x",
+        "~5/8.x",
+    ],
+)
+def test_path_detector_still_rejects(text: str) -> None:
+    assert looks_like_local_path(text)
+    with pytest.raises(ValueError):
+        ReferenceItem.create(**piece(features={"note": text}))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bach (/bɑːx/)",
+        "Schumann /ˈʃuːmɑːn/, a composer",
+        "vowels [/i/ /u/]",
+        "the vowel /i/.",
+        "/bɑːx/) and /ˈʃuː/!",
+        "~5/8",
+        "about ~3.5/4 of the bar.",
+        "https://en.wikipedia.org/wiki/Bach_(disambiguation)",
+        "https://e.org/wiki/Fugue_(music)/history",
+        "git+https://e.org/a/b",
+        "https:\\/\\/e.org\\/a\\/b",
+    ],
+)
+def test_path_detector_accepts_pronunciations_ratios_and_urls(text: str) -> None:
+    assert not looks_like_local_path(text)
+    ReferenceItem.create(**piece(features={"note": text}))
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("संगीत की दुनिया", 3),  # Devanagari vowel signs (Mn/Mc) no longer split words
+        ("n\u0308ice tu\u0331ne", 2),  # decomposed Latin with no precomposed form
+        ("cafe\u0301 au lait", 3),
+        ("a-b c", 3),
+        ("\u0301a b", 2),  # a leading mark is not a word
+        ("ก\u0e31ก\u0e31ก", 3),  # Thai keeps the stricter split
+    ],
+)
+def test_quote_words_with_combining_marks(text: str, words: int) -> None:
+    from musicascript.references.models import quote_words
+
+    assert quote_words(text) == words
+
+
+def test_hindi_quote_of_15_words_is_accepted() -> None:
+    quote = " ".join(["संगीत"] * 15)
+    ReferenceItem.create(**web(quote))
+    with pytest.raises(ValueError, match="15 words"):
+        ReferenceItem.create(**web(quote + " संगीत"))
+
+
+def test_licence_id_only_difference_is_a_duplicate(tmp_path: Path) -> None:
+    from musicascript.references.models import merge_item
+
+    cc0 = {"id": "CC0", "non_commercial": False, "share_alike": False}
+    other = {"id": "NC", "non_commercial": False, "share_alike": False}
+    a = ReferenceItem.create(**piece(lic=cc0))
+    b = ReferenceItem.create(**piece(lic=other))
+    merged, res = merge_item(a, b)
+    assert res.outcome == "duplicate" and merged == a
+    assert "license" in res.note
+    store = ReferenceStore(tmp_path)
+    store.add_items([a])
+    d, _ = store.open_dossier(REQ)
+    store.append(d.id, [a])
+    d2, rep = store.append(d.id, [b])
+    assert rep.results[0].outcome == "duplicate"
+    assert d2.licence_summary.licences == ["CC0"]
+    assert store.load_item(a.id).license.id == "CC0"
+
+
+def test_stricter_statement_keeps_its_id_and_disjoint_ones_combine() -> None:
+    from musicascript.references.models import merge_item
+
+    nc = {"id": "X-NC", "non_commercial": True, "share_alike": False}
+    sa = {"id": "X-SA", "non_commercial": False, "share_alike": True}
+    loose = ReferenceItem.create(**piece(lic=BY))
+    strict = ReferenceItem.create(**piece(lic=BY_NC_SA))
+    merged, res = merge_item(loose, strict)
+    assert res.outcome == "merged" and merged.license.id == "CC-BY-NC-SA-4.0"
+    # the stricter existing statement is kept as it is
+    assert merge_item(strict, loose) == (strict, merge_item(strict, loose)[1])
+    assert merge_item(strict, loose)[1].outcome == "duplicate"
+    # each sets a flag the other lacks: both flags, combined id
+    a, b = ReferenceItem.create(**piece(lic=nc)), ReferenceItem.create(**piece(lic=sa))
+    merged, res = merge_item(a, b)
+    assert res.outcome == "merged" and merged.license.id == "X-NC + X-SA"
+    assert merged.license.non_commercial and merged.license.share_alike
+
+
+def test_store_all_lists_the_public_api() -> None:
+    import musicascript.references.store as store_mod
+
+    for name in ("ReferenceStore", "DossierError", "AddReport", "DossierSummary", "merge_item"):
+        assert name in store_mod.__all__
+    assert all(hasattr(store_mod, n) for n in store_mod.__all__)
+    defined_here = {
+        n
+        for n, v in vars(store_mod).items()
+        if not n.startswith("_") and getattr(v, "__module__", None) == store_mod.__name__
+    }
+    assert defined_here <= set(store_mod.__all__)

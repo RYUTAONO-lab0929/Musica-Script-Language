@@ -40,7 +40,30 @@ from musicascript.references.models import (
     merge_item,
 )
 
-__all__ = ["ItemResult", "Outcome", "merge_item"]  # re-exported for callers of the store
+__all__ = [
+    "DOSSIERS_DIR",
+    "ENV_REFERENCES",
+    "ITEMS_DIR",
+    "LOCK_FILE",
+    "MAX_ERRORS",
+    "MAX_FILE_BYTES",
+    "MAX_LOC_CHARS",
+    "AddReport",
+    "DossierError",
+    "DossierSummary",
+    "ItemResult",  # re-exported from models for callers of the store
+    "Outcome",  # re-exported
+    "ReferenceStore",
+    "default_root",
+    "dump_json",
+    "format_validation_error",
+    "load_dossier_file",
+    "load_item_file",
+    "merge_into",
+    "merge_item",  # re-exported
+    "now_utc",
+    "parse_item_input",
+]
 
 ENV_REFERENCES = "MUSICASCRIPT_REFERENCES"
 MAX_FILE_BYTES = 8 * 1024 * 1024

@@ -123,6 +123,8 @@ listed in one of them. Composers that are in no era go to `その他`.
     and `$` formulas before backslash escapes apply, and an unclosed `%%` would hide the
     rest of the note. `~` becomes a reference because a `\~` next to another escape
     reads as `~\`, which looks like a home path;
+  - `&` becomes `&amp;`, so a character reference in the text is shown as written. Without
+    it, `&sol;Users&sol;me` would pass the path check but show as `/Users/me`;
   - paths and file names are written as escaped text, not as code spans. A backslash
     does not escape anything inside a code span, so `` a`[[x]]`b `` could otherwise leave
     a live link.

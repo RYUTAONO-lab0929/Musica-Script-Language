@@ -70,31 +70,52 @@ DOSSIER_ID_RE = re.compile(r"^dos-[0-9a-f]{16}$")
 
 # Absolute local paths are found by shape, not by a list of known directories:
 # - any `/`-rooted token with at least two segments (`/data/x`, `//Users/me`, `/./a/b`) that
-#   does not continue a word, a relative path or a URL (URLs are removed first);
+#   does not continue a word, a relative path or a URL (URLs are removed first). A token
+#   whose second "segment" is only closing punctuation before a boundary (`/bɑːx/)`,
+#   `[/i/ /u/]`, `/i/.`) names no second segment, like `/i/ `, so it is not a path: this is
+#   how IPA pronunciations appear in quoted text;
 # - home-relative (`~/x`, `~user/x`) and environment-rooted (`$HOME/x`, `${HOME}/x`,
-#   `%USERPROFILE%\x`) paths;
-# - Windows drive paths (`C:\x`, `C:/x`) and UNC paths (`\\server\share`);
+#   `%USERPROFILE%\x`) paths; `~5/8` ("about 5/8") is a ratio, not user `5`'s home;
+# - Windows drive paths (`C:\x`, `C:/x`), UNC paths (`\\server\share`) and backslash
+#   relative paths that climb out of a folder (`..\..\Users\me` still names a user);
 # - `file:` URLs.
-# Relative paths (`scores/a.krn`), ratios (`3/4`) and http(s) URLs are not matched.
-_URL_RE = re.compile(r"""(?i)\b(?!file:)[a-z][a-z0-9+.-]*://[^\s<>"'`]*""")
+# Relative POSIX paths (`scores/a.krn`), ratios (`3/4`) and web URLs are not matched.
+#
+# Only http(s), ftp(s) and ws(s) URLs are removed first, so `a://Users/me` is still checked.
+# A URL ends at whitespace, quotes, `,;|()[]{}` and `\`, so a path glued onto one
+# (`https://e.org/x,/Users/me`) is still seen. A balanced `(...)` without `/` or `\` stays
+# part of the URL (`https://e.org/a_(b)/c`).
+_URL_CHAR = r"""[^\s<>"'`,;|()\[\]{}\\]"""
+_URL_RE = re.compile(
+    rf"""(?i)\b(?:https?|ftps?|wss?)://(?:{_URL_CHAR}|\([^\s<>"'`,;|()\[\]{{}}\\/]*\))*"""
+)
 _SEG = r"""[^\s/\\<>"'`|]"""
+# a second segment made only of closing punctuation, then a boundary (`/bɑːx/)`, `/i/.`)
+_NO_SECOND_SEG = r"""(?![)\]},;:!?.]+(?:$|[\s<>"'`|]))"""
+# `~5/8`, `~3.5/4`: a ratio, unless more path follows (`~5/8/x`, `~5/8.x`)
+_NOT_RATIO = r"""(?!\d+(?:[.,]\d+)?/\d+(?:[.,]\d+)?(?![\w/\\]|\.\w))"""
 _LOCAL_PATH_RE = re.compile(
-    rf"""(?<![\w.~/\\-])/+(?:\.{{1,2}}/+)*{_SEG}+/+{_SEG}"""
-    r"""|(?<!\w)~[\w.-]*[/\\]"""
+    rf"""(?<![\w.~/\\-])/+(?:\.{{1,2}}/+)*{_SEG}+/+{_NO_SECOND_SEG}{_SEG}"""
+    rf"""|(?<!\w)~{_NOT_RATIO}[\w.-]*[/\\]"""
     r"""|(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%)[/\\]"""
     r"""|(?<![A-Za-z0-9])[A-Za-z]:[\\/]"""
     r"""|\\\\[^\\\s]+\\"""
+    r"""|(?<![\w.])(?:\.\.\\+)+[^\s\\/<>"'`|]+\\"""
     r"""|(?i:\bfile:)"""
 )
+# `\/` (any number of backslashes before `/`) is a JSON-style escaped slash
+_ESCAPED_SLASH_RE = re.compile(r"\\+/")
 
 
 def looks_like_local_path(text: str) -> bool:
     """True if `text` contains something shaped like an absolute or home-relative local path.
 
     Pattern-based and deliberately strict. A protocol-relative URL (`//host/a/b`) is also
-    rejected; write it with its scheme.
+    rejected; write it with its scheme. Text is checked as written and once more with
+    JSON-style escaped slashes (`\\/Users/x`) read as `/`.
     """
-    return _LOCAL_PATH_RE.search(_URL_RE.sub(" ", text)) is not None
+    forms = {text, _ESCAPED_SLASH_RE.sub("/", text)}
+    return any(_LOCAL_PATH_RE.search(_URL_RE.sub(" ", f)) is not None for f in forms)
 
 
 def iter_strings(value: Any) -> Iterator[str]:
@@ -126,16 +147,35 @@ _CJK_RE = re.compile(
     "\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]"
 )
 _WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+# Thai, Lao, Myanmar and Khmer are written without spaces between words: there a combining
+# mark still separates, so a quote in those scripts is over-counted rather than one "word".
+_NO_SPACE_SCRIPT_RE = re.compile("[฀-໿က-႟ក-៿]")
+_MARKS = frozenset({"Mn", "Mc", "Me"})
+
+
+def _join_marks(text: str) -> str:
+    """`text` without the combining marks that follow a letter or digit, so a vowel sign
+    (Devanagari) or an accent with no precomposed form does not split its word."""
+    out: list[str] = []
+    after_word = False
+    for c in text:
+        if after_word and unicodedata.category(c) in _MARKS:
+            continue
+        out.append(c)
+        after_word = c.isalnum() and not _NO_SPACE_SCRIPT_RE.match(c)
+    return "".join(out)
 
 
 def quote_words(text: str) -> int:
-    """Word count used for the web-quote limit (docs/REFERENCES.md).
+    """Word count used for the web-quote limit (docs/REFERENCES.md). Approximate.
 
-    Words are runs of letters and digits (an inner apostrophe joins them), so hyphens,
-    slashes, zero-width and other invisible characters separate words instead of joining
-    them. Han, kana and hangul characters count one word per two characters (rounded up).
+    Words are runs of letters and digits (an inner apostrophe joins them, and combining
+    marks belong to the letter before them), so hyphens, slashes, zero-width and other
+    invisible characters separate words instead of joining them. Han, kana and hangul
+    characters count one word per two characters (rounded up). In Thai, Lao, Myanmar and
+    Khmer a combining mark still separates (errs strict).
     """
-    norm = unicodedata.normalize("NFKC", text)
+    norm = _join_marks(unicodedata.normalize("NFKC", text))
     cjk = len(_CJK_RE.findall(norm))
     rest = _CJK_RE.sub(" ", norm)
     return len(_WORD_RE.findall(rest)) + (cjk + 1) // 2
@@ -272,14 +312,25 @@ def licence_summary(items: Iterable[ReferenceItem]) -> LicenceSummary:
     )
 
 
+def is_looser(a: Licence, b: Licence) -> bool:
+    """True if `a` lacks a restriction that `b` has."""
+    return any(getattr(b, f) and not getattr(a, f) for f in _FLAGS)
+
+
 def merge_licence(a: Licence, b: Licence) -> Licence:
-    """The more restrictive combination of two statements about the same item."""
-    if a == b:
+    """The more restrictive combination of two statements about the same item.
+
+    If `b` sets no flag that `a` lacks, nothing tightens and `a` is returned unchanged (a
+    different id or notes alone do not change it). If `b` is at least as strict as `a` in
+    every flag, `b`'s id is kept. Only when each sets a flag the other lacks are the two ids
+    combined (`A + B`).
+    """
+    if not is_looser(a, b):
         return a
-    ids = sorted({a.id, b.id})
+    lic_id = b.id if not is_looser(b, a) else " + ".join(sorted({a.id, b.id}))
     notes = " | ".join(n for n in (a.notes, b.notes) if n) or None
     return Licence(
-        id=" + ".join(ids)[:200],
+        id=lic_id[:200],
         non_commercial=a.non_commercial or b.non_commercial,
         share_alike=a.share_alike or b.share_alike,
         no_derivatives=a.no_derivatives or b.no_derivatives,
@@ -600,7 +651,8 @@ def merge_item(existing: ReferenceItem, new: ReferenceItem) -> tuple[ReferenceIt
 
     The existing item wins, except that licence restrictions only ever accumulate: if the new
     statement sets a flag the old one did not, the flag is added (`merged`). Other differences
-    (excerpt, features, confidence, ...) are kept as they were and reported in the note.
+    (excerpt, features, confidence, a licence id or notes that tighten no flag, ...) are kept
+    as they were and reported in the note.
     """
     if existing.id != new.id:
         raise ValueError("merge_item needs two items with the same id")
@@ -608,13 +660,10 @@ def merge_item(existing: ReferenceItem, new: ReferenceItem) -> tuple[ReferenceIt
         return existing, ItemResult(existing.id, "duplicate")
     lic = merge_licence(existing.license, new.license)
     others = [f for f in _KEPT_FIELDS if getattr(existing, f) != getattr(new, f)]
+    if lic == existing.license and new.license != existing.license:
+        others.append("license")
     note = f"kept existing {', '.join(others)}" if others else ""
     if lic != existing.license:
         merged = ReferenceItem.model_validate({**existing.model_dump(), "license": lic})
         return merged, ItemResult(existing.id, "merged", ("licence restricted; " + note).strip())
     return existing, ItemResult(existing.id, "duplicate", note)
-
-
-def is_looser(a: Licence, b: Licence) -> bool:
-    """True if `a` lacks a restriction that `b` has."""
-    return any(getattr(b, f) and not getattr(a, f) for f in _FLAGS)

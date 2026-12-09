@@ -71,6 +71,8 @@ disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# local_only tests run only when asked for (`-m local_only`; the last -m wins).
+addopts = ["-m", "not local_only"]
 markers = [
   "local_only: needs local commercial plugins or Ableton, or does heavy local work such as full-rate demo renders (skipped in CI)",
 ]

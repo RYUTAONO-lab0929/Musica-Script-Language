@@ -37,6 +37,7 @@ from musicascript.runtime.standalone.renderer import (
     speaker_report,
 )
 
+from . import untrusted
 from .base import PluginError, PluginParamError, PluginUnavailableError, Role
 from .executor import Executor, Job, JobResult, SubprocessExecutor
 from .midi import BEND_RANGE_SEMITONES, NoteSpec
@@ -117,7 +118,7 @@ class _Ctx:
             "automated": res.automated,
             "seconds": round(res.seconds, 3),
         }
-        entry.update(res.host_info)
+        entry.update(untrusted.host_info(res.host_info))  # allow-listed keys only
         if res.automated:
             entry["automation_step_frames"] = res.automation_step
         if role == "instrument":
@@ -139,14 +140,15 @@ class _Ctx:
         return res
 
     def unavailable(self, dev: DeviceDef, role: str, e: PluginUnavailableError) -> None:
+        why = untrusted.message(e)  # may quote what a plugin worker reported
         if self.fallback != "standalone":
-            raise RenderError(f"plugin {role} '{dev.id}' unavailable: {e}") from e
+            raise RenderError(f"plugin {role} '{dev.id}' unavailable: {why}") from e
         if any(f["device"] == dev.id for f in self.fallbacks):
             return
         sub = FALLBACK_INSTRUMENT if role == "instrument" else "bypass"
-        self.fallbacks.append({"device": dev.id, "role": role, "reason": str(e), "substitute": sub})
+        self.fallbacks.append({"device": dev.id, "role": role, "reason": why, "substitute": sub})
         what = f"replaced by {sub}" if role == "instrument" else "bypassed"
-        self.warn(f"plugin {role} '{dev.id}' unavailable, {what} (fallback): {e}")
+        self.warn(f"plugin {role} '{dev.id}' unavailable, {what} (fallback): {why}")
 
 
 def _notes(tr: Track) -> list[NoteSpec]:

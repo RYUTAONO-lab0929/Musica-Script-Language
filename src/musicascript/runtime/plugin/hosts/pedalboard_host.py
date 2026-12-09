@@ -6,6 +6,7 @@ no core module imports it (ADR-0005). Not exercised against a real VST3 in CI.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import numpy as np
@@ -22,6 +23,8 @@ from ..params import unique_keys
 
 LOAD_TIMEOUT_S = 20.0
 CHUNK = 512
+# pedalboard lists the sub-plugins of a multi-plugin bundle as quoted lines after a tab.
+_SUBPLUGIN_RE = re.compile(r'^\t"([^"\n]{1,200})"$', re.MULTILINE)
 
 
 def _import() -> Any:
@@ -51,6 +54,13 @@ class PedalboardBackend:
                 spec.path, plugin_name=spec.component, initialization_timeout=LOAD_TIMEOUT_S
             )
         except Exception as e:  # vendor code: any failure means "unavailable"
+            names = _SUBPLUGIN_RE.findall(str(e)) if isinstance(e, ValueError) else []
+            if names:  # names only: the original message also holds the bundle path
+                listed = ", ".join(f'"{n}"' for n in names)
+                raise PluginUnavailableError(
+                    f"{spec.asset_id}: the VST3 bundle holds several plugins; set "
+                    f"component to one of {listed}"
+                ) from e
             raise PluginUnavailableError(
                 f"{spec.asset_id}: VST3 could not be loaded ({type(e).__name__})"
             ) from e

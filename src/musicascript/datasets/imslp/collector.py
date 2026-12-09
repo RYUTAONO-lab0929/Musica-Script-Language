@@ -15,7 +15,8 @@ import shutil
 import signal
 import sqlite3
 import sys
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -195,16 +196,18 @@ def _recording_year(f: dict[str, str]) -> str | None:
     return None
 
 
-def _incomplete_pages(data: dict[str, Any]) -> set[int]:
-    """Page ids returned without content and without a `missing`/`invalid` flag.
+def _incomplete_pages(data: dict[str, Any], requested: Iterable[int] = ()) -> set[int]:
+    """Page ids that must be asked for again: the response is incomplete if this is non-empty.
 
-    MediaWiki does this when the response size limit is hit (and adds `continue`); such
-    pages exist and must be asked for again, never marked missing.
+    These are pages returned without content and without a `missing`/`invalid` flag (MediaWiki
+    does this when the response size limit is hit, and adds `continue`), and requested page ids
+    absent from the response altogether. Such pages are never marked missing.
     """
-    out: set[int] = set()
+    out: set[int] = set(requested)
     for page in data["query"]["pages"].values():
         if not isinstance(page, dict) or "pageid" not in page:
             continue
+        out.discard(int(page["pageid"]))
         if "missing" in page or "invalid" in page:
             continue
         if _revision_text(page) is None:
@@ -244,7 +247,7 @@ def _parse_work_batch(client: PoliteClient, con: sqlite3.Connection, batch: list
             "pageids": "|".join(map(str, batch)),
         },
         require=("query", "pages"),
-        cache_if=lambda d: not _incomplete_pages(d),
+        cache_if=lambda d: not _incomplete_pages(d, batch),
     )
     wanted = set(batch)
     for page in data["query"]["pages"].values():
@@ -559,8 +562,119 @@ def _publish(tmp: Path, dest: Path) -> bool:
     return True
 
 
+STORE_LOCK = "store.lock"  # flock()ed while a blob is published or quarantined
+STORE_LOCK_MARKER = "store.lock.excl"  # O_EXCL marker where flock() is not supported
+STORE_LOCK_WAIT_S = 600.0
+STORE_LOCK_POLL_S = 0.5
+_NO_FLOCK = (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOLCK, errno.EINVAL, errno.ENOSYS)
+
+
+@contextmanager
+def _store_lock(
+    root: Path,
+    *,
+    wait_s: float | None = None,
+    poll_s: float | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Iterator[None]:
+    """Hold the storage root's exclusive blob lock (all processes sharing `root`).
+
+    Store and quarantine judge a blob by its content and then act on its *name*; without the
+    lock, a writer still copying into a blob (the O_EXCL-copy fallback) could see another
+    writer's in-progress copy as "bad, unreferenced" and quarantine it, or move aside a good
+    blob published after it looked. The lock is `flock()` on `<root>/store.lock`, which the
+    kernel releases if the process dies. Where the volume does not support `flock()`, an
+    `O_CREAT|O_EXCL` marker `<root>/store.lock.excl` is used instead; a crash can leave that
+    marker behind, and it then has to be removed by hand (the error says so and shows the pid
+    and time recorded in it). Waits up to `wait_s` (default STORE_LOCK_WAIT_S), or until a stop
+    signal is requested, then raises CollectorStopped.
+
+    Not re-entrant: a second `_store_lock` on the same root inside the first one (even in the
+    same process or thread) waits for the first and then raises CollectorStopped.
+    """
+    deadline = time.monotonic() + (STORE_LOCK_WAIT_S if wait_s is None else wait_s)
+    poll_s = STORE_LOCK_POLL_S if poll_s is None else poll_s
+    fd = os.open(root / STORE_LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        flocked = _acquire_flock(fd, deadline, poll_s, sleep, root / STORE_LOCK)
+    except BaseException:
+        os.close(fd)
+        raise
+    if flocked:
+        try:
+            yield
+        finally:
+            os.close(fd)  # releases the flock
+        return
+    os.close(fd)
+    marker = root / STORE_LOCK_MARKER
+    _acquire_marker(marker, deadline, poll_s, sleep)
+    try:
+        yield
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def _acquire_flock(
+    fd: int, deadline: float, poll_s: float, sleep: Callable[[float], None], path: Path
+) -> bool:
+    """True once locked; False if this filesystem has no flock(); CollectorStopped on timeout."""
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            pass  # held by another process (or another open file in this one)
+        except OSError as exc:
+            if exc.errno in _NO_FLOCK:
+                log.info("flock() not supported here (%s); using an O_EXCL lock marker", exc)
+                return False
+            raise
+        if _Stop.requested or time.monotonic() >= deadline:
+            raise CollectorStopped(f"another process is writing to the store ({path} is locked)")
+        sleep(poll_s)
+
+
+def _acquire_marker(
+    marker: Path, deadline: float, poll_s: float, sleep: Callable[[float], None]
+) -> None:
+    while True:
+        try:
+            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            if _Stop.requested or time.monotonic() >= deadline:
+                raise CollectorStopped(
+                    f"store lock {marker} is held ({_marker_owner(marker)}); if no other "
+                    "collector or import is running (e.g. after a crash), remove that file "
+                    "and retry"
+                ) from None
+            sleep(poll_s)
+            continue
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(f"pid {os.getpid()} at {now_iso()}\n")
+        except BaseException:
+            marker.unlink(missing_ok=True)  # ours (O_EXCL succeeded): never leave it behind
+            raise
+        return
+
+
+def _marker_owner(marker: Path) -> str:
+    """Who wrote the lock marker, as recorded in it (for the error message)."""
+    try:
+        text = marker.read_text(encoding="utf-8", errors="replace")[:200].strip()
+    except OSError as exc:
+        return f"owner unknown: {exc.strerror or exc}"
+    return f"written by {text}" if text else "empty marker"
+
+
 def _quarantine(root: Path, blob: Path) -> Path:
-    """Move a bad, unreferenced blob aside (never delete). Returns its new path."""
+    """Move a bad, unreferenced blob aside (never delete). Returns its new path.
+
+    Call with the store lock held (see `_store_lock`). Each target name is reserved first —
+    by `renamex_np(RENAME_EXCL)`, else by creating an empty placeholder with O_EXCL that the
+    rename then replaces — so an existing quarantined file is never overwritten.
+    """
     qdir = root / "quarantine"
     qdir.mkdir(exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
@@ -569,9 +683,12 @@ def _quarantine(root: Path, blob: Path) -> Path:
         target = qdir / f"{blob.name}.{stamp}.{n}"
         try:
             if not _rename_excl(blob, target):
-                if target.exists():
-                    raise FileExistsError(str(target))
-                os.rename(blob, target)  # same volume; target checked just above
+                os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+                try:
+                    os.rename(blob, target)  # same volume; replaces only our placeholder
+                except BaseException:
+                    target.unlink(missing_ok=True)
+                    raise
         except FileExistsError:
             n += 1
             continue
@@ -595,12 +712,24 @@ def store_file(
         raise CorruptFile(f"size {size} does not match IMSLP's {row['size_bytes']}")
     check_file(src, row["format"])
     rel = Path("files") / sha256[:2] / f"{sha256}.{row['format']}"
-    dest = guard.root / rel
+    with _store_lock(guard.root):
+        outcome = _store_blob(guard.root, con, rel, src, sha256)
+    con.execute(
+        "UPDATE files SET status=?, sha256=?, local_path=?, retrieved_at=?, error=NULL WHERE id=?",
+        (status, sha256, str(rel), now_iso(), file_id),
+    )
+    con.commit()
+    return outcome
+
+
+def _store_blob(root: Path, con: sqlite3.Connection, rel: Path, src: Path, sha256: str) -> str:
+    """Publish `src` as blob `rel` (store lock held); "stored" if created, else "duplicate"."""
+    dest = root / rel
     if dest.exists() and hashes(dest)[1] != sha256:
         if _referenced(con, rel):
             raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
         # e.g. a partial copy left by a crash: nothing points at it, so move it aside
-        moved = _quarantine(guard.root, dest)
+        moved = _quarantine(root, dest)
         log.warning("quarantined unreferenced bad blob %s -> %s", rel, moved)
         log_event(con, "warning", "quarantined bad blob", json.dumps({"blob": str(rel)}))
     created = False
@@ -618,13 +747,7 @@ def store_file(
             dest.unlink(missing_ok=True)
             raise CorruptFile("copy verification failed; removed the new blob")
         raise CorruptFile(f"existing blob {rel} has wrong content; left untouched")
-    outcome = "stored" if created else "duplicate"
-    con.execute(
-        "UPDATE files SET status=?, sha256=?, local_path=?, retrieved_at=?, error=NULL WHERE id=?",
-        (status, sha256, str(rel), now_iso(), file_id),
-    )
-    con.commit()
-    return outcome
+    return "stored" if created else "duplicate"
 
 
 def _referenced(con: sqlite3.Connection, rel: Path) -> bool:

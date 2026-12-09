@@ -7,9 +7,16 @@ import json
 import sys
 from pathlib import Path
 
-from .collector import CollectorConfig, collect, status, store_file, verify_store
+from .collector import CollectorConfig, _signals, collect, status, store_file, verify_store
 from .storage import CollectorStopped, StorageGuard, open_db
 from .verify import CorruptFile
+
+EXIT_STORAGE = 3  # storage root rejected or unavailable (message on stderr, no traceback)
+
+
+def _storage_error(root: Path, exc: Exception) -> int:
+    print(f"error: storage root {root} is not usable: {exc}", file=sys.stderr)
+    return EXIT_STORAGE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,7 +54,15 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--file-name", required=True, help="IMSLP file name, e.g. PMLP12345-x.pdf")
     args = ap.parse_args(argv)
 
-    guard = StorageGuard(args.root)
+    # The storage guard refuses a root that is not on a mounted external volume (ValueError)
+    # or whose volume is missing or below the reserve (CollectorStopped; `collect` stops
+    # safely by itself once running). Report that in one line instead of a traceback.
+    try:
+        guard = StorageGuard(args.root)
+        if args.cmd != "collect":
+            guard.check()
+    except (ValueError, CollectorStopped) as exc:
+        return _storage_error(args.root, exc)
     if args.cmd == "collect":
         cfg = CollectorConfig(
             root=args.root,
@@ -55,9 +70,12 @@ def main(argv: list[str] | None = None) -> int:
             max_works=args.max_works or None,
             try_downloads=args.allow_downloads and not args.no_downloads,
         )
-        print(json.dumps(collect(cfg, guard=guard), indent=2, ensure_ascii=False))
+        try:
+            summary = collect(cfg, guard=guard)
+        except CollectorStopped as exc:  # before the run started (e.g. volume unmounted)
+            return _storage_error(args.root, exc)
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0
-    guard.check()
     con = open_db(guard.root)
     if args.cmd == "status":
         print(json.dumps(status(con, guard.root), indent=2, ensure_ascii=False))
@@ -76,8 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        outcome = store_file(guard, con, rows[0]["id"], args.path, "imported")
-    except (CorruptFile, CollectorStopped, OSError) as exc:
+        with _signals():  # SIGINT/SIGTERM: stop at the next checkpoint, releasing the lock
+            outcome = store_file(guard, con, rows[0]["id"], args.path, "imported")
+    except CollectorStopped as exc:  # storage became unusable, lock busy or stop requested
+        return _storage_error(args.root, exc)
+    except (CorruptFile, OSError) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
         return 1
     print(outcome)

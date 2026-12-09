@@ -19,7 +19,6 @@ in seconds and therefore hide a talea that is constant in beats (limitation).
 
 from __future__ import annotations
 
-import math
 from fractions import Fraction
 from typing import Any
 
@@ -29,6 +28,7 @@ from musicascript.theory.core import RulesetScopeError, style_in_scope, style_sc
 from musicascript.theory.pcset import pc_of_note
 from musicascript.theory.rhythm import IsoEvent, IsorhythmAnalysis, detect_isorhythm
 from musicascript.theory.view import ScoreView, tuning_key
+from musicascript.tuning import log2_ratio
 
 SERIAL_STYLES = frozenset(
     {"serial", "twelve_tone", "dodecaphonic", "second_viennese_school", "integral_serialism"}
@@ -76,7 +76,7 @@ def isorhythm_from_track(ir: MusicIR, track: str, *, scaled: bool = True) -> dic
             gap = n.start - prev.end
             if gap > _GAP_EPS:
                 events.append(IsoEvent(None, Fraction(gap).limit_denominator(10**6)))
-        pitch = round(1200.0 * math.log2(n.freq / ref), 2)
+        pitch = round(1200.0 * log2_ratio(n.freq, ref), 2)
         dur = min(n.dur, line[i + 1].start - n.start) if i + 1 < len(line) else n.dur
         events.append(IsoEvent(pitch, Fraction(dur).limit_denominator(10**6)))
     result: IsorhythmAnalysis = detect_isorhythm(events, scaled=scaled)

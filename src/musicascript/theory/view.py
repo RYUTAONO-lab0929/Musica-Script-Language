@@ -17,14 +17,13 @@ derivations are only meaningful for rulesets whose scope declares 12-EDO
 from __future__ import annotations
 
 import heapq
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR, NoteEvent, Tuning
 from musicascript.theory.core import Location, TheoryError
-from musicascript.tuning import parse_note
+from musicascript.tuning import log2_ratio, parse_note
 
 _NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 _TIME_DECIMALS = 9  # onsets closer than 1 ns are treated as simultaneous
@@ -92,7 +91,7 @@ class NoteView:
         return Location(self.track, self.index, self.start, self.beat, self.line)
 
     def octaves_to(self, other: NoteView) -> float:
-        return math.log2(other.freq / self.freq)
+        return log2_ratio(other.freq, self.freq)
 
 
 @dataclass(frozen=True)
@@ -207,7 +206,7 @@ class ScoreView:
 def _note_view(
     track: str, index: int, e: NoteEvent, reference_hz: float, reference_midi: int
 ) -> NoteView:
-    m = reference_midi + 12 * math.log2(e.freq / reference_hz)
+    m = reference_midi + 12 * log2_ratio(e.freq, reference_hz)  # denormal-safe (#159)
     midi = round(m)
     return NoteView(
         track=track,

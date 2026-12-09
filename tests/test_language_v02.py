@@ -604,6 +604,56 @@ def test_tuning_references_have_no_upper_bound() -> None:
     assert notes(ir)[0].freq == pytest.approx(7500.0)
 
 
+_A4_MSG = "a4 expects a frequency in hz, got "
+_TONIC_MSG = "tonic expects a frequency in hz or a note name, got "
+
+
+@pytest.mark.parametrize("ctor", ["edo(12, {})", "ratios([1, 1.5], {})", "cents([0, 700], {})"])
+@pytest.mark.parametrize(
+    ("arg", "message", "hint"),
+    [
+        ("a4: 432", _A4_MSG + "a bare number (432)", "write the unit: a4: 432hz"),
+        ("a4: C4", _A4_MSG + "the note C4", "a4: 432hz"),
+        ("a4: 7st", _A4_MSG + "7st", "a4: 432hz"),
+        ("a4: ^2", _A4_MSG + "the degree ^2", "a4: 432hz"),
+        ("a4: x", _A4_MSG + "the name 'x'", "a4: 432hz"),
+        ("a4: 400hz + 32hz", _A4_MSG + "an expression", "a4: 432hz"),
+        ("tonic: 261", _TONIC_MSG + "a bare number (261)", "write the unit: tonic: 261hz"),
+        ("tonic: 7st", _TONIC_MSG + "7st", "tonic: C4"),
+        ("tonic: ^2", _TONIC_MSG + "the degree ^2", "tonic: C4"),
+        ('tonic: "C4"', _TONIC_MSG + "a string", "tonic: C4"),
+    ],
+)
+def test_tuning_references_of_the_wrong_kind_are_ms210(
+    ctor: str, arg: str, message: str, hint: str
+) -> None:
+    """#160: these silently used 440 Hz (a4) or C4 (tonic), a different tuning than written."""
+    src = BASE.format(decl="tuning " + ctor.format(arg), body="at 0b: seq [^0:1b]")
+    d = check_source(src)
+    assert [x.code for x in d] == ["MS210"]
+    assert d[0].message == message and hint in (d[0].hint or "")
+    # the diagnostic points at the value, not at the call (a degree's span starts after `^`)
+    col = src.index(arg) + arg.index(": ") + 3 + ("^" in arg)
+    assert (d[0].line, d[0].column) == (1, col)
+    with pytest.raises(MusicaError):
+        compile_source(src)
+
+
+@pytest.mark.parametrize("ctor", ["edo(12, {})", "ratios([1, 1.5], {})", "cents([0, 700], {})"])
+def test_tuning_references_in_hz_and_note_tonics_still_compile(ctor: str) -> None:
+    ir = comp("at 0b: seq [^0:1b]", decl="tuning " + ctor.format("a4: 432hz, tonic: 220hz"))
+    assert (ir.tuning.reference_hz, ir.tuning.tonic_hz) == (432.0, 220.0)
+    ir = comp("at 0b: seq [^0:1b]", decl="tuning edo(12, a4: 432hz, tonic: D4+10c)")
+    assert ir.tuning.tonic_hz == pytest.approx(432.0 * 2 ** (-7 / 12) * 2 ** (10 / 1200))
+
+
+def test_invert_note_and_degree_axes_are_not_range_checked() -> None:
+    """#160 spec wording: only a Hz axis has the literal bounds; a note axis far below the
+    pitch range is fine as long as the reflected pitches are in range."""
+    ir = comp("at 0b: invert(transpose(seq [C0:1b], -40000c), C0-20000c)")
+    assert 0.001 <= notes(ir)[0].freq < 24000
+
+
 def test_validation_text_drops_pydantic_boilerplate() -> None:
     try:
         MusicIR.model_validate({})

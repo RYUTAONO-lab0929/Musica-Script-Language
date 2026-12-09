@@ -223,3 +223,29 @@ test('#149: the job panel shows the warnings the renderer reported for this test
   await expect(items.first()).toHaveText(String(reported[0]))
   expect(violations).toEqual([])
 })
+
+test('#170: a superseded /analyze of the shown job is retried, not reported', async ({ page }) => {
+  // The first /analyze answers 409 "superseded" (as when the Analysis view asks for another job
+  // while this one runs); the retry reaches the real backend.
+  let superseded = 0
+  await page.route('**/analyze', async (route) => {
+    if (route.request().method() !== 'POST' || superseded > 0) return route.fallback()
+    superseded++
+    const origin = await route.request().headerValue('origin')
+    return route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      headers: origin ? { 'access-control-allow-origin': origin } : {},
+      body: JSON.stringify({ detail: 'superseded by a newer analysis request for another job' }),
+    })
+  })
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+  await page.getByLabel('Render rate (Hz)').selectOption('22050')
+  await page.getByTestId('render-button').click()
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+  await expect(page.getByTestId('spectrogram')).toBeVisible()
+  expect(superseded).toBe(1)
+  await expect(page.getByText(/superseded/)).toHaveCount(0)
+})

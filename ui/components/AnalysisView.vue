@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useApi, useNav } from '~/composables/useApi'
+import { analyzeShown } from '~/lib/api'
 import { useStudio } from '~/composables/useStudio'
 import { analyzableFiles, composeSteps, metricGroups } from '~/lib/analysis'
 import { formatTime, formatValue } from '~/lib/format'
@@ -13,11 +14,15 @@ const { state: studio } = useStudio()
 
 const jobs = createLoader(() => api.jobs({ status: ['completed'], limit: 50 }))
 const job = createLoader((id: string) => api.job(id))
-const analysis = createLoader((id: string, file: string | null) => api.analyzeFile(id, file))
 const file = ref<string | null>(null)
 
 // the job shown in the Studio is the default
 const selected = computed(() => props.jobId ?? studio.output?.jobId ?? null)
+// the Studio's /analyze can supersede this one: retry while the same file is still shown (#170)
+const analysis = createLoader((id: string, f: string | null) => analyzeShown(
+  () => api.analyzeFile(id, f),
+  () => selected.value === id && file.value === f,
+))
 const files = computed(() => (job.state.data ? analyzableFiles(job.state.data) : []))
 const result = computed(() => job.state.data?.result ?? null)
 const renderReport = computed(() => {

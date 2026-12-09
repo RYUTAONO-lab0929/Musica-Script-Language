@@ -176,3 +176,29 @@ export async function pollJob(api: Pick<Api, 'job'>, id: string, opts: PollOptio
     await sleep(interval)
   }
 }
+
+/** `/analyze` answered 409 because a request for another job took the analysis slot (#161). */
+export function isSuperseded(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 409 && /superseded/i.test(e.message)
+}
+
+/** Run an `/analyze` request; when it is superseded (#170) while its result is still the one on
+ *  screen (`stillShown()`), retry it once. Resolves null when superseded and no longer shown:
+ *  nobody wants that answer, so the 409 is dropped instead of reported. A second 409, and any
+ *  other error, rejects. */
+export async function analyzeShown<T>(run: () => Promise<T>, stillShown: () => boolean): Promise<T | null> {
+  try {
+    return await run()
+  }
+  catch (e) {
+    if (!isSuperseded(e)) throw e
+    if (!stillShown()) return null
+  }
+  try {
+    return await run()
+  }
+  catch (e) {
+    if (isSuperseded(e) && !stillShown()) return null
+    throw e
+  }
+}

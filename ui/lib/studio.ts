@@ -3,7 +3,7 @@
  * Components receive it through provide/inject (see app.vue and composables/useStudio.ts).
  */
 import { markRaw, reactive } from 'vue'
-import { ApiError, isFinal, pollJob, type Api } from './api'
+import { analyzeShown, ApiError, isFinal, pollJob, type Api } from './api'
 import { hasErrors } from './editor'
 import type {
   ComposeRequest,
@@ -408,8 +408,9 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     }
     if (files?.mix) {
       tasks.push(
-        api.analyze(job.id).then(
-          (a) => { shown.spectrogram = markRaw(a.spectrogram) },
+        // another view's /analyze can supersede this one: retry while it is still shown (#170)
+        analyzeShown(() => api.analyze(job.id), () => state.output === shown).then(
+          (a) => { if (a) shown.spectrogram = markRaw(a.spectrogram) },
           (e) => { shown.spectrogramError = message(e) },
         ),
       )

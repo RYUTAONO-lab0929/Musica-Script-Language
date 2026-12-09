@@ -38,11 +38,13 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #81 UI follow-ups: PR #126, changes requested (render gate race on in-flight check, CSP API base validation, hash only Nuxt bootstrap script, README).
-- #59 post-tonal follow-ups: PR #127, changes requested (wrong T4 comment, talea period regression at 4 sections).
-- #129 MIDI export lone-surrogate crash + per-format failure isolation: agent working.
-- Open follow-ups: #130 (meta scalars / row string lists / echo sweep; wait for #127 since it touches serial.py and rhythm.py), #107 (MEI RelaxNG validation, needs dependency decision), #112 (IMSLP leftovers), #68, #48, #30 (UI screens, after #126), #5, #33 (release).
-- IMSLP: only a 2-composer/10-work metadata test run exists on the external SSD; no scores downloaded and the profiles do not use IMSLP. Asked the user how to proceed (metadata enrichment vs. manual score import).
+- #5 TextMate grammar + formatter wrapping: PR #139, changes requested (splitlines vs Lark line ends, revert weakened example test by reformatting 2 examples, bound wrap recursion, surrogate escape scope, interp sync test).
+- #30 UI screens (completes DoD 8): PR #140, approved; should-fixes in progress (derived/ symlink check from pack root, evidence redaction, e2e order independence).
+- #112 IMSLP collector leftovers: PR #141, in independent review.
+- #137 extreme-value edges (MusicXML/MEI octave range, meter validation, Nyquist): agent working.
+- Recently merged: PR #135 (#68), #136 (#133), #138 (#130); main CI green at 1332865.
+- Open follow-ups: #134 (Studio races, after #140), #107 (MEI RelaxNG, needs dependency decision), #48, #33 (release), DoD 24-30.
+- IMSLP: only a 2-composer/10-work metadata test run exists on the external SSD; no scores downloaded and the profiles do not use IMSLP. Asked the user how to proceed (metadata enrichment vs. manual score import); no answer yet.
 
 ## Host disk
 - ~22 GiB free after the user freed space on 2026-12-09; low-disk rules lifted (lockfile installs OK, clean up node_modules after).
@@ -58,7 +60,7 @@ _Last updated: 2026-12-09 07:34 JST by the orchestrator (Claude Code session, /l
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#81 UI follow-ups, #30 UI, #32 demo works, #5,  #68, #74, #75, #78, #59, #57, #52, #48, #41.
+#134 Studio races, #107, #48 plugin runtime, #33 release, DoD 24-30 (security review, release).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

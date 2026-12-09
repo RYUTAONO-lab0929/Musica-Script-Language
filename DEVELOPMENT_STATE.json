@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T01:54:35+00:00",
+  "updated_at": "2026-12-09T02:37:35+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,27 +10,35 @@
   },
   "locks": [
     {
-      "issue": "#81 UI follow-ups (PR #126)",
+      "issue": "#5 TextMate grammar + formatter (PR #139)",
       "worker": "subagent",
-      "branch": "fix/81-ui-followups",
-      "started_at": "2026-12-09T01:54:35+00:00",
-      "heartbeat": "2026-12-09T01:54:35+00:00",
+      "branch": "feat/5-textmate-formatter",
+      "started_at": "2026-12-09T02:37:35+00:00",
+      "heartbeat": "2026-12-09T02:37:35+00:00",
       "state": "changes requested"
     },
     {
-      "issue": "#59 post-tonal follow-ups (PR #127)",
+      "issue": "#30 UI screens (PR #140)",
       "worker": "subagent",
-      "branch": "fix/59-posttonal-followups",
-      "started_at": "2026-12-09T01:54:35+00:00",
-      "heartbeat": "2026-12-09T01:54:35+00:00",
-      "state": "changes requested"
+      "branch": "feat/30-ui-screens",
+      "started_at": "2026-12-09T02:37:35+00:00",
+      "heartbeat": "2026-12-09T02:37:35+00:00",
+      "state": "approved; small should-fixes"
     },
     {
-      "issue": "#129 MIDI export robustness",
+      "issue": "#112 IMSLP leftovers (PR #141)",
       "worker": "subagent",
-      "branch": "fix/129-midi-export-robustness",
-      "started_at": "2026-12-09T01:54:35+00:00",
-      "heartbeat": "2026-12-09T01:54:35+00:00",
+      "branch": "fix/112-imslp-leftovers",
+      "started_at": "2026-12-09T02:37:35+00:00",
+      "heartbeat": "2026-12-09T02:37:35+00:00",
+      "state": "in review"
+    },
+    {
+      "issue": "#137 extreme-value edges",
+      "worker": "subagent",
+      "branch": "fix/137-extreme-edges",
+      "started_at": "2026-12-09T02:37:35+00:00",
+      "heartbeat": "2026-12-09T02:37:35+00:00",
       "state": "in progress"
     }
   ],
@@ -77,7 +85,10 @@
       "#111 meta string lists, IR 0.6.0 (PR #122)",
       "#120 title escapes, semver/load_ir bounds (PR #121)",
       "#123 XML-safe export text (PR #125)",
-      "#124 meta list strictness (PR #128)"
+      "#124 meta list strictness (PR #128)",
+      "#133 export pipeline follow-ups (PR #136)",
+      "#68 property follow-ups + one Hz bound (PR #135)",
+      "#130 meta scalars + echo sweep (PR #138)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

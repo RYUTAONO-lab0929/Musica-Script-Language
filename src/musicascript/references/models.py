@@ -28,6 +28,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -45,6 +46,7 @@ DOSSIER_FORMAT_VERSION = "0.1.0"
 MAX_ITEMS = 5000
 MAX_EXCERPT_CHARS = 400
 MAX_WEB_EXCERPT_WORDS = 15  # issue #156: web quotes of 15 words or fewer
+MAX_WEB_EXCERPT_CHARS = 120  # hard cap whatever the script or separators
 MAX_FEATURES_BYTES = 16_384
 MAX_FEATURE_DEPTH = 8
 
@@ -61,22 +63,33 @@ Label = Annotated[str, Field(min_length=1, max_length=200)]
 ITEM_ID_RE = re.compile(r"^ref-[0-9a-f]{24}$")
 DOSSIER_ID_RE = re.compile(r"^dos-[0-9a-f]{16}$")
 
-# Strings that look like absolute local paths (POSIX, home-relative, Windows, UNC, file URLs).
-# Applied to every string in a dossier; URLs such as https://host/a/b do not match.
+# Absolute local paths are found by shape, not by a list of known directories:
+# - any `/`-rooted token with at least two segments (`/data/x`, `//Users/me`, `/./a/b`) that
+#   does not continue a word, a relative path or a URL (URLs are removed first);
+# - home-relative (`~/x`, `~user/x`) and environment-rooted (`$HOME/x`, `${HOME}/x`,
+#   `%USERPROFILE%\x`) paths;
+# - Windows drive paths (`C:\x`, `C:/x`) and UNC paths (`\\server\share`);
+# - `file:` URLs.
+# Relative paths (`scores/a.krn`), ratios (`3/4`) and http(s) URLs are not matched.
+_URL_RE = re.compile(r"""(?i)\b(?!file:)[a-z][a-z0-9+.-]*://[^\s<>"'`]*""")
+_SEG = r"""[^\s/\\<>"'`|]"""
 _LOCAL_PATH_RE = re.compile(
-    r"""(?:^|[\s"'(\[=,;])(?:"""
-    r"""/(?:Users|home|Volumes|mnt|media|private|var|tmp|opt|root|srv|etc|Library)(?:/|$)"""
-    r"""|~[A-Za-z0-9_.-]*[/\\]"""
-    r"""|[A-Za-z]:[\\/]"""
+    rf"""(?<![\w.~/\\-])/+(?:\.{{1,2}}/+)*{_SEG}+/+{_SEG}"""
+    r"""|(?<!\w)~[\w.-]*[/\\]"""
+    r"""|(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%)[/\\]"""
+    r"""|(?<![A-Za-z0-9])[A-Za-z]:[\\/]"""
     r"""|\\\\[^\\\s]+\\"""
-    r""")|file:/""",
-    re.IGNORECASE,
+    r"""|(?i:\bfile:)"""
 )
 
 
 def looks_like_local_path(text: str) -> bool:
-    """True if `text` contains something that looks like an absolute local path."""
-    return _LOCAL_PATH_RE.search(text) is not None
+    """True if `text` contains something shaped like an absolute or home-relative local path.
+
+    Pattern-based and deliberately strict. A protocol-relative URL (`//host/a/b`) is also
+    rejected; write it with its scheme.
+    """
+    return _LOCAL_PATH_RE.search(_URL_RE.sub(" ", text)) is not None
 
 
 def iter_strings(value: Any) -> Iterator[str]:
@@ -100,6 +113,27 @@ def canonical_json(value: Any) -> str:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# Han, kana, hangul (incl. half-width kana and the CJK extension planes).
+_CJK_RE = re.compile(
+    "[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff"
+    "\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]"
+)
+_WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+
+
+def quote_words(text: str) -> int:
+    """Word count used for the web-quote limit (docs/REFERENCES.md).
+
+    Words are runs of letters and digits (an inner apostrophe joins them), so hyphens,
+    slashes, zero-width and other invisible characters separate words instead of joining
+    them. Han, kana and hangul characters count one word per two characters (rounded up).
+    """
+    norm = unicodedata.normalize("NFKC", text)
+    cjk = len(_CJK_RE.findall(norm))
+    rest = _CJK_RE.sub(" ", norm)
+    return len(_WORD_RE.findall(rest)) + (cjk + 1) // 2
 
 
 class _Strict(BaseModel):
@@ -289,7 +323,11 @@ class ReferenceItem(_Strict):
         if self.kind == "web_fact":
             if self.excerpt is None:
                 raise ValueError("web_fact needs a short quote in 'excerpt'")
-            if len(self.excerpt.split()) > MAX_WEB_EXCERPT_WORDS:
+            if len(self.excerpt) > MAX_WEB_EXCERPT_CHARS:
+                raise ValueError(
+                    f"web_fact quotes are limited to {MAX_WEB_EXCERPT_CHARS} characters"
+                )
+            if quote_words(self.excerpt) > MAX_WEB_EXCERPT_WORDS:
                 raise ValueError(f"web_fact quotes are limited to {MAX_WEB_EXCERPT_WORDS} words")
         if self.kind == "user_file" and self.sha256 is None:
             raise ValueError("user_file items need the file's sha256")
@@ -301,7 +339,7 @@ class ReferenceItem(_Strict):
             raise ValueError(f"features nest deeper than {MAX_FEATURE_DEPTH} levels")
         bad = [s for s in iter_strings(self.model_dump(mode="json")) if looks_like_local_path(s)]
         if bad:
-            raise ValueError(f"absolute local paths are not stored: {bad[0][:80]!r}")
+            raise ValueError("absolute local paths are not stored (docs/REFERENCES.md)")
         if self.id != self.expected_id():
             raise ValueError(f"id {self.id} does not match its key (expected {self.expected_id()})")
         return self
@@ -460,10 +498,15 @@ class Dossier(_Strict):
         created_at: Any,
         updated_at: Any | None = None,
     ) -> Dossier:
-        """Sort and dedupe `items` by id (first wins) and compute the derived fields."""
+        """Sort and dedupe `items` by id and compute the derived fields.
+
+        Duplicates are combined with `merge_item`: the first statement's metadata wins, and
+        the licence restrictions of every statement accumulate.
+        """
         uniq: dict[str, ReferenceItem] = {}
         for it in items:
-            uniq.setdefault(it.id, it)
+            old = uniq.get(it.id)
+            uniq[it.id] = it if old is None else merge_item(old, it)[0]
         ordered = [uniq[k] for k in sorted(uniq)]
         return cls(
             id=request.dossier_id(),
@@ -504,3 +547,50 @@ def composition_licence(dossier: Dossier, used_item_ids: Iterable[str]) -> Licen
             raise KeyError(f"item {i!r} is not in dossier {dossier.id}")
         used.append(by_id[i])
     return licence_summary(used)
+
+
+# --------------------------------------------------------------------- merging
+Outcome = Literal["added", "duplicate", "merged"]
+_KEPT_FIELDS = (
+    "excerpt",
+    "features",
+    "confidence",
+    "title",
+    "composer",
+    "generated",
+    "retrieved_at",
+)
+
+
+@dataclass(frozen=True)
+class ItemResult:
+    """What happened to one item on `add_items` / `append`."""
+
+    id: str
+    outcome: Outcome
+    note: str = ""
+
+
+def merge_item(existing: ReferenceItem, new: ReferenceItem) -> tuple[ReferenceItem, ItemResult]:
+    """Combine two statements about the same reference (same id).
+
+    The existing item wins, except that licence restrictions only ever accumulate: if the new
+    statement sets a flag the old one did not, the flag is added (`merged`). Other differences
+    (excerpt, features, confidence, ...) are kept as they were and reported in the note.
+    """
+    if existing.id != new.id:
+        raise ValueError("merge_item needs two items with the same id")
+    if existing == new:
+        return existing, ItemResult(existing.id, "duplicate")
+    lic = merge_licence(existing.license, new.license)
+    others = [f for f in _KEPT_FIELDS if getattr(existing, f) != getattr(new, f)]
+    note = f"kept existing {', '.join(others)}" if others else ""
+    if lic != existing.license:
+        merged = ReferenceItem.model_validate({**existing.model_dump(), "license": lic})
+        return merged, ItemResult(existing.id, "merged", ("licence restricted; " + note).strip())
+    return existing, ItemResult(existing.id, "duplicate", note)
+
+
+def is_looser(a: Licence, b: Licence) -> bool:
+    """True if `a` lacks a restriction that `b` has."""
+    return any(getattr(b, f) and not getattr(a, f) for f in _FLAGS)

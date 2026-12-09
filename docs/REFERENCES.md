@@ -26,9 +26,18 @@ The root is resolved in this order:
 ```
 
 The store refuses a root inside a MusicaScript checkout, so dossiers and dataset content
-never end up in git. Files are sorted, indented JSON that you can read and edit. Every load
-re-validates the file, so an edit that breaks an id, hash or licence summary is reported
-as an error.
+never end up in git. It also refuses `dossiers/`, `items/` or `.lock` when they are symlinks
+(the root itself may be a symlink, for example to an SSD). Files are sorted, indented JSON
+that you can read and edit.
+
+**Integrity, not authenticity.** Every load re-validates a file: ids, the dossier id,
+`content_hash` and `licence_summary` must match the content, so an *inconsistent* edit is
+reported as an error. A *consistent* edit is accepted: the files, licence flags included,
+are the user's own data, and nothing signs them. If someone sets `non_commercial` to false
+in a file and the edit is otherwise valid, it loads. Two guards limit this. A dossier's own
+copy of an item never loses a flag when that item is appended again: if the pooled copy is
+looser, the stricter flags are kept and written back to the pool, with a note. And saving a
+dossier merges in the stricter flags the pool already holds.
 
 ## Dossier
 
@@ -52,7 +61,7 @@ as an error.
 | `license` | `id` as the provider states it, and explicit `non_commercial` and `share_alike` flags. Optional: `no_derivatives` (default false), `attribution_required` (default true), `notes` |
 | `retrieved_at` | When the source was actually accessed (timezone-aware) |
 | `sha256` | Hash of the underlying file or page, where applicable (required for `user_file`) |
-| `excerpt` | A short excerpt, at most 400 characters. A `web_fact` quote is at most 15 words |
+| `excerpt` | A short excerpt, at most 400 characters. A `web_fact` quote is at most 15 words and 120 characters (see below) |
 | `features` | Derived numbers or labels, at most 16 KiB of JSON and 8 levels deep. No note-level content |
 | `confidence` | `high`, `medium`, `low` |
 | `title`, `composer` | Optional plain display fields |
@@ -75,16 +84,37 @@ corpus index (#155) fills it without this package depending on that one.
 - A dataset path is relative to the dataset root. It uses POSIX separators and has no `..`,
   `.` or empty segments, no leading `/` or `~`, no drive letter and no backslash.
 - A user file is recorded by file name only.
-- Every string in an item or request, including feature keys and values, is checked for
-  absolute-path patterns (`/Users/…`, `/Volumes/…`, `/home/…`, `~/…`, `C:\…`, UNC
-  paths, `file:` URLs). A match is rejected.
+- Every string in an item or request, including feature keys and values, is checked by
+  shape (pattern-based, so it errs on the side of rejecting). It rejects:
+  - any `/`-rooted token with two or more segments that does not continue a word, a
+    relative path or a URL (`/data/x`, `/usr/share/x`, `//Users/me`, `/./a/b`,
+    `src:/Users/me`, `<p>/Users/me</p>`);
+  - home-relative and environment-rooted paths (`~/x`, `~user/x`, `$HOME/x`, `${HOME}/x`,
+    `%USERPROFILE%\x`);
+  - Windows drive and UNC paths (`C:\x`, `C:/x`, `\\server\share`) and `file:` URLs.
+
+  http(s) URLs (removed before the check), relative paths (`scores/a.krn`), ratios and
+  fractions (`3/4`, `I/V/vi`) are accepted. A single-segment token such as `/x` is not
+  treated as a path. A protocol-relative URL (`//host/a/b`) is rejected; write it with its
+  scheme.
+
+### Web quote limit
+
+A `web_fact` quote has at most 120 characters and at most 15 words, counted like this:
+
+- a word is a run of letters and digits; an inner apostrophe joins (`don't` is one word);
+- hyphens, slashes, punctuation, zero-width and other invisible characters separate words,
+  so `a-b-c` is three words and words joined by U+200B still count separately;
+- Han, kana and hangul characters count one word per two characters, rounded up, so a
+  Japanese, Chinese or Korean quote has at most 30 such characters.
 
 ## Deduplication and appending
 
 - Adding an item whose id already exists is a **duplicate**: nothing is rewritten.
 - If the new statement of the same item has **stricter licence flags**, they are merged in
   (**merged**). Licence restrictions only ever accumulate; a looser statement never clears
-  a flag.
+  a flag. `Dossier.build` combines duplicate ids in its input the same way, and
+  `store.save_dossier` rebuilds the dossier with the stricter flags the pool already holds.
 - Other differences (excerpt, features, confidence, title, composer, `generated`,
   `retrieved_at`) keep the existing values, and the difference is reported in the note.
   To revise an item, edit its file.
@@ -121,8 +151,20 @@ musica ref show dos-... | ref-...                   # validated JSON
 ```
 
 Items in `add-item` input may leave out `id`; it is derived. If an `id` is given, it is
-checked. The output names ids only, never the library's location. Exit codes: 0 = ok,
-1 = not found or invalid, 2 = usage error.
+checked. The output names ids only, never the library's location.
+
+Exit codes:
+
+- 0: ok.
+- 1: something on disk or in an input file is missing or invalid. This covers an unknown
+  id, an invalid item in `add-item`'s JSON, an invalid library file, and OS errors such
+  as permission denied (printed as the message only, never with a path).
+- 2: the command line is wrong. This covers bad arguments, an id of the wrong shape for
+  `show`, and `new` with missing or invalid request fields, because `new` reads its
+  request from the arguments.
+
+Validation errors are printed one per line as `error: <label>: <field>: <message>`,
+without the input values; long field paths are shortened.
 
 ## Browsing as notes (#158, planned)
 

@@ -476,3 +476,190 @@ def test_slugs_titles_and_generated_marker() -> None:
     assert safe_slug("武満 徹") == "武満-徹"
     assert safe_slug("///") == "untitled"
     assert "/" not in safe_slug("../../x") and ".." not in safe_slug("../../x")
+
+
+# ------------------------------------------------------- review fixes (PR #162)
+def test_build_merges_conflicting_duplicates_restrictively() -> None:
+    loose = ReferenceItem.create(**piece(lic=BY))
+    strict = ReferenceItem.create(**piece(lic=BY_NC_SA))
+    assert loose.id == strict.id
+    for order in ([loose, strict], [strict, loose]):
+        d = Dossier.build(REQ, order, created_at=T0)
+        assert len(d.items) == 1
+        assert d.licence_summary.non_commercial and d.licence_summary.share_alike
+
+
+def test_save_dossier_never_loosens_against_pool(tmp_path: Path) -> None:
+    store = ReferenceStore(tmp_path)
+    strict = ReferenceItem.create(**piece(lic=BY_NC_SA))
+    loose = ReferenceItem.create(**piece(lic=BY))
+    store.add_items([strict])
+    req2 = RequestDescriptor(period="synthetic period")
+    saved, _ = store.save_dossier(Dossier.build(req2, [loose], created_at=T0))
+    assert saved.licence_summary.non_commercial
+    again = store.load_dossier(saved.id)
+    assert again.licence_summary.non_commercial and again.licence_summary.share_alike
+    assert store.load_item(strict.id).license.non_commercial
+
+
+def test_hand_loosened_pool_file_does_not_loosen_dossier(tmp_path: Path) -> None:
+    store = ReferenceStore(tmp_path)
+    strict = ReferenceItem.create(**piece(lic=BY_NC_SA))
+    d, _ = store.open_dossier(REQ)
+    store.append(d.id, [strict])
+    # hand edit: loosen the pooled copy (still a valid file)
+    p = store.item_path(strict.id)
+    data = json.loads(p.read_text())
+    data["license"] |= {"non_commercial": False, "share_alike": False}
+    p.write_text(json.dumps(data))
+    d2, rep = store.append(d.id, [ReferenceItem.create(**piece(lic=BY))])
+    assert d2.licence_summary.non_commercial
+    assert "looser licence" in rep.results[0].note
+    assert store.load_item(strict.id).license.non_commercial  # pool restored
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "あ" * 300,
+        "あ" * 31,  # 16 word units
+        "\u200b".join(["word"] * 40),
+        "-".join(["word"] * 40),
+        "/".join(["word"] * 16),
+        "x" * 121,
+    ],
+)
+def test_web_quote_limit_cannot_be_bypassed(quote: str) -> None:
+    with pytest.raises(ValueError, match="web_fact quotes are limited"):
+        ReferenceItem.create(**web(quote))
+
+
+def test_web_quote_limit_accepts_short_quotes() -> None:
+    from musicascript.references.models import quote_words
+
+    ReferenceItem.create(**web("あ" * 30))
+    ReferenceItem.create(**web(" ".join(["word"] * 15)))
+    ReferenceItem.create(**web("well-known, don't-miss phrasing"))
+    assert quote_words("don't stop") == 2 and quote_words("a-b c") == 3
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "/data/corpus/x.mid",
+        "/usr/share/x",
+        "/nix/store/a",
+        "/Applications/X.app",
+        "/System/x",
+        "/workspace/a",
+        "//Users/me",
+        "/./Users/me",
+        "src:/Users/me/a",
+        "<p>/Users/me</p>",
+        "$HOME/x",
+        "${HOME}/x",
+        "%USERPROFILE%\\x",
+        "~/a",
+        "~user/a",
+        "c:/x",
+        "file:///tmp/x",
+        "FILE:/x",
+        "see (/opt/x)",
+    ],
+)
+def test_path_detector_rejects(text: str) -> None:
+    assert looks_like_local_path(text)
+    with pytest.raises(ValueError):
+        ReferenceItem.create(**piece(features={"note": text}))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://example.org/Users/a",
+        "http://x.org/a/b/c",
+        "https://example.org/a?b=/c/d",
+        "scores/piece-001.krn",
+        "a/b/c",
+        "3/4",
+        "I/V/vi",
+        "and/or",
+        "2026/12/09",
+        "x - y / z",
+        "C:",
+        "50%",
+    ],
+)
+def test_path_detector_accepts(text: str) -> None:
+    assert not looks_like_local_path(text)
+    ReferenceItem.create(**piece(features={"note": text}))
+
+
+def test_symlinked_store_entries_refused(tmp_path: Path) -> None:
+    root, elsewhere = tmp_path / "lib", tmp_path / "elsewhere"
+    root.mkdir()
+    elsewhere.mkdir()
+    (root / "items").symlink_to(elsewhere)
+    with pytest.raises(DossierError, match="symlink"):
+        ReferenceStore(root).add_items([ReferenceItem.create(**web())])
+    (root / "items").unlink()
+    (root / ".lock").symlink_to(elsewhere / "lock")
+    with pytest.raises(DossierError, match="symlink"):
+        ReferenceStore(root).open_dossier(REQ)
+    assert not list(elsewhere.iterdir())
+
+
+def test_validation_messages_are_one_line_per_field_without_input() -> None:
+    long_key = "k" * 200
+    with pytest.raises(DossierError) as ei:
+        parse_item_input(piece(confidence="sure", features={long_key: [1, {"a": object}]}))
+    msg = str(ei.value)
+    assert "input_value" not in msg and "errors.pydantic.dev" not in msg
+    for line in msg.splitlines():
+        assert line.startswith("item: ") and len(line) < 400
+
+
+def test_cli_new_invalid_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = str(tmp_path / "lib")
+    code, _, err = _run(capsys, "ref", "--root", root, "new", "--composer", "x" * 300)
+    assert code == 2
+    assert err.startswith("error: request: composer: ")
+    assert "input_value" not in err and "pydantic.dev" not in err and "x" * 300 not in err
+    code, _, err = _run(capsys, "ref", "--root", root, "new", "--target", "/Users/a/b.xml")
+    assert code == 2 and "/Users" not in err
+
+
+def test_cli_oserror_has_no_traceback_or_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # root is a regular file: creating directories under it fails with an OSError
+    blocker = tmp_path / "blocker"
+    blocker.write_text("")
+    code, out, err = _run(capsys, "ref", "--root", str(blocker), "new", "--form", "waltz")
+    assert code == 1 and err.startswith("error: ") and str(tmp_path) not in err
+    assert "Traceback" not in err
+    # dossiers/ is a file: listing it fails
+    root = tmp_path / "lib"
+    root.mkdir()
+    (root / "dossiers").write_text("")
+    (root / "dossiers.json").write_text("")
+    code, _, err = _run(capsys, "ref", "--root", str(root), "new", "--form", "waltz")
+    assert code == 1 and str(tmp_path) not in err
+    # unreadable input file
+    code, _, err = _run(capsys, "ref", "--root", str(root), "add-item", str(tmp_path / "nope.json"))
+    assert code == 1 and str(tmp_path) not in err
+
+
+def test_cli_permission_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignores directory permissions")
+    root = tmp_path / "lib"
+    (root / "dossiers").mkdir(parents=True)
+    (root / "dossiers").chmod(0o000)
+    try:
+        code, _, err = _run(capsys, "ref", "--root", str(root), "list")
+        assert code == 1 and err.startswith("error: ") and str(tmp_path) not in err
+    finally:
+        (root / "dossiers").chmod(0o700)

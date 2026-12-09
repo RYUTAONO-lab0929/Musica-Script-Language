@@ -3,7 +3,17 @@
 `musicascript.cli` calls `add_parser` to register the subcommand and `run` to execute it.
 Output never contains the library's absolute location; ids identify everything.
 
-Exit codes: 0 = ok, 1 = not found / invalid data, 2 = usage error.
+Exit codes:
+
+- 0: ok.
+- 1: something on disk or in an input file is missing or invalid: unknown dossier or item,
+  an invalid item in `add-item`'s JSON, an invalid library file, or an OS error (printed as
+  its message only, never with a path).
+- 2: the command line itself is wrong: bad arguments, an id of the wrong shape for `show`,
+  or `new` with missing or invalid request fields (the request comes from the arguments).
+
+Validation errors are printed one per line as `error: <label>: <field>: <message>`, without
+input values.
 """
 
 from __future__ import annotations
@@ -14,12 +24,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from musicascript.references.models import DOSSIER_ID_RE, ITEM_ID_RE, RequestDescriptor
 from musicascript.references.store import (
     MAX_FILE_BYTES,
     DossierError,
     ReferenceStore,
     dump_json,
+    format_validation_error,
     parse_item_input,
 )
 
@@ -59,9 +72,18 @@ def run(a: argparse.Namespace) -> int:
         if a.ref_cmd == "add-item":
             return _add_item(store, a.file, a.dossier)
     except DossierError as e:
-        print(f"error: {e}", file=sys.stderr)
+        _err(str(e))
+        return 1
+    except OSError as e:
+        # strerror only: the exception's own text would include the absolute path
+        _err(e.strerror or type(e).__name__)
         return 1
     return 2
+
+
+def _err(msg: str) -> None:
+    for line in msg.splitlines() or [msg]:
+        print(f"error: {line}", file=sys.stderr)
 
 
 def _list(store: ReferenceStore, items: bool, as_json: bool) -> int:
@@ -100,8 +122,8 @@ def _new(store: ReferenceStore, a: argparse.Namespace) -> int:
     fields = {f: getattr(a, f) for f in ("target", "composer", "period", "form")}
     try:
         req = RequestDescriptor.model_validate({k: v for k, v in fields.items() if v})
-    except ValueError as e:
-        print(f"error: {e}", file=sys.stderr)
+    except ValidationError as e:
+        _err(format_validation_error("request", e))
         return 2
     d, created = store.open_dossier(req)
     out = {"id": d.id, "created": created, "items": len(d.items), "content_hash": d.content_hash}

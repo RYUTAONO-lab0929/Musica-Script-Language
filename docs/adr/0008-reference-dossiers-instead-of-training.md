@@ -66,7 +66,11 @@ and reuse. The reasons:
   each flag. `composition_licence(dossier, used_ids)` returns the flags a composition
   inherits. #157 must store that result with the composition.
 - The loader recomputes and checks every derived value: item ids, the dossier id,
-  `content_hash` and `licence_summary`. A hand edit that breaks one is reported, not trusted.
+  `content_hash` and `licence_summary`. A hand edit that makes them inconsistent is
+  reported. These are integrity checks, not authenticity checks. Licence flags are
+  user-editable data, and a consistent edit that loosens a flag in an item file is
+  accepted. The store limits the damage: a dossier's own copy never loses a flag when
+  the item is appended again, and saving merges in the pool's stricter flags.
 
 **Storage: JSON files, not SQLite.** The root is configurable. It is resolved in this order:
 an explicit `--root`, then `$MUSICASCRIPT_REFERENCES`, then `<MUSICASCRIPT_HOME>/references`.
@@ -103,7 +107,10 @@ statement never removes a flag.
 **No absolute local paths.** Dataset paths must be relative and normalised (no `..`, no
 leading `/` or `~`, no drive letters or backslashes). User files are named by file name
 only. Every string in an item or request is checked for absolute-path patterns
-(`/Users/…`, `/Volumes/…`, `~/…`, `C:\…`, UNC paths, `file:` URLs). The store refuses a
+by shape rather than by a list of known directories: any `/`-rooted token with two or
+more segments outside a URL, `~/…`, `$HOME/…`, `%VAR%\…`, `C:\…`, UNC paths and
+`file:` URLs. The check is pattern-based and errs on the side of rejecting. The store
+refuses `dossiers/`, `items/` and `.lock` when they are symlinks, and it refuses a
 root inside a MusicaScript checkout, so dossiers and dataset content cannot end up in git.
 
 ## Consequences
@@ -125,7 +132,10 @@ root inside a MusicaScript checkout, so dossiers and dataset content cannot end 
     to keep them apart from the user's notes.
 - `musica ref list | show | new | add-item` covers inspection and manual additions. The
   builder (`musica ref build`) belongs to #156.
-- A web quote is limited to 15 words (from #156), and any excerpt to 400 characters.
+- A web quote is limited to 15 words (from #156) and 120 characters. Words are runs of
+  letters and digits, so hyphens and invisible characters separate words, and Han,
+  kana and hangul count one word per two characters. Any excerpt is limited to 400
+  characters.
   Features are limited to 16 KiB of JSON per item, which keeps note-level content out.
 - Because item ids depend on the content hash, an item whose file changes gets a new id.
   The old item is not deleted, since the library only accumulates. Pruning is not part of

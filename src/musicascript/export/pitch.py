@@ -40,8 +40,16 @@ _SHARP_SPELLING = [
 
 
 def midi_float(freq: float) -> float:
-    """Fractional MIDI note number of `freq` (A4 = 69 = 440 Hz)."""
-    return A4_MIDI + 12.0 * math.log2(freq / A4_HZ)
+    """Fractional MIDI note number of `freq` (A4 = 69 = 440 Hz).
+
+    Defined for every positive finite `freq` the IR allows (`gt=0`), denormals included: for
+    the smallest subnormals `freq / 440` underflows to 0.0, so the logarithm is then taken of
+    `freq` itself (#146). Every other frequency keeps the exact original expression, so the
+    exports of ordinary pieces are unchanged."""
+    ratio = freq / A4_HZ
+    if ratio > 0.0:
+        return A4_MIDI + 12.0 * math.log2(ratio)
+    return A4_MIDI + 12.0 * (math.log2(freq) - math.log2(A4_HZ))
 
 
 def freq_of_midi(m: float) -> float:

@@ -14,7 +14,9 @@ piece "Functions" {
   def hit(p, level) = seq [p:0.25b {dynamic: level, articulation: staccato}, rest:0.25b]
 
   // a rhythm whose length depends on an argument; choose() picks a pitch per note
-  def pulse(n) = if n <= 0 then seq [] else concat(hit(choose([^0, ^5, ^11]), 0.4 + n / 20), pulse(n - 1))
+  def pulse(n) = if n <= 0 then seq [] else concat(
+    hit(choose([^0, ^5, ^11]), 0.4 + n / 20), pulse(n - 1)
+  )
 
   instrument fm = synth.fm(ratio: 1.5, index: 2, index_decay: 400ms, release: 300ms)
   instrument pluck = synth.pluck(decay: 1.5s, brightness: 0.6)

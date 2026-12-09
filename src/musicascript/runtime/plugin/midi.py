@@ -18,8 +18,9 @@ Channel policy (works with single-channel and omni/mono-timbral instruments firs
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
+
+from musicascript.tuning import log2_ratio
 
 from .base import MidiMessage, PluginParamError
 
@@ -50,7 +51,7 @@ class MidiPlan:
 
 def freq_to_key(freq: float) -> tuple[int, float]:
     """Nearest MIDI key and the remaining deviation in cents."""
-    exact = 69.0 + 12.0 * math.log2(freq / 440.0)
+    exact = 69.0 + 12.0 * log2_ratio(freq, 440.0)  # denormal-safe (#159)
     key = int(round(exact))
     return key, (exact - key) * 100.0
 

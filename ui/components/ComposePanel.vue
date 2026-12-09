@@ -8,7 +8,7 @@ const limits = computed(() => state.backend?.limits)
 const providers = computed(() => state.backend?.providers ?? [])
 const selected = computed(() => providers.value.find(p => p.name === state.compose.provider))
 const canSubmit = computed(
-  () => !!state.backend && !state.busy && state.compose.prompt.trim().length > 0 && !!selected.value?.enabled,
+  () => !!state.backend && !state.busy && !state.opening && state.compose.prompt.trim().length > 0 && !!selected.value?.enabled,
 )
 
 function providerLabel(p: { name: string, enabled: boolean, is_ai: boolean, paid_api: boolean }) {

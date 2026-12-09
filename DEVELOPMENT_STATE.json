@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T02:37:35+00:00",
+  "updated_at": "2026-12-09T06:10:41+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,35 +10,27 @@
   },
   "locks": [
     {
-      "issue": "#5 TextMate grammar + formatter (PR #139)",
+      "issue": "#154 REF-1 reference dossier store (PR #162)",
       "worker": "subagent",
-      "branch": "feat/5-textmate-formatter",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
-      "state": "changes requested"
+      "branch": "feat/154-reference-dossier",
+      "started_at": "2026-12-09T06:10:41+00:00",
+      "heartbeat": "2026-12-09T06:10:41+00:00",
+      "state": "re-review after fixes"
     },
     {
-      "issue": "#30 UI screens (PR #140)",
+      "issue": "#155 REF-2 corpus index (PR #164)",
       "worker": "subagent",
-      "branch": "feat/30-ui-screens",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
-      "state": "approved; small should-fixes"
+      "branch": "feat/155-corpus-index",
+      "started_at": "2026-12-09T06:10:41+00:00",
+      "heartbeat": "2026-12-09T06:10:41+00:00",
+      "state": "fixing review blockers"
     },
     {
-      "issue": "#112 IMSLP leftovers (PR #141)",
+      "issue": "#161 + #165 compose warnings, tuning polish",
       "worker": "subagent",
-      "branch": "fix/112-imslp-leftovers",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
-      "state": "in review"
-    },
-    {
-      "issue": "#137 extreme-value edges",
-      "worker": "subagent",
-      "branch": "fix/137-extreme-edges",
-      "started_at": "2026-12-09T02:37:35+00:00",
-      "heartbeat": "2026-12-09T02:37:35+00:00",
+      "branch": "fix/161-165-compose-warnings-tuning-polish",
+      "started_at": "2026-12-09T06:10:41+00:00",
+      "heartbeat": "2026-12-09T06:10:41+00:00",
       "state": "in progress"
     }
   ],
@@ -88,7 +80,17 @@
       "#124 meta list strictness (PR #128)",
       "#133 export pipeline follow-ups (PR #136)",
       "#68 property follow-ups + one Hz bound (PR #135)",
-      "#130 meta scalars + echo sweep (PR #138)"
+      "#130 meta scalars + echo sweep (PR #138)",
+      "#30 UI screens (PR #140) -> DoD 8 UI evidence view",
+      "#137 extreme-value edges (PR #143)",
+      "#144 Hz lower bound 0.001 Hz (PR #145)",
+      "#134 Studio races (PR #148)",
+      "#112 IMSLP collector leftovers (PR #141)",
+      "#146 export + compiler (PRs #150, #151)",
+      "#147 items 1-3,5 (PR #150)",
+      "#149 Studio follow-ups (PR #152)",
+      "#159/#160 denormal + tuning coercion (PR #163)",
+      "#5 TextMate grammar + formatter (PR #139)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

@@ -197,13 +197,17 @@ def export_ir(
         if fmt == "musicxml":
             return xml, mx_res
         if xml is None and mx_res.status == "skipped":  # e.g. no note in the octave range
-            return None, FormatResult("pdf", "skipped", reason=mx_res.reason)
+            skipped = FormatResult("pdf", "skipped", reason=mx_res.reason)
+            return None, _with_dropped_notes(skipped, score)
         if xml is None:
             reason = "no MusicXML to engrave"
             if mx_res.status == "failed":
                 reason += " (the MusicXML exporter failed)"
             return None, FormatResult("pdf", "failed", reason=reason)
-        return export_pdf(xml)
+        pdf, pdf_res = export_pdf(xml)
+        if pdf is not None:  # engraved from the reduced MusicXML: say what it lacks (#147)
+            _with_dropped_notes(pdf_res, score)
+        return pdf, pdf_res
 
     partial = _partial_warning(ir)
     for fmt in fmts:
@@ -244,6 +248,16 @@ def export_ir(
     if "report" in fmts:
         _write_report_pair(outdir, report, rep_res)
     return ExportOutcome(results, report)
+
+
+def _with_dropped_notes(res: FormatResult, score: Score) -> FormatResult:
+    """Carry the score's out-of-octave-range drop onto the PDF result (#147): the PDF is
+    engraved from the MusicXML, which lacks those notes. Nothing is added when no note was
+    dropped, so the PDF entry of every other piece is unchanged."""
+    if score.out_of_range_notes:
+        res.warnings.append(score.out_of_range_warning)
+        res.details["notes_out_of_octave_range"] = score.out_of_range_notes
+    return res
 
 
 def _write_report_pair(outdir: Path, report: dict[str, Any], rep_res: FormatResult) -> None:

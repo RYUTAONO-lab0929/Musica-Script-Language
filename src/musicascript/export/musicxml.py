@@ -142,6 +142,7 @@ def export_musicxml(ir: MusicIR, score: Score | None = None) -> tuple[bytes | No
         res.status = "skipped"
         res.reason = no_writable_notes(score)
         res.warnings += score.warnings
+        res.details = dict(score.details)  # notes: 0, notes_out_of_octave_range: n (#147)
         return None, res
     res.warnings += score.warnings
     if score.microtonal_notes:

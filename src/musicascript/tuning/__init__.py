@@ -73,5 +73,20 @@ def degree_frequency(degree: int, tuning: Tuning, base_hz: float) -> float:
     return float(base_hz * scale[d] * 2**octv)
 
 
+def log2_ratio(freq: float, reference_hz: float) -> float:
+    """log2(freq / reference_hz) for any positive finite inputs, denormals included.
+
+    The quotient underflows to 0.0 for the smallest subnormal `freq` (below about 2.2e-321 Hz
+    against 440 Hz) and can overflow to inf for a tiny `reference_hz`; music IR from other
+    producers only requires `> 0`, so both reach here (#159). Only then is the logarithm taken
+    of each side separately; every other input keeps the exact `log2(freq / reference_hz)`, so
+    ordinary pitches give bit-identical results. `export.pitch.midi_float` uses the same rule
+    (it may import only `musicascript.ir`, so it keeps its own copy)."""
+    ratio = freq / reference_hz
+    if 0.0 < ratio < math.inf:
+        return math.log2(ratio)
+    return math.log2(freq) - math.log2(reference_hz)
+
+
 def hz_to_midi(freq: float) -> float:
-    return 69 + 12 * math.log2(freq / 440.0)
+    return 69 + 12 * log2_ratio(freq, 440.0)

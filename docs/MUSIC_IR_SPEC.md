@@ -84,9 +84,12 @@ end_beat}`. Every adapter reads it by the same rule, implemented once in
   documents invalid, a semantic change that the Versioning rules below allow only with a version bump and a migration
   that could only reject them; and the IR is the contract for other producers too. Consumers must therefore handle any
   positive finite `freq`; the standalone runtime renders such values finitely (tested down to 1e-310 Hz in
-  `tests/test_language_v02.py`). Known gap: for the smallest subnormals (measured with 5e-324 Hz) the MIDI, MusicXML
-  and MEI exporters stop with an "unexpected error ... math domain error" message (exit code 2) instead of a
-  dedicated diagnostic; 1e-310 Hz exports (MIDI skips the note as outside the key range).
+  `tests/test_language_v02.py`), and the exporters skip such a note with a warning like any other pitch outside
+  MIDI keys 0..127 or written octaves 0..9 (#146; tested with the smallest subnormal, 5e-324 Hz, whose `freq / 440`
+  underflows to 0, so `export/pitch.midi_float` then takes the logarithm of `freq` itself). The theory views and
+  analyses and the plugin runtime's MIDI transport use the same rule through `tuning.log2_ratio` (#159): theory
+  validation reports such a note like any other far-out pitch, and the plugin runtime rejects it with its usual
+  `PluginParamError` (outside the MIDI key range). Tested with 5e-324, 1e-322 and 2.2e-321 Hz.
 - `audio`: `start, dur, asset, offset, rate, velocity, source` — playback of a registered asset; 0.4.0 adds
   `length, slice, reverse, loop, loop_xfade, stretch, pitch, gain_db, fade_in, fade_out, fade_shape`
   (see Audio material)
@@ -320,15 +323,25 @@ at or above the Nyquist frequency sr/2, where a sampled oscillator aliases to a 
 runtime (and the standalone tracks of the plugin runtime) therefore:
 
 - does not synthesise a `synth.sine`, `synth.fm` or `synth.subtractive` voice whose pitch is ≥ sr/2;
+- drops each `synth.additive` partial whose frequency is ≥ sr/2, and does not synthesise a voice none of whose
+  (non-zero) partials is left (#147);
 - removes a `synth.fm` modulator wherever pitch × `ratio` is ≥ sr/2 (per sample when `ratio` is a curve), so the
-  carrier plays unmodulated there;
-- lists both, counted, in `report["warnings"]` (the key is present only when something was left out; `musica render`
-  also prints them).
+  carrier plays unmodulated there. Where a `ratio` curve crosses sr/2 the index fades out linearly over the 10 ms
+  before the crossing (and back in over the 10 ms after it) instead of switching: the switch spread a click over the
+  spectrum (measured: worst frame -30 dB re the peak bin with the switch, -46 dB with the fade; #147);
+- lists the voices not synthesised and the FM voices whose modulator was removed, counted, in `report["warnings"]`
+  (the key is present only when something was left out; `musica render` also prints them). Partials dropped from an
+  additive voice that still sounds are not listed.
 
-Already guarded before #137: `synth.additive` skips partials above 0.95 × sr/2, and filter cutoffs are clipped to
-0.95 × sr/2. Not guarded: FM sidebands above sr/2 (two-operator FM is not band-limited), granular sine grains, the
+One threshold, sr/2 itself, for every synth (#147; `synth.additive` used 0.95 × sr/2 before): sr/2 is where a sampled
+sine starts to alias, and a component below it is reproduced at its own frequency, so a margin would only silence
+correct pitches (and a sine voice and a one-partial additive voice at the same pitch would disagree). Filter cutoffs
+stay clipped to 0.95 × sr/2 for a different reason: the bilinear transform's prewarping, tan(π fc / sr), diverges at
+sr/2. Not guarded: FM sidebands above sr/2 (two-operator FM is not band-limited), granular sine grains, the
 sampler's resampling, and `synth.pluck` (its delay line is at least two samples, so it cannot go above sr/2).
 
 At 48 and 96 kHz no IR pitch reaches sr/2, so only the FM modulator rule can apply there (pitch × ratio ≥ 24 kHz,
-e.g. 10 kHz × ratio 3). None of the repository's demos and examples has such a voice (largest pitch × ratio is below
-11025 Hz), so their renders are unchanged at every supported rate.
+e.g. 10 kHz × ratio 3), plus additive partials between 0.95 × sr/2 and sr/2, which are now kept. None of the
+repository's demos, examples and IR fixtures has such a voice, an additive partial in that band, or a fundamental or
+modulator within 0.95 × sr/2 .. sr/2 at 22050, 44100 or 48000 Hz (checked for #147), so their renders are unchanged
+at every supported rate (compared byte for byte with the previous runtime).

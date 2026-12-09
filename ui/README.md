@@ -27,6 +27,7 @@ Open the UI on `127.0.0.1` (talks to `127.0.0.1:8765`) or on `localhost` (talks 
 | Panel | Backend |
 |---|---|
 | Composition parameters: instruction, provider, max iterations, sample rate | `GET /diagnostics`, `POST /compose`, `GET /jobs/{id}` (polling) |
+| Job: status, progress, cancel, and the renderer's warnings for a render job (e.g. voices left out above the Nyquist frequency) | `GET /jobs/{id}` (`result.render.warnings`) |
 | MusicaScript editor: diagnostics with line:col while typing, format, render (Ctrl/⌘+Enter) | `POST /check`, `POST /format`, `POST /render` |
 | Audio preview + mix measurements + stems | `files.mix`, `analysis_summary`, `files.stems` |
 | Timeline of the Music IR: notes (log-frequency per track), synth gestures, audio events, track and bus control curves (same interpolation as the standalone renderer); clicking an event selects its source line | `files.ir` (`piece.ir.json`) |
@@ -66,7 +67,9 @@ The E2E test starts a real `musica serve` on a temporary `MUSICASCRIPT_HOME` (de
 with LLM key variables removed, composes with the offline rule-based provider, checks that the
 `<audio>` element loads the WAV, edits the source (an error shows a located diagnostic and blocks
 rendering), re-renders and verifies the new job used the edited source. Another test fails one
-`/check` at the network level and checks that rendering retries it (#134). `e2e/views.spec.ts` has
+`/check` at the network level and checks that rendering retries it (#134). Another renders a
+pitch above the Nyquist frequency and checks that the job panel lists the render warnings the API
+reports for that job (`result.render.warnings`, #149; any text, not specific wording). `e2e/views.spec.ts` has
 one test per further screen; global setup scans two generated sine WAVs into the temporary home's
 asset registry for the asset browser, and the tests check that no page shows the home path. Every
 test fails on a Content-Security-Policy violation. Set

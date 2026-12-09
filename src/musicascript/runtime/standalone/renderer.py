@@ -84,13 +84,24 @@ class RenderResult:
 # or 44.1 kHz a pitch can lie at or above the Nyquist frequency sr/2, where a sampled
 # oscillator aliases to a wrong, lower pitch. Voices of these kinds whose fundamental is at or
 # above sr/2 are not synthesised, and an FM modulator at or above sr/2 is removed (the carrier
-# plays unmodulated where it would alias). Both are counted in `report["warnings"]`. Not
-# guarded: FM sidebands above sr/2 (FM is not band-limited), granular sine grains, the
-# sampler's resampling and the pluck string (its delay line is at least 2 samples long).
-# `synth.additive` already skips partials above 0.95 x sr/2 (dsp.additive) and filter cutoffs
-# are clipped to 0.95 x sr/2. At 48 and 96 kHz no IR pitch (< 24000 Hz) reaches sr/2, so only
-# an FM modulator (pitch x ratio, ratio up to 32) can trigger the guard there.
+# plays unmodulated where it would alias). `synth.additive` drops each partial at or above
+# sr/2 (dsp.additive_partials), and a voice none of whose partials is left is not synthesised.
+# All are counted in `report["warnings"]`. The threshold is sr/2 itself for every synth (#147;
+# additive used 0.95 x sr/2): sr/2 is where a sampled sine starts to alias, and a pitch below it
+# is reproduced at its own frequency, so a margin would silence correct pitches. Filter cutoffs
+# stay clipped to 0.95 x sr/2 for another reason: the bilinear transform's prewarping
+# (tan(pi fc / sr)) diverges at sr/2. Not guarded: FM sidebands above sr/2 (FM is not
+# band-limited), granular sine grains, the sampler's resampling and the pluck string (its delay
+# line is at least 2 samples long). At 48 and 96 kHz no IR pitch (< 24000 Hz) reaches sr/2, so
+# only an FM modulator (pitch x ratio, ratio up to 32) can trigger the guard there.
 NYQUIST_GUARDED = frozenset({"synth.sine", "synth.fm", "synth.subtractive"})
+# Where an FM ratio curve crosses sr/2, the modulation index fades to 0 over this many seconds
+# before the crossing (and back in after it) instead of switching off. Switching the sidebands
+# off within one sample spreads energy over the spectrum, a click: measured with ratio stepping
+# 2.7 -> 2.8 on a 4 kHz carrier at 22.05 kHz (256-sample Hann frames, bins quiet in both steady
+# states), the worst frame held -29.8 dB re the peak bin with the switch, -46.0 dB with this
+# 10 ms linear fade (#147; tests/test_audio.py checks the same measure).
+FM_GUARD_FADE = 0.01
 
 
 @dataclass
@@ -258,7 +269,10 @@ def _voice(
         ratio, index = ps("ratio", 2), ps("index", 2)
         above = np.asarray(ratio) * f >= sr / 2  # the modulator would alias (#137)
         if np.any(above):
-            index = np.where(above, 0.0, index) if isinstance(ratio, np.ndarray) else 0.0
+            if isinstance(ratio, np.ndarray):  # fade, not switch: a jump in index clicks (#147)
+                index = index * dsp.fade_gate(above, round(FM_GUARD_FADE * sr))
+            else:
+                index = 0.0
             if aliasing is not None:
                 aliasing.fm_modulator += 1
         x = dsp.fm(f, n, sr, ratio, index, _num(p, "index_decay", 0))
@@ -313,6 +327,14 @@ def _partials(p: dict[str, float | str | list[float]]) -> list[float]:
     return list(v) if isinstance(v, list) else [1.0]
 
 
+def _additive_aliases(p: dict[str, float | str | list[float]], freq: float, sr: int) -> bool:
+    """True if a `synth.additive` voice has sounding partials but all of them lie at or above
+    sr/2, so the voice would be silent (#147)."""
+    partials = _partials(p)
+    inharm = _num(p, "inharmonicity", 0)
+    return any(a != 0 for a in partials) and not dsp.additive_partials(freq, sr, partials, inharm)
+
+
 def _seed(seed: int, name: str) -> int:
     return (seed * 1_000_003 + zlib.crc32(name.encode())) & 0x7FFFFFFF
 
@@ -363,6 +385,14 @@ def _render_track(
         }
         if overrides:
             params_dev = dev.model_copy(update={"params": {**dev.params, **overrides}})
+        if (
+            dev.kind == "synth.additive"
+            and freq is not None
+            and _additive_aliases(params_dev.params, freq, sr)
+        ):
+            if aliasing is not None:  # every partial would alias (#147): nothing to synthesise
+                aliasing.silent[dev.kind] = aliasing.silent.get(dev.kind, 0) + 1
+            continue
         mods = {k: ctrl[k] for k in cont_ctrl}
         v = _voice(
             params_dev,

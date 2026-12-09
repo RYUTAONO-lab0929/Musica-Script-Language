@@ -192,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
 
     _add_corpus_parser(sub)
 
+    from musicascript.references.cli import add_parser as _ref_parser
+
+    _ref_parser(sub)
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -325,6 +329,11 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.corpus.cli import run as _corpus
 
             return _corpus(a)
+
+        if a.cmd == "ref":
+            from musicascript.references.cli import run as _ref
+
+            return _ref(a)
         if a.cmd == "serve":
             from musicascript.api import is_loopback, serve
 

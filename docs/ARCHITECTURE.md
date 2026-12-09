@@ -37,6 +37,7 @@
 | `runtime/ableton/` | Ableton アダプタ |
 | `theory/` | 規則エンジン（hard/soft/statistical/aesthetic/exception）と規則セット |
 | `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |
+| `references/` | 参照ドシエ（ADR-0008）。依頼ごとに保存・再利用する参照ライブラリ（既定 `~/.musicascript/references/`、リポジトリ外）。項目は出典＋内容ハッシュで重複排除し、ライセンスフラグ（NC/SA など）を作品へ伝播。`musica ref list\|show\|new\|add-item`。docs/REFERENCES.md |
 | `assets/` | ローカル資産レジストリ（`~/.musicascript/registry.sqlite`）。`analysis.py` がサンプル記述子を測定し同レジストリの `sample_analysis` に保存、`search.py` が明示的な語彙表で自然言語検索（docs/SAMPLE_ANALYSIS.md, ADR-0006） |
 | `analysis/` | 音響特徴量と評価レポート。評価 v2（#27）: `loudness.py`（ITU-R BS.1770-5 統合ラウドネス、EBU Tech 3341 M/S 最大値、Tech 3342 LRA）、`structure.py`（自己類似行列・novelty による区間境界、フレーム数上限あり）、`image.py`（標準ライブラリだけのスペクトログラム PNG）、`timbre.py`（音色類似度フック。既定で無効、品質スコアではない）、`evaluate.py`（上記の統合と、改訂ループ停止判定用の objective-check deficit）。docs/evidence/27-eval-v2.md |
 | `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ。多役割エージェント（`team.py`, `roles.py`）は docs/AGENT_ROLES.md |
@@ -112,7 +113,15 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
   `score.py`）から外し（その時間は休符になる）、数と最初の 3 個（トラック・時刻・周波数・オクターブ）を MusicXML / MEI の
   警告に出し、`details.notes_out_of_octave_range` に数を残す（範囲外の音が無い曲のレポートは以前と同じ）。形式ごと
   スキップするより、書ける音を残して外した音を数えて示すほうが正直で役に立つ（MIDI がキー 0..127 の外の音を数えて
-  書かないのと同じ方針）。全部の音が範囲外なら MusicXML・MEI・PDF は理由付きでスキップする。
+  書かないのと同じ方針）。全部の音が範囲外なら MusicXML・MEI・PDF は理由付きでスキップする（スキップした結果にも
+  同じ警告と `details.notes_out_of_octave_range` を残す, #147）。PDF は音を外した MusicXML から彫版するので、書いた PDF
+  にも外した音の警告と数を載せる（#147。外した音の無い曲の PDF の結果は以前と同じ）。IR が許す正の有限な `freq`
+  ならどれでも（非正規化数、例えば 5e-324 Hz も）同じ扱いで、MIDI・MusicXML・MEI が「unexpected error」で失敗しない
+  （#146。`freq / 440` が 0 にアンダーフローする場合だけ `pitch.midi_float` は `freq` 自体の対数を取る）。
+- 拍子の大きさ（#147）: IR モデルは `meter` を制限しないので、手書き IR の meter (1000000, 4) は 1 小節が 100 万拍になり、
+  全形式の前に走る楽譜構築が 20 秒以上かかった。楽譜側（`score._meter`）で拍子の分子を 1..255（言語の MS215、MIDI 拍子
+  記号の 1 バイトと同じ）に制限し、範囲外は他の記譜できない拍子と同じく警告して 4/4 の枠を使う。IR モデルには入れない:
+  0.6.0 で有効な文書を無効にせず、IR の版を変えなくて済むため。
   MEI RelaxNG スキーマ検証はまだしない（下記「MEI スキーマ検証（設計メモ, #107）」）。
 - 音価の分割は拍子の拍に合わせる（`score.spell_span`）: 複合拍子（6/8・9/8・12/8・6/4 など）は付点音価が 1 拍、
   それ以外は分母の音価が 1 拍。拍の途中から始まる音価は次の拍でタイ分割し（6/8 で 2〜5 個目の 8 分は 4 分 + 8 分の

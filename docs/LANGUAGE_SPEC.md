@@ -104,6 +104,8 @@ A tempo map converts beats to seconds: constant tempo, or a linear tempo ramp ov
 Transformations operate on frequency (`transpose` multiplies by 2^(cents/1200); `invert` reflects geometrically around the axis), so they are tuning-neutral.
 Every sounding pitch must lie in 0.001 Hz ≤ f < 24000 Hz; this holds for Hz literals (`0.001hz` and `0.5hz` are allowed, `0.0009hz`, `0hz` and `24000hz` are not) and for pitches produced by names, degrees, `transpose` and `invert` alike. Pitches outside it, including ones whose computation overflows a float (e.g. `cents([0, 1300000])` or `C4+1000...0c`), are MS240 errors (MS210 for a `tonic:` that overflows), not crashes; the message names the bounds: `must be >= 0.001 and < 24000 Hz`.
 The upper bound is the exclusive upper bound of Music IR `freq`. The lower bound (#144) is a practical engineering floor, not a claim about hearing: one period of 0.001 Hz (1000 s) still fits in the longest piece the compiler produces (1200 s, see §5 Limits), whereas below 1/1200 Hz (about 0.00083 Hz) no piece can hold even one cycle; 0.001 is the round value just above that. It also keeps denormal floats (e.g. a 320-digit `0.000…05hz`) out of the IR, and so out of the exporters' pitch and octave arithmetic. Music IR itself still accepts any `0 < freq < 24000` (see MUSIC_IR_SPEC "Events"), so IR from other producers may carry lower frequencies. The floor applies only to pitches; `hz` device arguments keep their own ranges (MS226).
+The `invert` axis is written like any pitch: a note, `^n` or Hz (`invert(s, 440hz)`). A Hz axis is a Hz literal and has the literal bounds (MS240 outside 0.001 Hz ≤ f < 24000 Hz), even though the axis never sounds. Nothing is lost by this: the reflection of f is axis²/f, so for any f in the range an axis below 0.001 Hz gives a result below 0.001 Hz and an axis of 24000 Hz or more gives one above 24000 Hz; the error then points at the axis instead of at every resulting note. Note and degree axes are not range-checked themselves (e.g. `invert(transpose(seq [C0:1b], -40000c), C0-20000c)` compiles); only the reflected pitches are, as usual.
+The tuning reference `a4:` must be written in Hz, and `tonic:` in Hz or as a note name; any other value (a bare number such as `a4: 432` or `tonic: 261`, a note for `a4:`, an interval such as `7st`, a degree, a string, a name) is MS210 (`a4 expects a frequency in hz, got a bare number (432)`, `tonic expects a frequency in hz or a note name, …`) instead of silently using 440 Hz or C4 (#160). Both references must be finite and at least 0.001 Hz (MS210, e.g. `tonic must be >= 0.001 Hz, got 0 Hz`); this keeps zero, negative and denormal values out of IR `Tuning`, whose `reference_hz` and `tonic_hz` must be > 0. They have no upper bound, because a reference need not sound itself: `tonic: 30000hz` is valid, and only the pitches built from it (`^-24` = 7500 Hz) are checked as pitches.
 
 ### Devices and types
 Every built-in device has a typed signature (`stdlib.DEVICES`): parameter type (`time hz db num str list`), range and choices. Arguments must be named. Unknown devices, unknown parameters, wrong units and out-of-range values are compile errors. `plugin.*` devices are typed by the local Asset Registry from parameters the real plugin reported (never invented).
@@ -441,8 +443,32 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 
 `musica check | compile | render | analyze | fmt | compose` (see `README.md`); `check`, `compile` and `render` take
 `--seed N`. The formatter is idempotent and semantics-preserving, including v0.2 syntax (tested); it never changes
-`choose` results. There is no editor syntax-highlighting definition in this repository yet; the Lark grammar is the
-reference for one.
+`choose` results.
+
+**Formatter (`musica fmt`).** Two-space indentation by `{ }` depth and canonical spacing around `, | -> =`. A
+statement continues over the following lines while a `(` or `[` is open, or while the next line starts with `|` (an
+effect chain). A statement longer than 100 columns is wrapped: first after the `{` and before the `}` of every `{ }` written on its line (each item then becomes a statement in the block), then an effect chain before each `|`; otherwise the longest
+top-level `( )`, `[ ]` or (inside brackets) `{ }` group breaks after its opening bracket, with its items on one line if they fit,
+packed into lines if every item is flat, else one per line and wrapped the same way. Line breaks typed inside `( )` or
+`[ ]` are re-joined and re-wrapped, so they do not depend on how such a list was typed (lines inside a block `{ }`
+stay separate statements). A statement with a comment inside keeps its
+line breaks and is only re-indented. Only whitespace the grammar ignores is changed, never inside a string or token;
+tests check idempotence and an identical Music IR before and after formatting for every `.msc` in the repository,
+also at narrower widths. Comments are never wrapped. A statement nested deeper than 100 brackets, or whose
+non-space length times nesting depth exceeds `WRAP_BUDGET`, stays on one line. Only `\n` ends a line (with an optional `\r`
+before it), as in the parser: `\f`, `\v`, `\x85`, U+2028 and other characters Python also treats as line breaks
+stay inside their line, comment or string.
+
+**Editor support.** [`editors/textmate/musicascript.tmLanguage.json`](../editors/textmate/musicascript.tmLanguage.json)
+is a TextMate grammar (scope `source.musicascript`, file type `.msc`). It covers comments, strings with the JSON
+escapes of §2 (other escapes and unpaired surrogate escapes are marked invalid), keywords, numbers and quantities with every unit, note names with
+cents, scale degrees, operators, devices (`synth.*`, `sampler`, `fx.*`, `plugin.*`), built-in functions, tunings,
+track controls, speaker layouts and curve interpolations. `editors/textmate/package.json` makes the folder a VS Code
+extension that associates `.msc` with it: copy or symlink the folder into `~/.vscode/extensions/` (or use
+*Developer: Install Extension from Location*), or import the grammar into any TextMate-compatible editor.
+`tests/test_textmate_grammar.py` keeps the grammar in sync with `grammar.lark`, `stdlib.py` and the compiler, and
+tokenises every `.msc` in the repository, comparing each token's scope with the token Lark produces. The web UI
+editor (`ui/`) is a plain textarea and does not use the grammar yet.
 
 Examples: `examples/form_and_chance.msc` (sections, form, `choose`, per-note parameters) and
 `examples/functions.msc` (recursive `def`, arithmetic, conditionals, 19-EDO).

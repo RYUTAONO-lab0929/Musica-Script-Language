@@ -188,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--sources", help="source registry for a single profile file")
     s.add_argument("--json", action="store_true")
 
+    from musicascript.references.cli import add_parser as _ref_parser
+
+    _ref_parser(sub)
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -317,6 +321,10 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.knowledge.cli import run as _profiles
 
             return _profiles(a)
+        if a.cmd == "ref":
+            from musicascript.references.cli import run as _ref
+
+            return _ref(a)
         if a.cmd == "serve":
             from musicascript.api import is_loopback, serve
 

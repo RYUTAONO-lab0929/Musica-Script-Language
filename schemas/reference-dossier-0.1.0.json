@@ -1,0 +1,458 @@
+{
+  "$defs": {
+    "DatasetSource": {
+      "additionalProperties": false,
+      "description": "A file or directory inside a registered dataset (corpus), never an absolute path.",
+      "properties": {
+        "dataset": {
+          "description": "dataset id, e.g. an entry of the corpora MANIFEST",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "title": "Dataset",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "POSIX path relative to the dataset root; omitted for whole-dataset stats",
+          "pattern": "^(?![/~])(?![A-Za-z]:)(?!.*(^|/)\\.{0,2}(/|$))[^\\\\\\u0000]{1,1024}$",
+          "title": "Path"
+        },
+        "type": {
+          "const": "dataset",
+          "default": "dataset",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset"
+      ],
+      "title": "DatasetSource",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Licence": {
+      "additionalProperties": false,
+      "description": "Licence of one item, as stated by its provider. The flags are always explicit.",
+      "properties": {
+        "attribution_required": {
+          "default": true,
+          "title": "Attribution Required",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "SPDX-like id or the provider's wording, e.g. CC-BY-NC-SA-4.0",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "no_derivatives": {
+          "default": false,
+          "title": "No Derivatives",
+          "type": "boolean"
+        },
+        "non_commercial": {
+          "title": "Non Commercial",
+          "type": "boolean"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "share_alike": {
+          "title": "Share Alike",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "non_commercial",
+        "share_alike"
+      ],
+      "title": "Licence",
+      "type": "object"
+    },
+    "LicenceSummary": {
+      "additionalProperties": false,
+      "description": "Union of the licence restrictions of a set of items (the most restrictive wins).",
+      "properties": {
+        "attribution_required": {
+          "default": false,
+          "title": "Attribution Required",
+          "type": "boolean"
+        },
+        "licences": {
+          "description": "sorted, distinct ids",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Licences",
+          "type": "array"
+        },
+        "no_derivatives": {
+          "default": false,
+          "title": "No Derivatives",
+          "type": "boolean"
+        },
+        "non_commercial": {
+          "default": false,
+          "title": "Non Commercial",
+          "type": "boolean"
+        },
+        "restricted_by": {
+          "additionalProperties": {
+            "items": {
+              "pattern": "^ref-[0-9a-f]{24}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "flag name -> sorted ids of the items that set it",
+          "title": "Restricted By",
+          "type": "object"
+        },
+        "share_alike": {
+          "default": false,
+          "title": "Share Alike",
+          "type": "boolean"
+        }
+      },
+      "title": "LicenceSummary",
+      "type": "object"
+    },
+    "ReferenceItem": {
+      "additionalProperties": false,
+      "description": "One reference with its own provenance. Build new ones with `ReferenceItem.create`.",
+      "properties": {
+        "composer": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "plain composer name (a future note link target, #158)",
+          "title": "Composer"
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "excerpt": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a short excerpt or quote; never a full text or score",
+          "title": "Excerpt"
+        },
+        "features": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "description": "derived numbers or labels (not note-level content)",
+          "title": "Features",
+          "type": "object"
+        },
+        "generated": {
+          "default": false,
+          "description": "true if a machine wrote this item (builder/indexer), false if a person did",
+          "title": "Generated",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "derived from kind, source and content hash",
+          "pattern": "^ref-[0-9a-f]{24}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "corpus_piece",
+            "corpus_stat",
+            "web_fact",
+            "user_file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "license": {
+          "$ref": "#/$defs/Licence"
+        },
+        "retrieved_at": {
+          "description": "when the source was actually accessed",
+          "format": "date-time",
+          "title": "Retrieved At",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "hash of the underlying file or page, where applicable",
+          "title": "Sha256"
+        },
+        "source": {
+          "discriminator": {
+            "mapping": {
+              "dataset": "#/$defs/DatasetSource",
+              "url": "#/$defs/UrlSource",
+              "user": "#/$defs/UserSource"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DatasetSource"
+            },
+            {
+              "$ref": "#/$defs/UrlSource"
+            },
+            {
+              "$ref": "#/$defs/UserSource"
+            }
+          ],
+          "title": "Source"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "human-readable title (display only)",
+          "title": "Title"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "license",
+        "retrieved_at",
+        "confidence"
+      ],
+      "title": "ReferenceItem",
+      "type": "object"
+    },
+    "RequestDescriptor": {
+      "additionalProperties": false,
+      "description": "What a dossier is about. Two descriptors that normalise equally share one dossier.",
+      "properties": {
+        "composer": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Composer"
+        },
+        "form": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Form"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a target piece or style",
+          "title": "Target"
+        }
+      },
+      "title": "RequestDescriptor",
+      "type": "object"
+    },
+    "UrlSource": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "url",
+          "default": "url",
+          "title": "Type",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://[^\\s/]+\\S*$",
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "UrlSource",
+      "type": "object"
+    },
+    "UserSource": {
+      "additionalProperties": false,
+      "description": "A file the user supplied, named by file name only (where it lives is not recorded).",
+      "properties": {
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        },
+        "type": {
+          "const": "user",
+          "default": "user",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "title": "UserSource",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "MusicaScript reference dossier (ADR-0008, docs/REFERENCES.md). Structure only: ids, content_hash and licence_summary are derived values that the Python loader recomputes and checks.",
+  "properties": {
+    "content_hash": {
+      "description": "sha256 over request and items, see ADR-0008",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "format_version": {
+      "const": "0.1.0",
+      "default": "0.1.0",
+      "title": "Format Version",
+      "type": "string"
+    },
+    "id": {
+      "description": "derived from the normalised request",
+      "pattern": "^dos-[0-9a-f]{16}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/ReferenceItem"
+      },
+      "maxItems": 5000,
+      "title": "Items",
+      "type": "array"
+    },
+    "licence_summary": {
+      "$ref": "#/$defs/LicenceSummary",
+      "description": "propagated flags of all items"
+    },
+    "request": {
+      "$ref": "#/$defs/RequestDescriptor"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "request",
+    "created_at",
+    "updated_at",
+    "content_hash",
+    "licence_summary"
+  ],
+  "title": "Dossier",
+  "type": "object",
+  "x-format-version": "0.1.0"
+}

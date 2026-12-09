@@ -278,9 +278,7 @@ def test_cli_render_ir_with_safe_ids_writes_stems(tmp_path: Path) -> None:
 
 # ---------------------------------------------------------------- #198 follow-ups
 RESERVED = (
-    ["CON", "PRN", "AUX", "NUL"]
-    + [f"COM{i}" for i in range(1, 10)]
-    + [f"LPT{i}" for i in range(1, 10)]
+    ["CON", "PRN", "AUX", "NUL"] + [f"COM{i}" for i in range(10)] + [f"LPT{i}" for i in range(10)]
 )
 # each reserved name in upper, lower and mixed case
 RESERVED_VARIANTS = sorted({v for r in RESERVED for v in (r, r.lower(), r[0] + r[1:].lower())})
@@ -407,29 +405,23 @@ def test_cli_render_rejects_stdout_output(
 
 
 @pytest.mark.parametrize("name", RESERVED_VARIANTS)
-def test_model_rejects_windows_reserved_ids(name: str) -> None:
+def test_model_rejects_windows_reserved_track_ids(name: str) -> None:
     with pytest.raises(ValidationError, match="reserved file name on Windows"):
         MusicIR.model_validate(_with_track_id(name))
-    inst = _ir()
-    inst["instruments"][0]["id"] = name
-    inst["tracks"][0]["instrument"] = name
-    with pytest.raises(ValidationError, match="reserved file name on Windows"):
-        MusicIR.model_validate(inst)
-    bus = _ir()
-    bus["buses"][0]["id"] = name
-    bus["buses"][0]["effects"][0]["id"] = f"{name}.0"
-    bus["tracks"][0]["bus"] = name
-    with pytest.raises(ValidationError, match="reserved file name on Windows"):
-        MusicIR.model_validate(bus)
+    with pytest.raises(ValueError, match="reserved file name on Windows"):
+        load_ir(json.dumps(_with_track_id(name)))
 
 
 @pytest.mark.parametrize("name", RESERVED_VARIANTS)
-def test_effect_id_with_reserved_base_is_rejected(name: str) -> None:
-    # `<NAME>.<n>` is a reserved name "with an extension"
+def test_model_accepts_reserved_names_that_never_name_a_file(name: str) -> None:
+    # instrument, bus and effect ids are not file names: `aux`, `nul`, `aux.0` are fine
     data = _ir()
+    data["instruments"][0]["id"] = name
+    data["tracks"][0]["instrument"] = name
+    data["buses"][0]["id"] = name
     data["buses"][0]["effects"][0]["id"] = f"{name}.0"
-    with pytest.raises(ValidationError, match="reserved file name on Windows"):
-        MusicIR.model_validate(data)
+    data["tracks"][0]["bus"] = name
+    MusicIR.model_validate(data)
 
 
 @pytest.mark.parametrize("name", RESERVED_VARIANTS)
@@ -441,6 +433,11 @@ def test_stem_paths_rejects_windows_reserved_names(tmp_path: Path, name: str) ->
     assert _files(tmp_path) == set()
 
 
+def test_reserved_list_includes_com0_and_lpt0() -> None:
+    assert {"COM0", "LPT0"} <= set(RESERVED)
+    assert len(RESERVED) == 24
+
+
 @pytest.mark.parametrize("name", RESERVED)
 def test_is_reserved_name_ignores_case_and_extension(name: str) -> None:
     for v in (name, name.lower(), f"{name}.wav", f"{name.lower()}.tar.gz", f"{name}.0"):
@@ -448,7 +445,7 @@ def test_is_reserved_name_ignores_case_and_extension(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "good", ["CONSOLE", "con_", "COM0", "COM10", "LPT", "LPT0", "nul1x", "AUXX", "_CON"]
+    "good", ["CONSOLE", "con_", "COM10", "LPT", "COM", "nul1x", "AUXX", "_CON", "LPT00"]
 )
 def test_names_near_reserved_ones_are_accepted(tmp_path: Path, good: str) -> None:
     assert not is_reserved_name(good)
@@ -456,20 +453,41 @@ def test_names_near_reserved_ones_are_accepted(tmp_path: Path, good: str) -> Non
     assert stem_paths([good], tmp_path) == {good: tmp_path / f"{good}.wav"}
 
 
-@pytest.mark.parametrize("name", ["CON", "nul", "Com1", "lpt9"])
-@pytest.mark.parametrize("kind", ["part", "instrument", "bus"])
-def test_compiler_reports_reserved_names_as_ms217(kind: str, name: str) -> None:
-    decl = {
-        "part": f"part {name} on inst {{ at 0s: tone 1s }}",
-        "instrument": f"instrument {name} = synth.sine() part p on {name} {{ at 0s: tone 1s }}",
-        "bus": f"bus {name} = fx.reverb(size: 0.3) part p on inst -> {name} {{ at 0s: tone 1s }}",
-    }[kind]
-    src = f'piece "x" {{ instrument inst = synth.sine() {decl} }}'
-    diags = check_source(src)  # reported, not a crash on an IR id the compiler cannot build
+@pytest.mark.parametrize("name", ["CON", "nul", "Com1", "lpt9", "COM0", "lpt0"])
+def test_compiler_reports_reserved_part_names_as_ms217(name: str) -> None:
+    src = f'piece "x" {{ instrument inst = synth.sine() part {name} on inst {{ at 0s: tone 1s }} }}'
+    diags = check_source(src)  # reported, not a crash on a track id the compiler cannot build
     ms217 = [d for d in diags if d.code == "MS217"]
     assert len(ms217) == 1, [(d.code, d.message) for d in diags]
-    assert f"{kind} name '{name}'" in ms217[0].message
-    assert not {"MS202", "MS203"} & {d.code for d in diags}  # the declaration exists
+    assert ms217[0].severity == "error"
+    assert f"part name '{name}'" in ms217[0].message
+
+
+AUX_SRC = """piece "aux" {
+  instrument nul = synth.sine()
+  instrument CON = synth.sine()
+  bus aux = fx.reverb(size: 0.3, mix: 0.2)
+  bus Com1 = fx.delay(time: 0.1, feedback: 0.2, mix: 0.2)
+  part lead on nul -> aux { at 0s: tone 0.2s at 440hz }
+  part pad on CON -> Com1 { at 0s: tone 0.2s at 330hz }
+}
+"""
+
+
+def test_reserved_instrument_and_bus_names_compile_load_and_render(tmp_path: Path) -> None:
+    # regression (#204 review): `bus aux` is an ordinary audio name
+    ir, diags = compile_source(AUX_SRC)
+    assert not [d for d in diags if d.severity == "error"]
+    assert {b.id for b in ir.buses} == {"aux", "Com1"}
+    assert {i.id for i in ir.instruments} == {"nul", "CON"}
+    assert [e.id for e in ir.buses[0].effects] == ["aux.0"]
+    loaded = load_ir(ir.to_json())
+    ir_file = tmp_path / "x.ir.json"
+    ir_file.write_text(loaded.to_json(), encoding="utf-8")
+    st = tmp_path / "st"
+    rc = main(["render", str(ir_file), "-o", str(tmp_path / "mix.wav"), "--stems", str(st)])
+    assert rc == 0
+    assert sorted(p.name for p in st.iterdir()) == ["lead.wav", "pad.wav"]
 
 
 def test_api_422_does_not_echo_input_value(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -483,3 +501,37 @@ def test_api_422_does_not_echo_input_value(tmp_path: Path, monkeypatch: pytest.M
     assert detail.startswith("invalid Music IR: ")
     assert "input_value" not in detail and "echo-me-not" not in detail
     assert "tracks.0.id" in detail and "duration" in detail  # still says what is wrong
+
+
+def test_api_422_does_not_echo_mapping_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a `meta` / `params` key is caller input; it is in pydantic's `loc`, so it is masked
+    monkeypatch.setenv("MUSICASCRIPT_HOME", str(tmp_path / "home"))
+    data = _ir()
+    data["meta"] = {"/Users/x/Music/k": {"nested": 1}}
+    data["instruments"][0]["params"] = {"echo-me-not-param": {"nested": 1}}
+    with TestClient(create_app(_settings(tmp_path))) as client:
+        r = client.post("/render", json={"ir": data})
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert "/Users/x" not in detail and "Music/k" not in detail and "echo-me-not" not in detail
+    assert "meta.<key>" in detail and "instruments.0.params.<key>" in detail
+
+
+def test_dict_fields_cover_every_mapping_field() -> None:
+    # `validation_text` masks the loc item after these names; a new dict field must join them
+    import typing
+
+    from pydantic import BaseModel
+
+    import musicascript.ir.models as models
+
+    found = {
+        name
+        for obj in vars(models).values()
+        if isinstance(obj, type) and issubclass(obj, BaseModel)
+        for name, f in obj.model_fields.items()
+        if typing.get_origin(f.annotation) is dict
+    }
+    assert found == set(models.DICT_FIELDS)

@@ -106,9 +106,11 @@ NAME_ID_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 # (checked by `MusicIR`; `DeviceDef` serves both).
 DEVICE_ID_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,63}(\.[0-9]{1,4})?$"
 # #198: device names Windows reserves in every directory, in any case and with any extension
-# (`CON`, `con.wav`, `Com1.txt`): a track id names its stem file, so none of them is an id.
+# (`CON`, `con.wav`, `Com1.txt`; Microsoft's file naming rules also list COM0 and LPT0). A
+# track id names its stem file (`<id>.wav`), so it is none of them. Instrument, bus and effect
+# ids never name a file and may be any NAME (`bus aux` is an ordinary audio name).
 WINDOWS_RESERVED_NAMES = frozenset(
-    ["con", "prn", "aux", "nul"] + [f"{p}{i}" for p in ("com", "lpt") for i in range(1, 10)]
+    ["con", "prn", "aux", "nul"] + [f"{p}{i}" for p in ("com", "lpt") for i in range(10)]
 )
 
 
@@ -123,19 +125,27 @@ def _not_reserved(name: str) -> str:
     return name
 
 
-NameId = Annotated[str, Field(pattern=NAME_ID_PATTERN), AfterValidator(_not_reserved)]
-DeviceId = Annotated[str, Field(pattern=DEVICE_ID_PATTERN), AfterValidator(_not_reserved)]
+NameId = Annotated[str, Field(pattern=NAME_ID_PATTERN)]
+# a track id: a NAME that can also be a file name on Windows (#198)
+TrackId = Annotated[str, Field(pattern=NAME_ID_PATTERN), AfterValidator(_not_reserved)]
+# Fields holding a mapping with caller-chosen keys: in a validation error `loc` the item after
+# one of them is such a key (raw input), so `validation_text` shows it as `<key>`.
+DICT_FIELDS = frozenset({"params", "meta"})
 
 
 def validation_text(e: ValueError) -> str:
     """A one-line message for `e`: pydantic's `ValidationError` report (model name, the raw
     `input_value` and a documentation URL) is reduced to `field: reason` items, so the
-    caller's input is never echoed back; any other `ValueError` keeps its own message."""
+    caller's input is never echoed back (a mapping key in a `loc` becomes `<key>`, #198);
+    any other `ValueError` keeps its own message."""
     if isinstance(e, ValidationError):
-        return "; ".join(
-            f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors()
-        )
+        return "; ".join(f"{_loc_text(err['loc'])}: {err['msg']}" for err in e.errors())
     return str(e)
+
+
+def _loc_text(loc: tuple[int | str, ...]) -> str:
+    parts = ["<key>" if i > 0 and loc[i - 1] in DICT_FIELDS else str(x) for i, x in enumerate(loc)]
+    return ".".join(parts) or "value"
 
 
 class AudioSlice(_Strict):
@@ -260,7 +270,7 @@ class DeviceDef(_Strict):
     registry has reported those parameter names from the real plugin.
     """
 
-    id: DeviceId
+    id: str = Field(pattern=DEVICE_ID_PATTERN)
     kind: str
     params: dict[str, ParamValue] = {}
 
@@ -375,7 +385,7 @@ class SectionSpan(_Strict):
 
 
 class Track(_Strict):
-    id: NameId
+    id: TrackId
     instrument: NameId
     bus: NameId | None = None
     events: list[Event] = []

@@ -39,9 +39,9 @@ Ids (#187): `Track.id`, `Track.instrument`, `Track.bus`, `Bus.id` and every inst
 `^[A-Za-z_][A-Za-z0-9_]{0,63}$` (the source grammar's NAME, at most 64 characters); a bus effect id may add one
 numeric suffix, `<NAME>.<index>` (the compiler names effects `<bus>.0`, `<bus>.1`, ...). Track, instrument and bus
 ids are unique within their kind, and effect ids within their bus, also after casefolding (`Lead` and `lead` are
-rejected when the IR is validated, not when their stems are written, #198). No id, and no effect id before its
-`.<index>`, is a Windows reserved file name in any case (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`,
-#198; this check is not part of the JSON schema pattern). A track id is the file name of its stem
+rejected when the IR is validated, not when their stems are written, #198). A track id is never a Windows reserved
+file name in any case (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, #198; this check is not part of
+the JSON schema pattern). Instrument, bus and effect ids never name a file and may be such names (`aux`, `aux.0`). A track id is the file name of its stem
 (`<stems dir>/<id>.wav`), so these rules keep an id from naming a path: no separators, no `.` / `..`, never empty.
 `runtime.standalone.export` checks every stem name again before writing anything, refuses reserved names and names that differ only in
 case (one file on a case-insensitive filesystem) and writes each WAV atomically without following a symlink. Before

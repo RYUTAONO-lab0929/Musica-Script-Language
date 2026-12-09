@@ -326,7 +326,7 @@ def test_trajectory_and_instrument_param_of_the_same_name_coexist() -> None:
 @pytest.mark.parametrize(
     ("mutate", "match"),
     [
-        (lambda d: d.update(channels=2), "has 8 speakers but channels is 2"),
+        (lambda d: d.update(channels=2), "number of speakers must equal 'channels'"),
         (lambda d: d.update(speakers=None), "needs a speaker layout"),
         (
             lambda d: d["tracks"][0]["controls"].append({"target": "pan", "points": [[0, 0]]}),

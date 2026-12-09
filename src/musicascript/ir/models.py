@@ -28,8 +28,6 @@ from pydantic import (
     model_validator,
 )
 
-from ..echo import shorten
-
 SCHEMA_VERSION = "0.6.0"
 
 # #188: resource limits of every Music IR document. The compiler enforces them on source
@@ -122,7 +120,11 @@ def is_reserved_name(name: str) -> bool:
 
 def _not_reserved(name: str) -> str:
     if is_reserved_name(name):
-        raise ValueError(f"'{shorten(name)}' is a reserved file name on Windows")
+        # #217: fixed wording; the id itself is not repeated
+        raise ValueError(
+            "a track id must not be a reserved file name on Windows "
+            "(CON, PRN, AUX, NUL, COM0-COM9, LPT0-LPT9, in any case)"
+        )
     return name
 
 
@@ -221,7 +223,7 @@ class AudioSlice(_Strict):
             if self.count is None or self.times:
                 raise ValueError("slice by count needs 'count' (and no 'times')")
             if self.index >= self.count:
-                raise ValueError(f"slice index {self.index} >= count {self.count}")
+                raise ValueError("slice index must be less than 'count'")
         elif self.by == "times":
             if self.count is not None or not self.times:
                 raise ValueError("slice by times needs 'times' (and no 'count')")
@@ -230,7 +232,7 @@ class AudioSlice(_Strict):
             ):
                 raise ValueError("slice times must be positive and strictly ascending")
             if self.index > len(self.times):
-                raise ValueError(f"slice index {self.index} > number of cuts {len(self.times)}")
+                raise ValueError("slice index must not exceed the number of cuts in 'times'")
         elif self.count is not None or self.times:
             raise ValueError("slice by onsets takes no 'count' or 'times'")
         return self
@@ -328,11 +330,6 @@ class DeviceDef(_Strict):
     params: dict[str, ParamValue] = {}
 
 
-def _shown(name: str | None) -> str:
-    """An optional IR name as echoed in a validation message: shortened and quoted."""
-    return "None" if name is None else f"'{shorten(name)}'"
-
-
 class Bus(_Strict):
     id: NameId
     effects: list[DeviceDef] = []
@@ -344,13 +341,10 @@ class Bus(_Strict):
         fx_ids = {e.id for e in self.effects}
         keys = [(c.device, c.target) for c in self.controls]
         if len(keys) != len(set(keys)):
-            raise ValueError(f"bus {shorten(self.id)}: duplicate (device, target) controls")
-        for c in self.controls:
+            raise ValueError("bus: duplicate (device, target) controls")
+        for j, c in enumerate(self.controls):
             if c.device is None or c.device not in fx_ids:
-                raise ValueError(
-                    f"bus {shorten(self.id)}: control '{shorten(c.target)}' must name one of "
-                    f"its effects in 'device' (got {_shown(c.device)})"
-                )
+                raise ValueError(f"controls[{j}].device must name one of the bus's effects")
         return self
 
 
@@ -397,7 +391,7 @@ class SpeakerLayout(_Strict):
     def _distinct(self) -> SpeakerLayout:
         dirs = [round(s.azimuth % 360.0, 9) for s in self.speakers]
         if len(set(dirs)) != len(dirs):
-            raise ValueError(f"speaker layout {shorten(self.name)}: two speakers share a direction")
+            raise ValueError("speaker layout: two speakers share a direction")
         return self
 
 
@@ -412,9 +406,7 @@ SPEAKER_PRESETS: dict[str, tuple[float, ...]] = {
 def speaker_layout(name: str) -> SpeakerLayout:
     """A named preset layout (`stereo`, `ring8`)."""
     if name not in SPEAKER_PRESETS:
-        raise ValueError(
-            f"unknown speaker layout '{shorten(name)}' (known: {', '.join(SPEAKER_PRESETS)})"
-        )
+        raise ValueError(f"unknown speaker layout (known: {', '.join(SPEAKER_PRESETS)})")
     return SpeakerLayout(name=name, speakers=[Speaker(azimuth=a) for a in SPEAKER_PRESETS[name]])
 
 
@@ -433,7 +425,7 @@ class SectionSpan(_Strict):
     @model_validator(mode="after")
     def _ordered(self) -> SectionSpan:
         if self.end <= self.start:
-            raise ValueError(f"section {shorten(self.name)}: end must be after start")
+            raise ValueError("section: end must be after start")
         return self
 
 
@@ -469,18 +461,17 @@ class Provenance(_Strict):
     notes: list[str] = []
 
 
-def _check_unique(kind: str, ids: list[str]) -> None:
-    """Raise if two of `ids` are equal, or equal after casefolding (#198)."""
-    seen: dict[str, str] = {}
-    for x in ids:
-        first = seen.get(x.casefold())
-        if first == x:
-            raise ValueError(f"duplicate {kind} id {shorten(x)}")
-        if first is not None:
-            raise ValueError(
-                f"{kind} ids '{shorten(first)}' and '{shorten(x)}' differ only in case"
-            )
-        seen[x.casefold()] = x
+def _check_unique(kind: str, field: str, ids: list[str]) -> None:
+    """Raise if two of `ids` are equal, or equal after casefolding (#198). The message names
+    the two places (`field[i]`), not the ids (#217)."""
+    seen: dict[str, int] = {}
+    for j, x in enumerate(ids):
+        i = seen.get(x.casefold())
+        if i is not None and ids[i] == x:
+            raise ValueError(f"duplicate {kind} id: {field}[{j}].id repeats {field}[{i}].id")
+        if i is not None:
+            raise ValueError(f"{kind} ids {field}[{i}].id and {field}[{j}].id differ only in case")
+        seen[x.casefold()] = j
 
 
 class MusicIR(_Strict):
@@ -508,33 +499,27 @@ class MusicIR(_Strict):
         self._check_ids()
         inst = {i.id for i in self.instruments}
         buses = {b.id for b in self.buses}
-        for t in self.tracks:
+        # #217: messages name the location (`tracks[i]`) and the rule, never an id: even a
+        # NAME-shaped id is caller input (it could be a token such as `sk_live_...`)
+        for i, t in enumerate(self.tracks):
+            where = f"tracks[{i}]"
             if t.instrument not in inst:
-                raise ValueError(
-                    f"track {shorten(t.id)}: unknown instrument {shorten(t.instrument)}"
-                )
+                raise ValueError(f"{where}.instrument: unknown instrument")
             if t.bus is not None and t.bus not in buses:
-                raise ValueError(f"track {shorten(t.id)}: unknown bus {shorten(t.bus)}")
+                raise ValueError(f"{where}.bus: unknown bus")
             if len({control_key(c) for c in t.controls}) != len(t.controls):
-                raise ValueError(f"track {shorten(t.id)}: duplicate control targets")
-            for c in t.controls:
+                raise ValueError(f"{where}: duplicate control targets")
+            for j, c in enumerate(t.controls):
                 if c.device is not None and c.device != t.instrument:
                     raise ValueError(
-                        f"track {shorten(t.id)}: control '{shorten(c.target)}' device must be "
-                        f"null or the track's instrument '{shorten(t.instrument)}'"
+                        f"{where}.controls[{j}].device must be null or the track's instrument"
                     )
-            self._check_spatial(t)
-        for prev, cur in zip(self.form, self.form[1:], strict=False):
-            if cur.start < prev.end - 1e-9:
-                raise ValueError(
-                    f"form: section {shorten(cur.name)} starts before section "
-                    f"{shorten(prev.name)} ends"
-                )
+            self._check_spatial(where, t)
+        for k in range(1, len(self.form)):
+            if self.form[k].start < self.form[k - 1].end - 1e-9:
+                raise ValueError(f"form[{k}]: section starts before section form[{k - 1}] ends")
         if self.speakers is not None and len(self.speakers.speakers) != self.channels:
-            raise ValueError(
-                f"speaker layout {shorten(self.speakers.name)} has {len(self.speakers.speakers)} "
-                f"speakers but channels is {self.channels}"
-            )
+            raise ValueError("speakers: the number of speakers must equal 'channels'")
         return self
 
     def _check_ids(self) -> None:
@@ -542,36 +527,29 @@ class MusicIR(_Strict):
         tracks must not share one), and an instrument id is a plain NAME, not `<bus>.<n>`.
         #198: also after casefolding, so `Lead` and `lead` fail here and not when their
         stems are written (one file on a case-insensitive filesystem)."""
-        for i in self.instruments:
-            if "." in i.id:
-                raise ValueError(f"instrument {shorten(i.id)}: id must be a NAME (no '.')")
-        for kind, ids in (
-            ("instrument", [i.id for i in self.instruments]),
-            ("bus", [b.id for b in self.buses]),
-            ("track", [t.id for t in self.tracks]),
+        for n, inst in enumerate(self.instruments):
+            if "." in inst.id:
+                raise ValueError(f"instruments[{n}].id must be a NAME (no '.')")
+        for kind, field, ids in (
+            ("instrument", "instruments", [i.id for i in self.instruments]),
+            ("bus", "buses", [b.id for b in self.buses]),
+            ("track", "tracks", [t.id for t in self.tracks]),
         ):
-            _check_unique(kind, ids)
-        for b in self.buses:
-            fx = [e.id for e in b.effects]
-            if len(fx) != len(set(fx)):
-                raise ValueError(f"bus {shorten(b.id)}: duplicate effect ids")
-            _check_unique(f"bus {shorten(b.id)}: effect", fx)
+            _check_unique(kind, field, ids)
+        for n, b in enumerate(self.buses):
+            _check_unique("effect", f"buses[{n}].effects", [e.id for e in b.effects])
 
-    def _check_spatial(self, t: Track) -> None:
+    def _check_spatial(self, where: str, t: Track) -> None:
         ctrl = {c.target: c for c in t.controls if c.device is None}
         if self.speakers is None:
             for target in sorted(LAYOUT_TARGETS & set(ctrl)):
-                raise ValueError(f"track {shorten(t.id)}: '{target}' needs a speaker layout")
+                raise ValueError(f"{where}: '{target}' needs a speaker layout")
         elif "pan" in ctrl:
-            raise ValueError(
-                f"track {shorten(t.id)}: 'pan' is not used with a speaker layout; use azimuth"
-            )
+            raise ValueError(f"{where}: 'pan' is not used with a speaker layout; use azimuth")
         for target, lo, hi in (("elevation", -90.0, 90.0), ("distance", 0.0, MAX_DISTANCE_M)):
             c = ctrl.get(target)
             if c is not None and not all(lo <= v <= hi for _, v in c.points):
-                raise ValueError(
-                    f"track {shorten(t.id)}: {target} values must be in [{lo:g}, {hi:g}]"
-                )
+                raise ValueError(f"{where}: {target} values must be in [{lo:g}, {hi:g}]")
 
     def to_json(self) -> str:
         return self.model_dump_json(indent=2)

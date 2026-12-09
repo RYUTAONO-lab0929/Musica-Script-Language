@@ -17,7 +17,6 @@ import json
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from ..echo import shorten
 from .models import AUDIO_FIELDS_040, LAYOUT_TARGETS, SCHEMA_VERSION, MusicIR
 
 RawIR = dict[str, Any]
@@ -44,11 +43,10 @@ def _v010_to_v020(data: RawIR) -> RawIR:
     0.2.0 fields is rejected instead of being silently upgraded."""
     # Only inspect well-typed containers; wrong types are left for MusicIR validation.
     buses = data.get("buses")
-    for b in buses if isinstance(buses, list) else []:
+    for i, b in enumerate(buses if isinstance(buses, list) else []):
         if isinstance(b, dict) and "controls" in b:
-            raise MigrationError(
-                f"schema 0.1.0 has no Bus.controls (bus {shorten(repr(b.get('id')))})"
-            )
+            # #217: the location, not the (unvalidated) bus id
+            raise MigrationError(f"schema 0.1.0 has no Bus.controls (buses[{i}])")
     tracks = data.get("tracks")
     for t in tracks if isinstance(tracks, list) else []:
         controls = t.get("controls") if isinstance(t, dict) else None
@@ -161,8 +159,7 @@ def _semver(v: str) -> tuple[int, int, int] | None:
         return None
     if any(len(p) > _MAX_SEMVER_DIGITS for p in parts):
         raise MigrationError(
-            f"Music IR schema_version {shorten(v)} has a component longer than "
-            f"{_MAX_SEMVER_DIGITS} digits"
+            f"Music IR schema_version has a component longer than {_MAX_SEMVER_DIGITS} digits"
         )
     return (int(parts[0]), int(parts[1]), int(parts[2]))
 
@@ -182,7 +179,7 @@ def migrate(data: RawIR) -> RawIR:
     parsed, current = _semver(version), _semver(SCHEMA_VERSION)
     if parsed is not None and current is not None and parsed > current:
         raise MigrationError(
-            f"Music IR schema_version {shorten(version)} is newer than this build supports "
+            f"Music IR schema_version is newer than this build supports "
             f"({SCHEMA_VERSION}); upgrade musicascript"
         )
     if version not in MIGRATIONS:
@@ -221,5 +218,7 @@ def load_ir(text: str) -> MusicIR:
     except (ValueError, RecursionError) as e:
         # #120: a number past Python's int digit limit (4300) raises a bare ValueError and
         # deeply nested arrays/objects a RecursionError; both are invalid input, not crashes
-        raise MigrationError(f"Music IR is not valid JSON: {shorten(str(e))}") from e
+        # #217: fixed wording, the parser's message is not repeated
+        what = "nested too deeply" if isinstance(e, RecursionError) else "a number is too long"
+        raise MigrationError(f"Music IR is not valid JSON: {what}") from e
     return MusicIR.model_validate(migrate(data))

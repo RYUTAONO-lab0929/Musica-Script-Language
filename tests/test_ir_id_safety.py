@@ -136,7 +136,7 @@ def test_model_rejects_duplicate_ids() -> None:
         MusicIR.model_validate(data)
     data = _ir()
     data["buses"][0]["effects"].append(copy.deepcopy(data["buses"][0]["effects"][0]))
-    with pytest.raises(ValidationError, match="duplicate effect ids"):
+    with pytest.raises(ValidationError, match="duplicate effect id"):
         MusicIR.model_validate(data)
 
 

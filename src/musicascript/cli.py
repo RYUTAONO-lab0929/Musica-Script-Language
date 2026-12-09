@@ -164,7 +164,13 @@ def main(argv: list[str] | None = None) -> int:
         default="midi,musicxml,mei,pdf,report",
         help="comma-separated: midi, musicxml, mei, pdf, report (default: all)",
     )
-    c.add_argument("-o", "--out", required=True, help="output directory")
+    c.add_argument(
+        "-o",
+        "--out",
+        required=True,
+        help="output directory, or '-': write one text format (musicxml, mei or report JSON) "
+        "to stdout",
+    )
 
     c = sub.add_parser("analyze", help="analyze a WAV file")
     c.add_argument("wav")
@@ -178,7 +184,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("-w", "--write", action="store_true")
 
     c = sub.add_parser("schema", help="print or write the Music IR JSON Schema")
-    c.add_argument("-o", "--out", help="write the schema to this file instead of stdout")
+    c.add_argument(
+        "-o", "--out", help="write the schema to this file instead of stdout ('-': stdout)"
+    )
 
     c = sub.add_parser("compose", help="natural language -> MusicaScript -> WAV (AI agent)")
     c.add_argument("prompt")
@@ -436,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "schema":
             js = schema_json()
-            if a.out:
+            if a.out and a.out != STDOUT:  # #217: `-o -` is stdout, never a file named `-`
                 Path(a.out).write_text(js, encoding="utf-8")
             else:
                 print(js, end="")
@@ -561,9 +569,19 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+# #217: export formats that are one text document and can go to stdout with `-o -`. The
+# report is written as its JSON half. MIDI and PDF are binary: they always need a directory.
+_TEXT_EXPORTS = {"musicxml": ".musicxml", "mei": ".mei", "report": ".export-report.json"}
+
+
 def _export(file: str, formats: str, out: str) -> int:
     """Exit 0 = every requested format written or deliberately skipped, 2 = a format failed
-    or the request was invalid."""
+    or the request was invalid.
+
+    With `-o -` (#217) exactly one text format is exported and its document is the only
+    thing printed to stdout; the per-format status goes to stderr. A binary format, more
+    than one format, or a format that produced no document (skipped or failed) is exit 2,
+    and no file named `-` is ever created."""
     from musicascript.export import ExportError, export_ir, parse_formats
     from musicascript.ir import MigrationError, load_ir
 
@@ -572,6 +590,22 @@ def _export(file: str, formats: str, out: str) -> int:
     except ExportError as e:
         print(f"export error: {e}", file=sys.stderr)
         return 2
+    to_stdout = out == STDOUT
+    if to_stdout:  # checked before the input is read or anything is built
+        binary = [f for f in fmts if f not in _TEXT_EXPORTS]
+        if binary or len(fmts) != 1:
+            why = (
+                f"{', '.join(binary)} {'is' if len(binary) == 1 else 'are'} binary"
+                if binary
+                else "stdout holds one document"
+            )
+            print(
+                f"export error: '-o -' (write to stdout) needs exactly one text format "
+                f"({why}); give --format one of {', '.join(_TEXT_EXPORTS)}, "
+                "or an output directory",
+                file=sys.stderr,
+            )
+            return 2
     if file.endswith(".json"):
         try:
             ir = load_ir(_read(file))
@@ -584,12 +618,20 @@ def _export(file: str, formats: str, out: str) -> int:
         _print_diags(diags, file, False)
         kind = "msc"
     name = None if file == "-" else Path(file).name
+    if to_stdout:
+        return _export_to_stdout(ir, fmts[0], name, kind)
     try:
         outcome = export_ir(ir, Path(out), fmts, source_name=name, source_kind=kind)
     except ExportError as e:
         print(f"export error: {e}", file=sys.stderr)
         return 2
-    for r in outcome.results:
+    _print_export_status(outcome.results)
+    print(json.dumps([r.to_dict() for r in outcome.results], indent=2, ensure_ascii=False))
+    return 0 if outcome.ok else 2
+
+
+def _print_export_status(results: list[Any]) -> None:
+    for r in results:
         line = f"{r.format}: {r.status}"
         if r.files:
             line += " -> " + ", ".join(r.files)
@@ -598,8 +640,34 @@ def _export(file: str, formats: str, out: str) -> int:
         print(line, file=sys.stderr)
         for w in r.warnings:
             print(f"  warning: {w}", file=sys.stderr)
-    print(json.dumps([r.to_dict() for r in outcome.results], indent=2, ensure_ascii=False))
-    return 0 if outcome.ok else 2
+
+
+def _export_to_stdout(ir: MusicIR, fmt: str, name: str | None, kind: str) -> int:
+    """`musica export -o -` (#217): export `fmt` (a text format) into a private temporary
+    directory, which is removed again, and print that one document to stdout."""
+    import tempfile
+
+    from musicascript.export import ExportError, export_ir
+
+    with tempfile.TemporaryDirectory(prefix="musica-export-") as tmp:
+        try:
+            outcome = export_ir(ir, Path(tmp), [fmt], source_name=name, source_kind=kind)
+        except ExportError as e:
+            print(f"export error: {e}", file=sys.stderr)
+            return 2
+        doc = [f for r in outcome.results for f in r.files if f.endswith(_TEXT_EXPORTS[fmt])]
+        ok = outcome.ok and len(doc) == 1
+        if ok:
+            text = (Path(tmp) / doc[0]).read_text(encoding="utf-8")
+            for r in outcome.results:  # the temporary file names mean nothing to the caller
+                r.files = ["stdout"]
+        _print_export_status(outcome.results)
+    if not ok:
+        print(f"export error: no {fmt} document was written to stdout", file=sys.stderr)
+        return 2
+    sys.stdout.write(text)
+    sys.stdout.flush()
+    return 0
 
 
 def _validate(file: str, ruleset: str, as_json: bool) -> int:

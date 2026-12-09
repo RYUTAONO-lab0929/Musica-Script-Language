@@ -15,8 +15,22 @@ async function audioMetadata(page: Page) {
   return audio.evaluate((el: HTMLAudioElement) => ({ src: el.src, duration: el.duration, readyState: el.readyState }))
 }
 
+/** Collects Content-Security-Policy violations reported by the page. */
+function cspViolations(page: Page): string[] {
+  const seen: string[] = []
+  page.on('console', (m) => {
+    if (/Content Security Policy/i.test(m.text())) seen.push(m.text())
+  })
+  return seen
+}
+
 test('compose → listen → edit → re-render', async ({ page, request }) => {
-  await page.goto('/')
+  const violations = cspViolations(page)
+  const nav = await page.goto('/')
+  const csp = nav?.headers()['content-security-policy'] ?? ''
+  expect(csp).toContain(`default-src 'self'`)
+  expect(csp).toMatch(/connect-src 'self' http:\/\/127\.0\.0\.1:\d+/)
+  expect(csp).not.toContain('unsafe-inline')
   await expect(page.getByTestId('backend-status')).toContainText('API')
 
   // ---- compose (offline rule-based provider: no LLM)
@@ -83,6 +97,34 @@ test('compose → listen → edit → re-render', async ({ page, request }) => {
   await expect(page.getByRole('button', { name: /^Open render job/ })).toHaveCount(1)
   await expect(page.getByRole('button', { name: /^Open compose job/ })).toHaveCount(1)
   await page.screenshot({ path: `${SHOTS}/03-rerendered.png`, fullPage: true })
+
+  // ---- #81: Ctrl/⌘+Enter inside the /check debounce must not submit broken source
+  await editor.fill(composed.replace('tempo 132', 'tempo 90 :'))
+  await editor.press('Control+Enter')
+  await expect(diagnostics).toContainText('error')
+  await expect(page.getByText('fix the errors in the editor before rendering')).toBeVisible()
+  await expect(page.getByTestId('check-announcement')).toHaveText(/^\d+ errors?$/)
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.getByRole('button', { name: /^Open render job/ })).toHaveCount(1)
+
+  // ---- #81: opening a history item asks before discarding unsaved edits
+  const openCompose = page.getByRole('button', { name: /^Open compose job/ })
+  page.once('dialog', d => void d.dismiss())
+  await openCompose.click()
+  await expect(editor).toHaveValue(/tempo 90 :/)
+  page.once('dialog', d => void d.accept())
+  await openCompose.click()
+  await expect(editor).toHaveValue(/tempo 132/)
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+  // the source came from a job: opening the render job now needs no confirmation
+  page.once('dialog', () => {
+    throw new Error('unexpected confirmation dialog')
+  })
+  await page.getByRole('button', { name: /^Open render job/ }).click()
+  await expect(editor).toHaveValue(/tempo 90/)
+  page.removeAllListeners('dialog')
+
+  expect(violations).toEqual([])
 })
 
 test('timeline shows notes, synth gestures and control curves of a hand-written piece', async ({ page }) => {

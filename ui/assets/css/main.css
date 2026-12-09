@@ -3,10 +3,10 @@
   --bg: #f6f6f4;
   --panel: #ffffff;
   --ink: #16171a;
-  --muted: #555a63; /* 7.0:1 on --panel */
+  --muted: #555a63; /* 6.9:1 on --panel, 6.4:1 on --bg (WCAG AA) */
   --line: #d9dad6;
   --line-strong: #b9bbb5;
-  --accent: #1f5fbf; /* 5.9:1 on white */
+  --accent: #1f5fbf; /* 6.1:1 on white */
   --accent-ink: #ffffff;
   --error: #b3261e;
   --warning: #8a5a00;
@@ -29,7 +29,7 @@
     --bg: #111214;
     --panel: #18191c;
     --ink: #ececea;
-    --muted: #a5a9b0; /* 7.6:1 on --panel */
+    --muted: #a5a9b0; /* 7.4:1 on --panel, 7.9:1 on --bg */
     --line: #2c2e33;
     --line-strong: #43464d;
     --accent: #7fb0ff;

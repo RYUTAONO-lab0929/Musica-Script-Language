@@ -2,6 +2,8 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import EditorPanel from '~/components/EditorPanel.vue'
+import HistoryPanel from '~/components/HistoryPanel.vue'
+import PreviewPanel from '~/components/PreviewPanel.vue'
 import { STUDIO_KEY } from '~/composables/useStudio'
 import { createApi, type Api } from '~/lib/api'
 import { createStudio } from '~/lib/studio'
@@ -165,6 +167,182 @@ describe('EditorPanel', () => {
     expect(check).toHaveBeenCalledTimes(1)
     expect(check).toHaveBeenCalledWith('piece "ab" {}')
     vi.useRealTimers()
+    w.unmount()
+  })
+})
+
+describe('history (#81)', () => {
+  const hist = { id: 'b'.repeat(32), kind: 'render', status: 'completed', created_at: 0 }
+  const opened = job({ id: 'b'.repeat(32), files: { mix: null, stems: {}, ir: null, source: '/jobs/b/files/piece.msc' } })
+
+  it('asks before replacing unsaved editor changes, and keeps them when declined', async () => {
+    const confirmDiscard = vi.fn(() => false)
+    const api = fakeApi({ job: vi.fn(async () => opened), text: vi.fn(async () => 'from history') })
+    const s = createStudio(api, { confirmDiscard, checkDelayMs: 0 })
+    s.setSource('my unsaved edit')
+    await s.openHistoryItem(hist.id)
+    expect(confirmDiscard).toHaveBeenCalledTimes(1)
+    expect(api.job).not.toHaveBeenCalled()
+    expect(s.state.source).toBe('my unsaved edit')
+
+    confirmDiscard.mockReturnValue(true)
+    await s.openHistoryItem(hist.id)
+    expect(s.state.source).toBe('from history')
+    expect(s.hasUnsavedSource()).toBe(false)
+    s.dispose()
+  })
+
+  it('does not ask when the editor text is unchanged or was already rendered', async () => {
+    const confirmDiscard = vi.fn(() => false)
+    const api = fakeApi({
+      job: vi.fn(async () => opened),
+      text: vi.fn(async () => 'from history'),
+      render: vi.fn(async () => job({ status: 'failed', error: { type: 'X', message: 'no' } })),
+    })
+    const s = createStudio(api, { confirmDiscard, pollIntervalMs: 0 })
+    expect(s.hasUnsavedSource()).toBe(false) // the default sketch
+    s.state.source = 'rendered text'
+    await s.render() // the render job keeps a copy of this text
+    expect(s.hasUnsavedSource()).toBe(false)
+    await s.openHistoryItem(hist.id)
+    expect(confirmDiscard).not.toHaveBeenCalled()
+    expect(s.state.source).toBe('from history')
+  })
+
+  it('refuses to open history while a job runs, so the running job cannot overwrite it', async () => {
+    let finish: (j: Job) => void = () => {}
+    const composeFiles = { mix: '/jobs/c/files/piece.wav', stems: {}, ir: null, source: '/jobs/c/files/piece.msc' }
+    const api = fakeApi({
+      compose: vi.fn(async () => job({ kind: 'compose', status: 'queued' })),
+      job: vi.fn()
+        .mockImplementationOnce(() => new Promise<Job>((r) => {
+          finish = r
+        })),
+      text: vi.fn(async () => 'composed'),
+      analyze: vi.fn(async () => { throw new Error('skip') }),
+    })
+    const s = createStudio(api, { pollIntervalMs: 0, confirmDiscard: () => true })
+    const composing = s.compose()
+    await nextTick()
+    expect(s.state.busy).toBe(true)
+    await s.openHistoryItem(hist.id)
+    expect(s.state.notice).toContain('running job')
+    expect(api.job).toHaveBeenCalledTimes(1) // only the compose poll
+    finish(job({ kind: 'compose', files: composeFiles, result: { ok: true } }))
+    await composing
+    expect(s.state.source).toBe('composed')
+  })
+
+  it('HistoryPanel disables the items while busy', async () => {
+    const s = createStudio(fakeApi())
+    s.state.history = [hist as never]
+    const w = mount(HistoryPanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    expect(w.get('button.item').attributes('disabled')).toBeUndefined()
+    s.state.busy = true
+    await nextTick()
+    expect(w.get('button.item').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="history-busy"]').exists()).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('render gate (#81)', () => {
+  const diag = { code: 'MS100', severity: 'error', message: 'x', line: 1, column: 1, hint: null }
+
+  it('checks text still inside the debounce before submitting, and refuses it on errors', async () => {
+    vi.useFakeTimers()
+    const check = vi.fn(async (src: string) => ({ ok: !src.includes(':'), diagnostics: src.includes(':') ? [diag] : [] }))
+    const api = fakeApi({ check, render: vi.fn(async () => job({ status: 'failed' })) })
+    const s = createStudio(api, { checkDelayMs: 300, pollIntervalMs: 0 })
+    s.state.backend = DIAG
+    s.state.diagnostics = [] // stale: from the previous, valid text
+    s.setSource('tempo 90 :')
+    await s.render()
+    expect(check).toHaveBeenCalledWith('tempo 90 :')
+    expect(api.render).not.toHaveBeenCalled()
+    expect(s.state.notice).toContain('fix the errors')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(check).toHaveBeenCalledTimes(1) // the debounced check was flushed, not repeated
+
+    s.setSource('tempo 90')
+    await s.render()
+    expect(api.render).toHaveBeenCalledWith('tempo 90', 48000)
+    vi.useRealTimers()
+    s.dispose()
+  })
+
+  it('waits for an in-flight check instead of trusting its stale diagnostics', async () => {
+    let release: (v: { ok: boolean, diagnostics: never[] }) => void = () => {}
+    const check = vi.fn()
+      .mockImplementationOnce(() => new Promise((r) => {
+        release = r
+      }))
+      .mockImplementationOnce(async () => ({ ok: false, diagnostics: [diag] }))
+    const api = fakeApi({ check, render: vi.fn(async () => job({})) })
+    const s = createStudio(api, { pollIntervalMs: 0 })
+    s.state.source = 'bad'
+    const inflight = s.check()
+    expect(s.state.checking).toBe(true)
+    await s.render()
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(api.render).not.toHaveBeenCalled()
+    release({ ok: true, diagnostics: [] })
+    await inflight
+    expect(s.state.diagnostics).toEqual([diag])
+  })
+
+  it('Ctrl+Enter inside the debounce goes through the same gate', async () => {
+    vi.useFakeTimers()
+    const check = vi.fn(async () => ({ ok: false, diagnostics: [diag] }))
+    const api = fakeApi({ check, render: vi.fn(async () => job({})) })
+    const s = createStudio(api, { checkDelayMs: 300 })
+    s.state.backend = DIAG
+    const w = mount(EditorPanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    const ta = w.get('textarea')
+    await ta.setValue('broken :')
+    await ta.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledWith('broken :')
+    expect(api.render).not.toHaveBeenCalled()
+    vi.useRealTimers()
+    w.unmount()
+  })
+})
+
+describe('EditorPanel live region (#81)', () => {
+  it('announces only the check outcome, not "checking…" on every keystroke', async () => {
+    const s = createStudio(fakeApi())
+    s.state.backend = DIAG
+    const w = mount(EditorPanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    const live = w.get('[data-testid="check-announcement"]')
+    expect(live.attributes('aria-live')).toBe('polite')
+    expect(live.text()).toBe('No errors')
+    s.state.checking = true
+    await nextTick()
+    expect(w.get('[data-testid="check-status"]').text()).toContain('checking')
+    expect(live.text()).toBe('No errors')
+    s.state.checking = false
+    s.state.diagnostics = [{ code: 'MS100', severity: 'error', message: 'x', line: 1, column: 1, hint: null }]
+    await nextTick()
+    expect(live.text()).toBe('1 error')
+    // the visual status is not a second live region
+    expect(w.findAll('[aria-live]')).toHaveLength(1)
+    w.unmount()
+  })
+})
+
+describe('PreviewPanel stems (#81)', () => {
+  it('links stems without the cross-origin-ignored download attribute', async () => {
+    const s = createStudio(fakeApi())
+    s.state.output = {
+      jobId: 'c'.repeat(32), kind: 'render', mixUrl: 'http://127.0.0.1:8765/jobs/c/files/mix.wav',
+      stems: [{ name: 'a', url: 'http://127.0.0.1:8765/jobs/c/files/stems/a.wav' }],
+      summary: null, ir: null, irError: null, spectrogram: null, spectrogramError: null, composeOk: null, aiGenerated: null,
+    }
+    const w = mount(PreviewPanel, { global: { provide: { [STUDIO_KEY as symbol]: s } } })
+    const a = w.get('[data-testid="stem-link"]')
+    expect(a.attributes('href')).toBe('http://127.0.0.1:8765/jobs/c/files/stems/a.wav')
+    expect(a.attributes('download')).toBeUndefined()
     w.unmount()
   })
 })

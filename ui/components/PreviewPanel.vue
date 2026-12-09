@@ -111,9 +111,10 @@ function onError() {
             v-for="s in out.stems"
             :key="s.name"
           >
+            <!-- no `download` attribute: browsers ignore it for the cross-origin API (:8765) -->
             <a
               :href="s.url"
-              :download="`${s.name}.wav`"
+              data-testid="stem-link"
             >{{ s.name }}.wav</a>
           </li>
         </ul>

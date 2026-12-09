@@ -34,7 +34,7 @@ const IR: MusicIR = {
   ],
 }
 
-describe('curveAt (mirrors runtime/standalone/renderer.curve_at)', () => {
+describe('curveAt (mirrors runtime/standalone/renderer.curve_at_times)', () => {
   const c = (interp: ControlCurve['interp']): ControlCurve => ({ target: 'x', points: [[0, 100], [10, 1000]], interp })
   it('holds the ends', () => {
     expect(curveAt(c('linear'), -1)).toBe(100)

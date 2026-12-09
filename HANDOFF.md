@@ -38,12 +38,13 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- #158 Obsidian export: PR #169, re-review after fixing %%/$ escaping and case-only prune on APFS.
-- #156 dossier builder (`musica ref build`): PR #175, fixing 1 blocker (bogus charset crashes the build) plus hardening. It conflicts with #169 in `references/cli.py` and `docs/REFERENCES.md`; whichever lands second merges main.
-- #174 spectrogram retry button, CSP assertion in the #170 e2e: agent working.
-- Next: #167 (REF-1 follow-ups, after #169), #157 (agent integration, anti-copy, after #156), #147 item 4, #107, #48, #33, DoD 24-30.
-- Recently merged: #162, #164, #168, #172, #173; main CI green.
-- The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Open it only read-only with `mode=ro&immutable=1`; a plain `mode=ro` once created empty -wal/-shm files there, which were removed.
+- #48 plugins: PR #183 merged (plugin IR via HTTP API, worker watchdog, sandbox-exec confinement probe, MPE warning, ADR-0005 §8). PR #186 (`musica plugins discover`, cfprefsd deny, smoke evidence) is fixing a review blocker: the commercial-plugin smoke test must run only with an explicit env opt-in. It also covers temp-dir cleanup on kill, a host_info allow-list and control-character stripping in names. Still open on #48: a third-party AU via an App Sandbox helper, and a licensed full render.
+- #167 REF-1 follow-ups: PR #185, fixing a blocker (default-ignorable combining marks join words in `quote_words`), plus narrowing the instruction patterns and `&` in wikilink aliases.
+- #187 SEC-H1 (IR track id path traversal writes .wav outside the job dir): fix in progress.
+- #157 dossier-grounded agent, provenance, anti-copy check: in progress.
+- DoD 24 security review done on main 3654c2b: H1 #187; M1-M4 #188-#191; low-severity items in #192. MPE channel-1 bend bug #193.
+- Recently merged: #169, #175, #177, #179, #180, #182, #183, #184 (DoD 10 real-LLM repair evidence). Main CI green.
+- The SSD corpus index is at `corpora/_index/corpus_index.sqlite3`. Open it only read-only with `mode=ro&immutable=1`. A plain `mode=ro` once created empty -wal/-shm files; `musica corpus query` still opens it read-write (#192 L5).
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -69,10 +70,10 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-#134 Studio races, #107, #48 plugin runtime, #33 release, DoD 24-30 (security review, release).
+#188-#191 security fixes, #193, #107 item 1, #33 release, DoD 25-30, DoD 15 (needs the user's empty Live 12 Set).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.
-- Never load third-party plugins outside a temp HOME; a VST3 load once wrote a settings file under ~/Documents.
+- Never load third-party plugins outside a temp HOME and sandbox. A VST3 load once wrote a settings file under ~/Documents, and FM8 VST3 wrote ~/Library/Preferences/com.native-instruments.FM8.plist via cfprefsd (deleted with the user's OK on 2026-12-09; PR #186 denies cfprefsd). The user's plugins are in /Library/Audio/Plug-Ins; Komplete content is on the SSD. Testing with them is allowed, but no licence bypass.
 - Grammar does not accept fractions like `9/8` as values; ratio tunings use decimals.
 - `musica render x.json` still uses `MusicIR.from_json` (could switch to `load_ir`).

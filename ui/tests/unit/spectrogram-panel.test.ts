@@ -130,25 +130,25 @@ describe('SpectrogramPanel retry button (#174)', () => {
     oldPending.resolve(ANSWER)
   })
 
-  it('marks the panel busy and shows a Retrying… status while the retry runs (#181)', async () => {
-    const pending = deferred<typeof ANSWER>()
+  it('shows Retrying… while gated, and no ancestor of the status line is aria-busy (#181)', async () => {
+    const gate = deferred<typeof ANSWER>()
     let n = 0
-    const analyze = vi.fn(() => (++n === 1 ? Promise.reject(new ApiError('boom', 500)) : pending.promise))
+    const analyze = vi.fn(() => (++n === 1 ? Promise.reject(new ApiError('boom', 500)) : gate.promise))
     const { studio, wrapper } = setup(analyze as unknown as Api['analyze'])
     await studio.loadJob(mix(), false)
     await nextTick()
-    const section = wrapper.get('section')
     const status = wrapper.get('[data-testid="spectrogram-status"]')
     expect(status.attributes('role')).toBe('status')
     expect(status.text()).toBe('')
-    expect(section.attributes('aria-busy')).toBeUndefined()
     await wrapper.get('[data-testid="spectrogram-retry"]').trigger('click')
     await nextTick()
-    expect(section.attributes('aria-busy')).toBe('true')
+    // the retry is paused at the gate
     expect(status.text()).toBe('Retrying…')
-    pending.resolve(ANSWER)
-    await vi.waitFor(() => expect(section.attributes('aria-busy')).toBeUndefined())
-    expect(status.text()).toBe('')
+    expect(status.element.closest('[aria-busy="true"]')).toBeNull() // itself and every ancestor
+    expect(wrapper.element.querySelector('[aria-busy="true"]')).not.toBeNull() // busy is still signalled, on the error row
+    gate.resolve(ANSWER)
+    await vi.waitFor(() => expect(status.text()).toBe(''))
+    expect(wrapper.element.querySelector('[aria-busy="true"]')).toBeNull()
   })
 
   it('announces a failed retry again, with a prefix, even for the same message (#181)', async () => {

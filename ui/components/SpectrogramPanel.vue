@@ -43,7 +43,6 @@ watch(spec, async (s) => {
   <section
     class="panel"
     aria-labelledby="spectrogram-heading"
-    :aria-busy="retrying ? 'true' : undefined"
   >
     <div class="panel-head">
       <h2
@@ -66,9 +65,13 @@ watch(spec, async (s) => {
     >
       {{ retrying ? 'Retrying…' : '' }}
     </p>
+    <!-- aria-busy sits on this row only: it must never be on an ancestor of the status line above,
+         or screen readers may hold back "Retrying…" until it stops being busy -->
     <div
       v-if="state.output?.spectrogramError"
       class="error-row"
+      data-testid="spectrogram-error-row"
+      :aria-busy="retrying ? 'true' : undefined"
     >
       <!-- left out while retrying: a failed retry inserts it again, so role=alert is announced
            even when the text equals the previous error (#181) -->

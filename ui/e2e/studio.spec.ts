@@ -285,6 +285,6 @@ test('#181: Retry by keyboard after a failed /analyze keeps focus on the heading
   await expect(page.locator('#spectrogram-heading')).toBeFocused()
   await expect(retry).toHaveCount(0)
   await expect(page.getByTestId('spectrogram-status')).toHaveText('')
-  await expect(page.locator('section[aria-labelledby="spectrogram-heading"]')).not.toHaveAttribute('aria-busy', 'true')
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
   expect(violations).toEqual([])
 })

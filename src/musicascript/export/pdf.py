@@ -7,8 +7,17 @@ Engravers are looked up on PATH, in this order:
 
 The engraver reads the MusicXML this package wrote; its own layout decisions (and how it
 displays fractional alterations) are outside our control. Processes run without a shell,
-with a timeout (killing the engraver's whole process group), in a temporary directory; only
-the final PDF is returned to the caller, which writes it.
+with a timeout, in a temporary directory; only the final PDF is returned to the caller, which
+writes it. Each engraver runs in its own process group, and that whole group is killed when the
+command ends, however it ends (normal exit, error, timeout, early stop), so helper processes
+an engraver started never outlive it.
+
+Hung engravers (#210). MuseScore 4 was observed to write a complete PDF and then never exit.
+While the command that produces the final PDF runs, the PDF is watched: once it is complete
+(`_is_pdf`) and unchanged (size and mtime) for `SETTLE_S`, the engraver is stopped and the PDF
+kept with a warning. A file that is still growing, or has no trailer yet, is never accepted,
+so a slow engraver that is still writing runs on up to the timeout. If the timeout fires and
+the PDF is complete, it is kept with a warning too; otherwise the export fails as before.
 
 Confinement (#189). The MusicXML carries text that may come from an LLM or from someone
 else's IR (titles, part names, lyrics), and LilyPond executes Scheme embedded in its input,
@@ -37,10 +46,13 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+from typing import Literal, NamedTuple
 
 from musicascript import confine
 
@@ -49,6 +61,9 @@ from .result import FormatResult
 MUSESCORE_NAMES = ("mscore", "mscore4portable", "musescore", "musescore4")
 TIMEOUT_S = 180.0
 SAFE_PROBE_TIMEOUT_S = 60.0
+# early completion (#210): a complete PDF unchanged this long means the engraver is done
+SETTLE_S = 2.0
+POLL_S = 0.25
 # sandbox-exec confinement (macOS only); module attributes so that tests can switch them
 CONFINE = sys.platform == "darwin"
 SANDBOX_EXEC = confine.SANDBOX_EXEC
@@ -87,35 +102,99 @@ def _killed_by_signal(code: int) -> bool:
     return code < 0 or code >= 128
 
 
+class _Run(NamedTuple):
+    code: int
+    output: bytes  # stderr, with stdout merged into it if `with_stdout`
+    # None: the process exited by itself. "settled": stopped because the watched PDF was
+    # complete and unchanged for SETTLE_S. "timeout": stopped at the timeout, PDF complete.
+    stopped: Literal["settled", "timeout"] | None = None
+
+
+def _file_state(p: Path) -> tuple[int, int] | None:
+    """(size, mtime) of a regular file (not a symlink), else None."""
+    try:
+        st = p.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # the group is already gone
+
+
+def _wait(
+    proc: subprocess.Popen[bytes], limit: float, pdf: Path | None
+) -> Literal["settled", "timeout"] | None:
+    """Wait for `proc` to exit (None), up to `limit` s ("timeout"). If `pdf` is given, poll
+    it and return "settled" as soon as it is complete and has not changed for SETTLE_S."""
+    deadline = time.monotonic() + limit
+    seen: tuple[int, int] | None = None
+    since = 0.0
+    while True:
+        left = deadline - time.monotonic()
+        try:
+            proc.wait(timeout=max(0.0, left if pdf is None else min(POLL_S, left)))
+            return None
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        if now >= deadline:
+            return "timeout"
+        if pdf is None:
+            continue  # woke up early: wait for the rest
+        state = _file_state(pdf)
+        if state != seen:
+            seen, since = state, now
+        elif state is not None and now - since >= SETTLE_S and _is_pdf(pdf):
+            return "settled"
+
+
 def _run(
     cmd: list[str],
     cwd: str,
     env: dict[str, str],
     timeout: float | None = None,
     with_stdout: bool = False,
-) -> tuple[int, bytes]:
-    """Run without a shell in its own process group; on timeout kill the whole group, so
-    helper processes an engraver started do not outlive it. Returns the exit code and
-    stderr (with stdout merged into it if `with_stdout`)."""
-    with subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE if with_stdout else subprocess.DEVNULL,
-        stderr=subprocess.STDOUT if with_stdout else subprocess.PIPE,
-        start_new_session=True,
-    ) as proc:
+    pdf: Path | None = None,
+) -> _Run:
+    """Run without a shell in its own process group and kill that whole group when the
+    command ends, so helper processes an engraver started do not outlive it. With `pdf`
+    (only for the command that writes the final PDF), stop early once that PDF is complete
+    and settled, and keep it at the timeout if it is complete (#210). Raises TimeoutExpired
+    otherwise.
+
+    Output goes to a temporary file, not a pipe: nothing has to be drained while polling,
+    and a helper process that inherited the descriptor cannot keep us waiting."""
+    limit = TIMEOUT_S if timeout is None else timeout
+    with tempfile.TemporaryFile() as log:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=log if with_stdout else subprocess.DEVNULL,
+            stderr=log,
+            start_new_session=True,
+        )
         try:
-            out, err = proc.communicate(timeout=TIMEOUT_S if timeout is None else timeout)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.communicate()
-            raise
-        return proc.returncode, out if with_stdout else err
+            stopped = _wait(proc, limit, pdf)
+        finally:
+            # A stopped engraver is not reaped yet, so its pid (= the group id) is still
+            # ours. After a normal exit it is reaped; the group id stays reserved while any
+            # member lives, and if none does the kill finds nothing.
+            _kill_group(proc)
+            proc.wait()
+        log.seek(0)
+        output = log.read()
+    if stopped == "timeout" and (pdf is None or not _is_pdf(pdf)):
+        raise subprocess.TimeoutExpired(cmd, limit, output=output)
+    return _Run(proc.returncode, output, stopped)
 
 
 def confinement_problem() -> str | None:
@@ -152,13 +231,13 @@ def lilypond_has_safe_mode(lilypond: str, work: str, env: dict[str, str]) -> boo
     key = (os.path.realpath(lilypond), st.st_size, st.st_mtime_ns)
     if key not in _safe_cache:
         try:
-            _, out = _run(
+            out = _run(
                 _confined([lilypond, "-dhelp"], work),
                 work,
                 env,
                 timeout=SAFE_PROBE_TIMEOUT_S,
                 with_stdout=True,
-            )
+            ).output
         except (OSError, subprocess.TimeoutExpired):
             return False  # not cached: it may answer next time
         _safe_cache[key] = bool(_SAFE_OPTION.search(out.decode(errors="replace")))
@@ -217,16 +296,30 @@ def export_pdf(musicxml: bytes) -> tuple[bytes | None, FormatResult]:
                 + ["-o", str(Path(tmp) / "score"), str(ly)],
             ]
         for i, cmd in enumerate(cmds):
+            last = i == len(cmds) - 1
             try:
-                code, err = _run(_confined(cmd, tmp), tmp, env)
+                code, err, stopped = _run(_confined(cmd, tmp), tmp, env, pdf=pdf if last else None)
             except (OSError, subprocess.TimeoutExpired) as e:
                 res.status = "failed"
                 res.reason = f"{name} engraver did not run to completion: {type(e).__name__}"
                 return None, res
+            if stopped is not None:
+                # MuseScore 4 was observed to hang after writing a complete PDF (#210)
+                when = (
+                    f"{SETTLE_S:g} s after writing a complete PDF"
+                    if stopped == "settled"
+                    else f"within the {TIMEOUT_S:g} s timeout"
+                )
+                tail = _stderr_tail(err, tmp)
+                res.warnings.append(
+                    f"{name} did not exit {when}; it was stopped and the complete PDF kept"
+                    + (f" ({tail})" if tail else "")
+                )
+                continue
             if code == 0:
                 continue
             msg = f"{name} exited with code {code}: {_stderr_tail(err, tmp)}"
-            if i == len(cmds) - 1 and _killed_by_signal(code) and _is_pdf(pdf):
+            if last and _killed_by_signal(code) and _is_pdf(pdf):
                 # MuseScore 4 on macOS was observed to abort during shutdown after writing
                 res.warnings.append(
                     msg + " (killed by a signal after writing a complete PDF; kept)"

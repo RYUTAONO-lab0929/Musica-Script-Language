@@ -37,6 +37,7 @@
 | `runtime/ableton/` | Ableton アダプタ |
 | `theory/` | 規則エンジン（hard/soft/statistical/aesthetic/exception）と規則セット |
 | `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |
+| `references/` | 参照ドシエ（ADR-0008）。依頼ごとに保存・再利用する参照ライブラリ（既定 `~/.musicascript/references/`、リポジトリ外）。項目は出典＋内容ハッシュで重複排除し、ライセンスフラグ（NC/SA など）を作品へ伝播。`musica ref list\|show\|new\|add-item`。docs/REFERENCES.md |
 | `assets/` | ローカル資産レジストリ（`~/.musicascript/registry.sqlite`）。`analysis.py` がサンプル記述子を測定し同レジストリの `sample_analysis` に保存、`search.py` が明示的な語彙表で自然言語検索（docs/SAMPLE_ANALYSIS.md, ADR-0006） |
 | `analysis/` | 音響特徴量と評価レポート。評価 v2（#27）: `loudness.py`（ITU-R BS.1770-5 統合ラウドネス、EBU Tech 3341 M/S 最大値、Tech 3342 LRA）、`structure.py`（自己類似行列・novelty による区間境界、フレーム数上限あり）、`image.py`（標準ライブラリだけのスペクトログラム PNG）、`timbre.py`（音色類似度フック。既定で無効、品質スコアではない）、`evaluate.py`（上記の統合と、改訂ループ停止判定用の objective-check deficit）。docs/evidence/27-eval-v2.md |
 | `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ。多役割エージェント（`team.py`, `roles.py`）は docs/AGENT_ROLES.md |

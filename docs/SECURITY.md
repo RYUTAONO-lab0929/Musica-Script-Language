@@ -15,6 +15,7 @@ API keys, `.env*`, private keys, OAuth tokens, commercial plugin binaries, licen
 - The local registry (`~/.musicascript/registry.sqlite`) stays outside the repo; the IR stores registry ids, not paths
   (IR 0.4.0 validates `AudioEvent.asset` against an id pattern without `/`, `~` or `:`, and the compiler rejects
   path-like ids with MS291; ids are resolved only by the loader, inside allow-listed roots). Sample analysis results (`musica assets analyze`) are stored there too, contain no paths, and analysis is bounded (512 MiB per file, 8–384 kHz, ≤ 256 channels, block-wise decoding of at most the first 60 s / 8 M frames; per-file errors are recorded, not fatal).
+- Reference dossiers (`musica ref`, ADR-0008) live outside the repo (`~/.musicascript/references/` or `$MUSICASCRIPT_REFERENCES`; a root inside a MusicaScript checkout is refused). They store dataset ids with relative paths, URLs or bare file names, never absolute local paths (every string is checked), and every load re-validates ids, hashes and licence flags.
 - Ableton integration uses a dedicated MusicaScript test Set; it never edits or saves over existing projects.
 
 ## Local API (`musica serve`)

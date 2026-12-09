@@ -1,0 +1,408 @@
+"""File-based reference library (ADR-0008).
+
+Layout under the root (default `<MUSICASCRIPT_HOME>/references`, i.e.
+`~/.musicascript/references`; override with `MUSICASCRIPT_REFERENCES` or an explicit root)::
+
+    <root>/dossiers/<dossier-id>.json   # one self-contained dossier per request
+    <root>/items/<item-id>.json         # shared item pool, one file per reference
+    <root>/.lock                        # writers hold an exclusive flock while writing
+
+Files are plain, sorted, indented JSON so a person can review and edit them. Every read is
+size-limited and re-validated (ids, hashes and licence summary are recomputed), so a hand
+edit that breaks an invariant is reported rather than trusted. Writes are atomic
+(temporary file + `os.replace`). The root must not lie inside a MusicaScript checkout.
+"""
+
+from __future__ import annotations
+
+import datetime
+import fcntl
+import json
+import os
+import tempfile
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ValidationError
+
+from musicascript.references.models import (
+    DOSSIER_ID_RE,
+    ITEM_ID_RE,
+    Dossier,
+    ReferenceItem,
+    RequestDescriptor,
+    merge_licence,
+)
+
+ENV_REFERENCES = "MUSICASCRIPT_REFERENCES"
+MAX_FILE_BYTES = 8 * 1024 * 1024
+DOSSIERS_DIR = "dossiers"
+ITEMS_DIR = "items"
+
+
+class DossierError(ValueError):
+    """A reference file could not be read, validated or written."""
+
+
+def default_root() -> Path:
+    """`$MUSICASCRIPT_REFERENCES`, else `<MUSICASCRIPT_HOME>/references`."""
+    env = os.environ.get(ENV_REFERENCES)
+    if env:
+        return Path(env).expanduser()
+    from musicascript.assets.config import home_dir
+
+    return home_dir() / "references"
+
+
+def _inside_checkout(path: Path) -> bool:
+    """True if `path` is inside a MusicaScript source checkout (dossiers stay out of git)."""
+    for d in (path, *path.parents):
+        if (d / ".git").exists() and (d / "src" / "musicascript").is_dir():
+            return True
+    return False
+
+
+def now_utc() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(MAX_FILE_BYTES + 1)
+    except OSError as e:
+        raise DossierError(f"{path.name}: cannot read: {e.strerror}") from e
+    if len(raw) > MAX_FILE_BYTES:
+        raise DossierError(f"{path.name}: larger than {MAX_FILE_BYTES} bytes")
+    try:
+        return json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as e:
+        raise DossierError(f"{path.name}: invalid JSON: {e}") from e
+
+
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"non-finite number {name} is not allowed")
+
+
+def _validate[M: BaseModel](model: type[M], data: Any, label: str) -> M:
+    if not isinstance(data, dict):
+        raise DossierError(f"{label}: top level must be an object")
+    try:
+        return model.model_validate(data)
+    except ValidationError as e:
+        msgs = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"
+            for err in e.errors()[:10]
+        )
+        raise DossierError(f"{label}: {msgs}") from None
+
+
+def dump_json(model: BaseModel) -> str:
+    """Deterministic, human-editable JSON text for a dossier or item."""
+    data = model.model_dump(mode="json", exclude_none=True)
+    return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def load_dossier_file(path: Path) -> Dossier:
+    """Load and fully validate one dossier file (any location)."""
+    return _validate(Dossier, _read_json(path), path.name)
+
+
+def load_item_file(path: Path) -> ReferenceItem:
+    return _validate(ReferenceItem, _read_json(path), path.name)
+
+
+def parse_item_input(data: Any, label: str = "item") -> ReferenceItem:
+    """A user-written item (JSON object), with or without `id`."""
+    if not isinstance(data, dict):
+        raise DossierError(f"{label}: top level must be an object")
+    try:
+        return ReferenceItem.from_input(data)
+    except ValidationError as e:
+        msgs = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"
+            for err in e.errors()[:10]
+        )
+        raise DossierError(f"{label}: {msgs}") from None
+    except ValueError as e:
+        raise DossierError(f"{label}: {e}") from None
+
+
+# ----------------------------------------------------------------------- merging
+Outcome = Literal["added", "duplicate", "merged"]
+
+
+@dataclass(frozen=True)
+class ItemResult:
+    """What happened to one item on `add_items` / `append`."""
+
+    id: str
+    outcome: Outcome
+    note: str = ""
+
+
+@dataclass
+class AddReport:
+    results: list[ItemResult] = field(default_factory=list)
+
+    def count(self, outcome: Outcome) -> int:
+        return sum(1 for r in self.results if r.outcome == outcome)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "added": self.count("added"),
+            "duplicate": self.count("duplicate"),
+            "merged": self.count("merged"),
+            "items": [{"id": r.id, "outcome": r.outcome, "note": r.note} for r in self.results],
+        }
+
+
+def merge_item(existing: ReferenceItem, new: ReferenceItem) -> tuple[ReferenceItem, ItemResult]:
+    """Combine two statements about the same reference (same id).
+
+    The existing item wins, except that licence restrictions only ever accumulate: if the new
+    statement sets a flag the old one did not, the flag is added (`merged`). Other differences
+    (excerpt, features, confidence) are kept as they were and reported in the note.
+    """
+    if existing.id != new.id:
+        raise ValueError("merge_item needs two items with the same id")
+    if existing == new:
+        return existing, ItemResult(existing.id, "duplicate")
+    lic = merge_licence(existing.license, new.license)
+    others = [
+        f
+        for f in (
+            "excerpt",
+            "features",
+            "confidence",
+            "title",
+            "composer",
+            "generated",
+            "retrieved_at",
+        )
+        if getattr(existing, f) != getattr(new, f)
+    ]
+    note = f"kept existing {', '.join(others)}" if others else ""
+    if lic != existing.license:
+        merged = existing.model_copy(update={"license": lic})
+        merged = ReferenceItem.model_validate(merged.model_dump())  # re-run validators
+        return merged, ItemResult(existing.id, "merged", ("licence restricted; " + note).strip())
+    return existing, ItemResult(existing.id, "duplicate", note)
+
+
+def merge_into(current: dict[str, ReferenceItem], new_items: Iterable[ReferenceItem]) -> AddReport:
+    """Merge `new_items` into `current` (id -> item) in place."""
+    report = AddReport()
+    for it in new_items:
+        old = current.get(it.id)
+        if old is None:
+            current[it.id] = it
+            report.results.append(ItemResult(it.id, "added"))
+        else:
+            current[it.id], res = merge_item(old, it)
+            report.results.append(res)
+    return report
+
+
+# ------------------------------------------------------------------------- store
+@dataclass(frozen=True)
+class DossierSummary:
+    id: str
+    request: dict[str, Any]
+    items: int
+    updated_at: str
+    content_hash: str
+    non_commercial: bool
+    share_alike: bool
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {k: v for k, v in self.__dict__.items() if v is not None}
+
+
+class ReferenceStore:
+    """The accumulating reference library on disk."""
+
+    def __init__(self, root: Path | None = None, *, clock: Callable[[], Any] = now_utc) -> None:
+        self.root = (root if root is not None else default_root()).expanduser()
+        self._clock = clock
+
+    # ----------------------------------------------------------------- paths
+    @property
+    def dossiers_dir(self) -> Path:
+        return self.root / DOSSIERS_DIR
+
+    @property
+    def items_dir(self) -> Path:
+        return self.root / ITEMS_DIR
+
+    def dossier_path(self, dossier_id: str) -> Path:
+        if not DOSSIER_ID_RE.match(dossier_id):
+            raise DossierError(f"not a dossier id: {dossier_id!r}")
+        return self.dossiers_dir / f"{dossier_id}.json"
+
+    def item_path(self, item_id: str) -> Path:
+        if not ITEM_ID_RE.match(item_id):
+            raise DossierError(f"not an item id: {item_id!r}")
+        return self.items_dir / f"{item_id}.json"
+
+    # ----------------------------------------------------------------- writes
+    def _check_root(self) -> None:
+        resolved = self.root.resolve()
+        if _inside_checkout(resolved):
+            raise DossierError(
+                "the reference root must not be inside a MusicaScript checkout "
+                f"(set {ENV_REFERENCES} or MUSICASCRIPT_HOME)"
+            )
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        self._check_root()
+        self.root.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.root / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    @staticmethod
+    def _write_atomic(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def _pool_merge(self, items: Iterable[ReferenceItem]) -> AddReport:
+        """Merge into the shared pool; caller holds the lock."""
+        report = AddReport()
+        for it in items:
+            p = self.item_path(it.id)
+            if p.exists():
+                merged, res = merge_item(load_item_file(p), it)
+                if res.outcome == "merged":
+                    self._write_atomic(p, dump_json(merged))
+            else:
+                self._write_atomic(p, dump_json(it))
+                res = ItemResult(it.id, "added")
+            report.results.append(res)
+        return report
+
+    def add_items(self, items: Iterable[ReferenceItem]) -> AddReport:
+        """Add items to the shared pool (no dossier). Duplicates are not rewritten."""
+        with self._locked():
+            return self._pool_merge(list(items))
+
+    def save_dossier(self, dossier: Dossier) -> Path:
+        """Write a dossier as is (it is already validated) and register its items in the pool."""
+        with self._locked():
+            self._pool_merge(dossier.items)
+            p = self.dossier_path(dossier.id)
+            self._write_atomic(p, dump_json(dossier))
+            return p
+
+    def open_dossier(self, request: RequestDescriptor) -> tuple[Dossier, bool]:
+        """Reuse the dossier for `request`, or create and save an empty one.
+
+        Returns `(dossier, created)`.
+        """
+        with self._locked():
+            p = self.dossier_path(request.dossier_id())
+            if p.exists():
+                return load_dossier_file(p), False
+            d = Dossier.build(request, [], created_at=self._clock())
+            self._write_atomic(p, dump_json(d))
+            return d, True
+
+    def append(self, dossier_id: str, items: Iterable[ReferenceItem]) -> tuple[Dossier, AddReport]:
+        """Append items to an existing dossier (deduplicated) and to the shared pool.
+
+        Items already in the dossier are not duplicated; licence flags only accumulate.
+        The dossier is rewritten only if something changed.
+        """
+        new = list(items)
+        with self._locked():
+            p = self.dossier_path(dossier_id)
+            if not p.exists():
+                raise DossierError(f"no dossier {dossier_id}")
+            d = load_dossier_file(p)
+            pool_report = self._pool_merge(new)
+            # the pool may already hold a more restrictive licence for an item: use it
+            pooled = [load_item_file(self.item_path(r.id)) for r in pool_report.results]
+            current = {it.id: it for it in d.items}
+            report = merge_into(current, pooled)
+            if all(r.outcome == "duplicate" for r in report.results):
+                return d, report
+            d = Dossier.build(
+                d.request, current.values(), created_at=d.created_at, updated_at=self._clock()
+            )
+            self._write_atomic(p, dump_json(d))
+            return d, report
+
+    # ------------------------------------------------------------------ reads
+    def load_dossier(self, dossier_id: str) -> Dossier:
+        p = self.dossier_path(dossier_id)
+        if not p.exists():
+            raise DossierError(f"no dossier {dossier_id}")
+        return load_dossier_file(p)
+
+    def find_dossier(self, request: RequestDescriptor) -> Dossier | None:
+        p = self.dossier_path(request.dossier_id())
+        return load_dossier_file(p) if p.exists() else None
+
+    def load_item(self, item_id: str) -> ReferenceItem:
+        p = self.item_path(item_id)
+        if not p.exists():
+            raise DossierError(f"no item {item_id}")
+        return load_item_file(p)
+
+    def dossier_ids(self) -> list[str]:
+        if not self.dossiers_dir.is_dir():
+            return []
+        return sorted(
+            p.stem
+            for p in self.dossiers_dir.iterdir()
+            if p.suffix == ".json" and DOSSIER_ID_RE.match(p.stem)
+        )
+
+    def item_ids(self) -> list[str]:
+        if not self.items_dir.is_dir():
+            return []
+        return sorted(
+            p.stem
+            for p in self.items_dir.iterdir()
+            if p.suffix == ".json" and ITEM_ID_RE.match(p.stem)
+        )
+
+    def list_dossiers(self) -> list[DossierSummary]:
+        """One summary per dossier file; a broken file is listed with its error."""
+        out: list[DossierSummary] = []
+        for did in self.dossier_ids():
+            try:
+                d = self.load_dossier(did)
+            except DossierError as e:
+                out.append(DossierSummary(did, {}, 0, "", "", False, False, error=str(e)))
+                continue
+            out.append(
+                DossierSummary(
+                    id=d.id,
+                    request=d.request.model_dump(exclude_none=True),
+                    items=len(d.items),
+                    updated_at=d.updated_at.isoformat(),
+                    content_hash=d.content_hash,
+                    non_commercial=d.licence_summary.non_commercial,
+                    share_alike=d.licence_summary.share_alike,
+                )
+            )
+        return out

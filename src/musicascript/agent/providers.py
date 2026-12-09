@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import urllib.request
 from dataclasses import dataclass, field
@@ -48,7 +49,8 @@ class Provider(Protocol):
 # Deliberately not passed: ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN. In `-p` mode the CLI
 # uses an API key from the environment whenever one is set, so a key in the server's env
 # would silently switch claude-code to paid API billing instead of the user's Claude plan.
-# Paid API use has its own explicit opt-in: `musica serve --allow-provider anthropic`.
+# Paid API use has its own explicit opt-in: `musica serve --allow-provider anthropic`, and on
+# the CLI `--provider anthropic` (`auto` never picks a paid API, #243).
 # Also not passed: proxy and CA variables (HTTPS_PROXY, NODE_EXTRA_CA_CERTS) and cloud-provider
 # switches (CLAUDE_CODE_USE_BEDROCK / _VERTEX and their credentials); those setups are not
 # supported by this provider. Limitations: the CLI still reads its user-level files under HOME
@@ -253,14 +255,35 @@ class RuleBasedProvider:
         )
 
 
+# Providers billed per call to an API key, with the variable holding the key. `auto` never
+# picks one (#243): they run only when named explicitly (`musica compose --provider
+# anthropic`), the CLI's counterpart of `musica serve --allow-provider anthropic`.
+PAID_PROVIDERS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+
+
+def auto_skip_notice() -> str | None:
+    """The one line `auto` prints on stderr when it leaves a configured API key unused."""
+    skipped = [n for n, var in PAID_PROVIDERS.items() if os.environ.get(var)]
+    if not skipped:
+        return None
+    keys = " and ".join(PAID_PROVIDERS[n] for n in skipped)
+    verb = "is" if len(skipped) == 1 else "are"
+    opt_in = " or ".join(f"--provider {n}" for n in skipped)
+    return (
+        f"musica: {keys} {verb} set, but provider 'auto' never uses a paid API; "
+        f"to use it, pass {opt_in}"
+    )
+
+
 def get_provider(name: str = "auto") -> Provider:
+    """`auto` resolves only to providers with no per-call bill: `claude-code` (the user's own
+    Claude plan) when the `claude` CLI is on PATH, else the non-AI `rule-based`. The paid API
+    providers in PAID_PROVIDERS are returned only when named explicitly."""
     if name == "auto":
-        if AnthropicProvider.available():
-            return AnthropicProvider()
+        if (note := auto_skip_notice()) is not None:
+            print(note, file=sys.stderr)
         if ClaudeCodeProvider.available():
             return ClaudeCodeProvider()
-        if OpenAIProvider.available():
-            return OpenAIProvider()
         return RuleBasedProvider()
     if name == "scripted-fake":
         from .fake import ScriptedRoleProvider  # deterministic, non-AI; for dry runs/tests

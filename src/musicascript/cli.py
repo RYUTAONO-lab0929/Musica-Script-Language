@@ -28,6 +28,13 @@ from musicascript.runtime.standalone.renderer import (
 )
 
 SEED_HELP = "seed for choose(...); overrides meta { seed: n } (same seed = same IR)"
+# #243: `auto` never picks a paid API; naming `anthropic` / `openai` is the opt-in, like
+# `musica serve --allow-provider` on the server.
+PROVIDER_HELP = (
+    "claude-code | anthropic | openai | rule-based | auto (default). auto uses claude-code "
+    "(your Claude plan) if the claude CLI is installed, else rule-based; it never uses a paid "
+    "API. anthropic and openai are paid APIs billed to your API key and run only when named here"
+)
 log = logging.getLogger(__name__)
 # #228: `MUSICASCRIPT_DEBUG=1` re-raises a validation error `main` would otherwise reduce to
 # one line, so a programming bug that surfaces as a `ValidationError` keeps its traceback.
@@ -212,9 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("compose", help="natural language -> MusicaScript -> WAV (AI agent)")
     c.add_argument("prompt")
     c.add_argument("-o", "--out", required=True, help="output directory")
-    c.add_argument(
-        "--provider", default="auto", help="claude-code | anthropic | openai | rule-based | auto"
-    )
+    c.add_argument("--provider", default="auto", help=PROVIDER_HELP)
     c.add_argument("--max-iters", type=int, default=3)
     _dossier_args(c)
 
@@ -223,9 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     c.add_argument("file", help="draft .msc that fails to compile (the seed)")
     c.add_argument("-o", "--out", required=True, help="output directory")
-    c.add_argument(
-        "--provider", default="auto", help="claude-code | anthropic | openai | rule-based | auto"
-    )
+    c.add_argument("--provider", default="auto", help=PROVIDER_HELP)
     c.add_argument("--max-iters", type=int, default=3, help="provider calls (hard max 6)")
     c.add_argument("--prompt", help="intent of the draft (default: keep its musical intent)")
 
@@ -237,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument(
         "--provider",
         default="scripted-fake",
-        help="claude-code | anthropic | openai | scripted-fake (non-AI dry run, default)",
+        help="claude-code | anthropic | openai | scripted-fake (non-AI dry run, default). "
+        "anthropic and openai are paid APIs billed to your API key",
     )
     c.add_argument("--profile", action="append", default=[], help="knowledge profile id")
     c.add_argument("--max-iters", type=int, default=4, help="program versions (hard max 8)")

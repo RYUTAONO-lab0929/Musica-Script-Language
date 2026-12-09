@@ -394,7 +394,8 @@ def repair(
 
     Raises `RepairRefused` when the draft already compiles, so a run always starts from (and
     records) real compiler diagnostics, and when `provider` names a non-AI provider
-    (`rule-based`, `scripted-fake`, or `auto` with no LLM available): those ignore the draft.
+    (`rule-based`, `scripted-fake`, or `auto` without the `claude` CLI; `auto` never picks a
+    paid API, #243): those ignore the draft.
     A provider object passed in directly (e.g. a scripted test double) is used as given."""
     if not seed_diagnostics(draft):
         raise RepairRefused("draft already compiles; nothing to repair")
@@ -403,7 +404,7 @@ def repair(
         if not prov.is_ai:
             raise RepairRefused(
                 f"provider {prov.name!r} is not an AI provider and cannot repair a draft; "
-                "use --provider claude-code, anthropic or openai"
+                "use --provider claude-code, or name a paid API: anthropic or openai"
             )
         provider = prov
     result = compose(

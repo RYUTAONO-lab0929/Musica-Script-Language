@@ -1,0 +1,27 @@
+{
+  "name": "musicascript-syntax",
+  "displayName": "MusicaScript",
+  "description": "Syntax highlighting for MusicaScript (.msc)",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "musicascript",
+        "aliases": ["MusicaScript", "msc"],
+        "extensions": [".msc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "musicascript",
+        "scopeName": "source.musicascript",
+        "path": "./musicascript.tmLanguage.json"
+      }
+    ]
+  }
+}

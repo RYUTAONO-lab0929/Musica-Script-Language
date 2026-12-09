@@ -9,11 +9,15 @@ piece "Form and Chance" {
   // per-note parameters travel into the IR as data (articulation, dynamics, anything named)
   let call = seq [D4:1b {articulation: tenuto, dynamic: "mp"}, F4:1b, A4:2b {articulation: legato}]
   let answer_a = seq [G4:1b {dynamic: "mf"}, E4:1b, D4:2b {articulation: legato}]
-  let answer_b = seq [C5:0.5b {articulation: staccato}, A4:0.5b {articulation: staccato}, G4:1b, D4:2b]
+  let answer_b = seq [
+    C5:0.5b {articulation: staccato}, A4:0.5b {articulation: staccato}, G4:1b, D4:2b
+  ]
   let answer_c = seq [E4:1b, F4:1b {accent: 0.6}, D4:2b]
 
   instrument bell = synth.additive(partials: [1, 0.45, 0.2, 0.08], decay: 2.5s, release: 700ms)
-  instrument reed = synth.subtractive(wave: "saw", cutoff: 1400hz, resonance: 0.2, attack: 30ms, release: 300ms)
+  instrument reed = synth.subtractive(
+    wave: "saw", cutoff: 1400hz, resonance: 0.2, attack: 30ms, release: 300ms
+  )
   bus room = fx.reverb(size: 0.75, mix: 0.3)
 
   part lead on bell -> room {

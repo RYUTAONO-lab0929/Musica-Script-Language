@@ -443,8 +443,32 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 
 `musica check | compile | render | analyze | fmt | compose` (see `README.md`); `check`, `compile` and `render` take
 `--seed N`. The formatter is idempotent and semantics-preserving, including v0.2 syntax (tested); it never changes
-`choose` results. There is no editor syntax-highlighting definition in this repository yet; the Lark grammar is the
-reference for one.
+`choose` results.
+
+**Formatter (`musica fmt`).** Two-space indentation by `{ }` depth and canonical spacing around `, | -> =`. A
+statement continues over the following lines while a `(` or `[` is open, or while the next line starts with `|` (an
+effect chain). A statement longer than 100 columns is wrapped: first after the `{` and before the `}` of every `{ }` written on its line (each item then becomes a statement in the block), then an effect chain before each `|`; otherwise the longest
+top-level `( )`, `[ ]` or (inside brackets) `{ }` group breaks after its opening bracket, with its items on one line if they fit,
+packed into lines if every item is flat, else one per line and wrapped the same way. Line breaks typed inside `( )` or
+`[ ]` are re-joined and re-wrapped, so they do not depend on how such a list was typed (lines inside a block `{ }`
+stay separate statements). A statement with a comment inside keeps its
+line breaks and is only re-indented. Only whitespace the grammar ignores is changed, never inside a string or token;
+tests check idempotence and an identical Music IR before and after formatting for every `.msc` in the repository,
+also at narrower widths. Comments are never wrapped. A statement nested deeper than 100 brackets, or whose
+non-space length times nesting depth exceeds `WRAP_BUDGET`, stays on one line. Only `\n` ends a line (with an optional `\r`
+before it), as in the parser: `\f`, `\v`, `\x85`, U+2028 and other characters Python also treats as line breaks
+stay inside their line, comment or string.
+
+**Editor support.** [`editors/textmate/musicascript.tmLanguage.json`](../editors/textmate/musicascript.tmLanguage.json)
+is a TextMate grammar (scope `source.musicascript`, file type `.msc`). It covers comments, strings with the JSON
+escapes of §2 (other escapes and unpaired surrogate escapes are marked invalid), keywords, numbers and quantities with every unit, note names with
+cents, scale degrees, operators, devices (`synth.*`, `sampler`, `fx.*`, `plugin.*`), built-in functions, tunings,
+track controls, speaker layouts and curve interpolations. `editors/textmate/package.json` makes the folder a VS Code
+extension that associates `.msc` with it: copy or symlink the folder into `~/.vscode/extensions/` (or use
+*Developer: Install Extension from Location*), or import the grammar into any TextMate-compatible editor.
+`tests/test_textmate_grammar.py` keeps the grammar in sync with `grammar.lark`, `stdlib.py` and the compiler, and
+tokenises every `.msc` in the repository, comparing each token's scope with the token Lark produces. The web UI
+editor (`ui/`) is a plain textarea and does not use the grammar yet.
 
 Examples: `examples/form_and_chance.msc` (sections, form, `choose`, per-note parameters) and
 `examples/functions.msc` (recursive `def`, arithmetic, conditionals, 19-EDO).

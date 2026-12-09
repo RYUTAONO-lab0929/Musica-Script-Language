@@ -119,6 +119,61 @@ export interface ComposeRequest {
   provider: string
   max_iters: number
   sample_rate: SampleRate
+  /** a reference dossier in the server's local store (#157, #196): `dos-` + 16 hex digits */
+  dossier?: string
+}
+
+// ---------------------------------------------------------------- reference dossiers (#196)
+
+export interface DossierLicence {
+  id: string
+  non_commercial: boolean
+  share_alike: boolean
+  no_derivatives: boolean
+  attribution_required?: boolean
+}
+
+export interface DossierSummary {
+  id: string
+  request: Record<string, string>
+  items: number
+  updated_at: string
+  content_hash: string
+  non_commercial: boolean
+  share_alike: boolean
+  error?: string
+}
+
+export interface DossierList {
+  total: number
+  dossiers: DossierSummary[]
+}
+
+/** `dataset` (+ relative `path`), `url` (+ `retrieved_at`) or `user_file` */
+export interface DossierCitation {
+  dataset?: string
+  path?: string
+  url?: string
+  retrieved_at?: string
+  user_file?: string
+}
+
+export interface DossierItem {
+  id: string
+  kind: string
+  title: string | null
+  composer: string | null
+  citation: DossierCitation
+  licence: DossierLicence
+}
+
+export interface DossierDetail {
+  id: string
+  request: Record<string, string>
+  content_hash: string
+  updated_at: string
+  items_total: number
+  items: DossierItem[]
 }
 
 export interface Spectrogram {

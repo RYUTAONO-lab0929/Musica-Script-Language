@@ -7,6 +7,8 @@ import type {
   CheckResponse,
   ComposeRequest,
   Diagnostics,
+  DossierDetail,
+  DossierList,
   HistoryResponse,
   Job,
   MusicIR,
@@ -144,6 +146,9 @@ export function createApi(base: string, fetchImpl: FetchLike = (i, o) => fetch(i
     assets: (q = '', kind: string | null = null, limit = 200) =>
       request<AssetList>(`/assets${queryString({ q, kind, limit })}`),
     asset: (id: string) => request<PublicAsset>(`/assets/${encodeURIComponent(id)}`),
+    /** Reference dossiers in the server's local store (#196): ids and summaries, never paths. */
+    dossiers: () => request<DossierList>('/dossiers'),
+    dossier: (id: string) => request<DossierDetail>(`/dossiers/${encodeURIComponent(id)}`),
   }
 }
 

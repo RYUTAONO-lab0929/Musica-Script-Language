@@ -668,6 +668,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "unknown evidence report")
         return out
 
+    # ------------------------------------------------------------ references (#196)
+    @app.get("/dossiers")
+    def dossiers_list() -> dict[str, Any]:
+        """Reference dossiers in the local store (ids, requests, item counts, licence flags)
+        for the compose form. Read-only; never paths."""
+        from .dossiers import list_dossiers
+
+        return redact(list_dossiers())  # type: ignore[no-any-return]
+
+    @app.get("/dossiers/{dossier_id}")
+    def dossier_get(dossier_id: str) -> dict[str, Any]:
+        """One dossier by id: each item's title, citation and licence flags (no excerpts,
+        no derived data, no note data)."""
+        from .dossiers import get_dossier
+
+        out = get_dossier(dossier_id)
+        if out is None:
+            raise HTTPException(404, "unknown dossier id")
+        return redact(out)  # type: ignore[no-any-return]
+
     return app
 
 

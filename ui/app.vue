@@ -73,6 +73,7 @@ onBeforeUnmount(() => {
         >
           <ComposePanel />
           <JobPanel />
+          <DossierResultPanel />
           <HistoryPanel />
         </aside>
         <div class="workspace">

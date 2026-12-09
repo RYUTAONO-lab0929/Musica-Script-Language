@@ -28,6 +28,7 @@ Open the UI on `127.0.0.1` (talks to `127.0.0.1:8765`) or on `localhost` (talks 
 |---|---|
 | Composition parameters: instruction, provider, max iterations, sample rate | `GET /diagnostics`, `POST /compose`, `GET /jobs/{id}` (polling) |
 | Job: status, progress, cancel, and the renderer's warnings for a render job (e.g. voices left out above the Nyquist frequency) | `GET /jobs/{id}` (`result.render.warnings`) |
+| Compose with a reference dossier (optional id, validated as `dos-` + 16 hex digits; known ids are suggested) and, for such a job, the cited dossier items (title, source, licence flags, link) and the anti-copy result: status (`checked` / `partial` / `not_measured` / `not_checked`; only an unflagged `checked` is a pass), flagged items with their measured overlap, items not checked and why, truncation, and the job's warnings. All of it is shown as plain text; the thresholds are engineering choices, not legal guarantees | `GET /dossiers`, `GET /dossiers/{id}`, `POST /compose` (`dossier`), `GET /jobs/{id}` (`result.dossier`, `result.anti_copy`, `result.warnings`) |
 | MusicaScript editor: diagnostics with line:col while typing, format, render (Ctrl/⌘+Enter) | `POST /check`, `POST /format`, `POST /render` |
 | Audio preview + mix measurements + stems | `files.mix`, `analysis_summary`, `files.stems` |
 | Timeline of the Music IR: notes (log-frequency per track), synth gestures, audio events, track and bus control curves (same interpolation as the standalone renderer); clicking an event selects its source line | `files.ir` (`piece.ir.json`) |

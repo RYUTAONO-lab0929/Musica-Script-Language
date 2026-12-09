@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T06:53:35+00:00",
+  "updated_at": "2026-12-09T07:46:25+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,27 +10,35 @@
   },
   "locks": [
     {
-      "issue": "#158 Obsidian export (PR #169)",
+      "issue": "#48 plugin discovery + cfprefsd deny (PR #186)",
       "worker": "subagent",
-      "branch": "feat/158-obsidian-export",
-      "started_at": "2026-12-09T06:53:35+00:00",
-      "heartbeat": "2026-12-09T06:53:35+00:00",
-      "state": "re-review after fixes"
+      "branch": "feat/48-plugin-discovery",
+      "started_at": "2026-12-09T07:46:25+00:00",
+      "heartbeat": "2026-12-09T07:46:25+00:00",
+      "state": "fixing review blocker: commercial smoke test must be opt-in"
     },
     {
-      "issue": "#156 dossier builder (PR #175)",
+      "issue": "#167 REF-1 follow-ups (PR #185)",
       "worker": "subagent",
-      "branch": "feat/156-dossier-builder",
-      "started_at": "2026-12-09T06:53:35+00:00",
-      "heartbeat": "2026-12-09T06:53:35+00:00",
-      "state": "fixing 1 review blocker (charset LookupError)"
+      "branch": "fix/167-ref-followups",
+      "started_at": "2026-12-09T07:46:25+00:00",
+      "heartbeat": "2026-12-09T07:46:25+00:00",
+      "state": "fixing review blocker: default-ignorable marks join words"
     },
     {
-      "issue": "#174 spectrogram retry button",
+      "issue": "#187 SEC-H1 IR id path traversal",
       "worker": "subagent",
-      "branch": "fix/174-spectrogram-retry",
-      "started_at": "2026-12-09T06:53:35+00:00",
-      "heartbeat": "2026-12-09T06:53:35+00:00",
+      "branch": "fix/187-ir-id-path-traversal",
+      "started_at": "2026-12-09T07:46:25+00:00",
+      "heartbeat": "2026-12-09T07:46:25+00:00",
+      "state": "in progress"
+    },
+    {
+      "issue": "#157 dossier-grounded agent + anti-copy",
+      "worker": "subagent",
+      "branch": "feat/157-dossier-agent",
+      "started_at": "2026-12-09T07:46:25+00:00",
+      "heartbeat": "2026-12-09T07:46:25+00:00",
       "state": "in progress"
     }
   ],
@@ -96,7 +104,15 @@
       "#161 + #165 compose warnings, tuning polish, analyze gate (PR #168)",
       "#155 corpus index (PR #164)",
       "#170 analyze retry, mix_analysis from final iteration (PR #172)",
-      "#171 corpus skipped rows + trust model (PR #173)"
+      "#171 corpus skipped rows + trust model (PR #173)",
+      "#174 spectrogram retry (PR #177)",
+      "#158 Obsidian export (PR #169)",
+      "#178 (PR #179)",
+      "#147 top-level render warnings (PR #180)",
+      "#156 dossier builder (PR #175)",
+      "#181 (PR #182)",
+      "#48 part: plugin IR via API, confinement probe, MPE warning (PR #183; #48 stays open)",
+      "DoD 10 real-LLM repair evidence (PR #184)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"

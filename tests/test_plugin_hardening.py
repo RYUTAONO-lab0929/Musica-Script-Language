@@ -401,8 +401,11 @@ def test_real_sandbox_exec_passes_the_probe() -> None:
 
 def test_worker_dies_with_its_parent(tmp_path: Path) -> None:
     """An API render job that is cancelled is SIGKILLed with its own process group; the
-    plugin worker (its own session) and the plugin's helpers must not outlive it."""
+    plugin worker (its own session) and the plugin's helpers must not outlive it, and the
+    job dir (job.pkl names the plugin path; the audio is the user's) must not stay behind."""
     pidfile = tmp_path / "helper.pid"
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
     code = (
         "import sys; sys.path[:0] = sys.argv[1:2]\n"
         "from test_plugin_hardening import _job\n"
@@ -413,13 +416,15 @@ def test_worker_dies_with_its_parent(tmp_path: Path) -> None:
     # this checkout's src first: the worker code under test, also with an editable install
     # of another checkout
     args = [TESTS[0], str(pidfile), str(SRC.parent)]
-    parent = subprocess.Popen([sys.executable, "-c", code, *args])
+    env = {**os.environ, "TMPDIR": str(tmp)}
+    parent = subprocess.Popen([sys.executable, "-c", code, *args], env=env)
     try:
         t0 = time.monotonic()
         while not pidfile.exists() or not pidfile.read_text():
             assert time.monotonic() - t0 < 60, "plugin worker never started"
             time.sleep(0.05)
         helper = int(pidfile.read_text())
+        assert list(tmp.glob("musicascript-plugin-*"))  # the running job's dir
     finally:
         parent.kill()
         parent.wait()
@@ -428,10 +433,220 @@ def test_worker_dies_with_its_parent(tmp_path: Path) -> None:
         try:
             os.kill(helper, 0)
         except ProcessLookupError:
-            return
+            break
         time.sleep(0.1)
-    os.kill(helper, 9)
-    raise AssertionError("plugin helper outlived its parent")
+    else:
+        os.kill(helper, 9)
+        raise AssertionError("plugin helper outlived its parent")
+    assert list(tmp.glob("musicascript-plugin-*")) == []
+
+
+def test_stale_job_dirs_are_removed_on_the_next_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tempfile
+
+    import musicascript.runtime.plugin.executor as E
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    old = tmp_path / "musicascript-plugin-old"
+    (old / "sub").mkdir(parents=True)
+    (old / "job.pkl").write_bytes(b"x")
+    fresh = tmp_path / "musicascript-plugin-fresh"  # e.g. another job still running
+    fresh.mkdir()
+    other = tmp_path / "unrelated-old"
+    other.mkdir()
+    target = tmp_path / "keep-me"
+    target.mkdir()
+    link = tmp_path / "musicascript-plugin-link"
+    link.symlink_to(target)
+    past = time.time() - E.STALE_JOB_DIR_S - 60
+    for p in (old, other):
+        os.utime(p, (past, past))
+    os.utime(link, (past, past), follow_symlinks=False)
+    res = SubprocessExecutor("_plugin_fakes:FakeBackend", TESTS).run(_job(), timeout=60)
+    assert res.backend == "fake"
+    assert not old.exists() and fresh.is_dir() and other.is_dir()
+    assert link.is_symlink() and target.is_dir()  # never followed or removed
+    left = sorted(p.name for p in tmp_path.glob("musicascript-plugin-*"))
+    assert left == ["musicascript-plugin-fresh", "musicascript-plugin-link"]  # job dir removed
+
+
+# ---------------------------------------------------------------- #48: untrusted worker results
+def _tampered(tmp_path: Path, result: dict) -> Path:  # type: ignore[type-arg]
+    import json
+
+    d = tmp_path / "job"
+    d.mkdir()
+    (d / "result.json").write_text(json.dumps(result))
+    np.save(d / "audio_out.npy", np.zeros((10, 2), dtype=np.float32))
+    return d
+
+
+def test_worker_result_fields_are_allow_listed_and_cleaned(tmp_path: Path) -> None:
+    evil = "\x1b]0;pwned\x07\x1b[2J" + "x" * 5000
+    d = _tampered(
+        tmp_path,
+        {
+            "status": "ok",
+            "backend": "fake" + evil,
+            "parameters": [
+                {"key": "k" + evil, "name": "n", "identifier": "1", "min": 0, "max": 1,
+                 "default": 0, "unit": "/Users/someone/secret"}
+            ],
+            "automated": ["k", evil],
+            "midi": {"channels_used": [1, 99, "x"], "stolen_voices": -1, "injected": "v",
+                     "microtonal_notes": 2},
+            "automation_step": 64,
+            "seconds": 1.5,
+            "host_info": {"au_loaded_in_process": True, "path": "/Users/someone/x.vst3",
+                          "fallbacks": [], "engine": "evil"},
+        },
+    )  # fmt: skip
+    res = SubprocessExecutor()._collect(d, _job(), 0)
+    assert res.host_info == {"au_loaded_in_process": True}
+    assert res.midi == {"microtonal_notes": 2, "channels_used": [1]}
+    assert res.backend.startswith("fake") and len(res.backend) <= 40
+    for s in [res.backend, *res.automated, res.parameters[0].key]:
+        assert "\x1b" not in s and "\x07" not in s and len(s) <= 200
+
+
+def test_injected_host_info_never_reaches_the_report(
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    class Leaky:
+        name = "leaky"
+
+        def load(self, spec, sr):  # type: ignore[no-untyped-def]
+            p = _fake().load(spec, sr)
+            p.host_info = {"au_loaded_in_process": False, "engine": "x", "secret": "/Users/a"}
+            return p
+
+    res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(Leaky()))
+    inst = res.report["plugins"][0]  # type: ignore[index]
+    assert inst["au_loaded_in_process"] is False and "secret" not in inst
+    assert res.report["engine"] != "x"
+
+
+def _raw_result(tmp_path: Path, raw: str) -> Path:
+    d = tmp_path / "job"
+    d.mkdir()
+    (d / "result.json").write_text(raw)
+    np.save(d / "audio_out.npy", np.zeros((10, 2), dtype=np.float32))
+    return d
+
+
+HOSTILE_RESULTS = {
+    # float(10**400) -> OverflowError
+    "overflow": '{"status": "ok", "backend": "x", "parameters": [], "seconds": 1' + "0" * 400 + "}",
+    # json.loads -> RecursionError (~400 kB, below the result size cap)
+    "recursion": '{"status": "ok", "midi": ' + "[" * 200_000 + "]" * 200_000 + "}",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(HOSTILE_RESULTS))
+def test_hostile_result_is_unavailable_not_a_crash(tmp_path: Path, kind: str) -> None:
+    from musicascript.runtime.plugin import PluginUnavailableError
+
+    d = _raw_result(tmp_path, HOSTILE_RESULTS[kind])
+    with pytest.raises(PluginUnavailableError, match="malformed result"):
+        SubprocessExecutor(confine=False)._collect(d, _job(), 0)
+
+
+def test_hostile_result_still_falls_back(
+    registry: dict[str, str],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The point of blocker 1: plugin_fallback "standalone" must apply."""
+    payload = HOSTILE_RESULTS["recursion"]
+
+    class Tampered(SubprocessExecutor):
+        n = 0
+
+        def run(self, job: Job, timeout: float):  # type: ignore[no-untyped-def]
+            Tampered.n += 1
+            d = tmp_path / f"job{Tampered.n}"
+            d.mkdir()
+            (d / "result.json").write_text(payload)
+            return self._collect(d, job, 0)
+
+    ex = Tampered(confine=False)
+    res = render(_ir(registry["id"]), sr=22050, executor=ex, fallback="standalone")
+    assert [f["substitute"] for f in res.report["fallbacks"]] == ["synth.sine", "bypass"]  # type: ignore[index]
+    with pytest.raises(RenderError, match="malformed result"):
+        render(_ir(registry["id"]), sr=22050, executor=ex)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\Users\bob\x.vst3",
+        "C:/Users/bob/x.vst3",
+        r"\\server\share\x.vst3",
+        "/Users/bob/My Plugins/FM8.vst3",
+        "~bob/x",
+        "~/Music/y",
+        "file:///Users/bob/a",
+        "/Library/Audio/Plug-Ins/VST3/A B.vst3",
+    ],
+)
+def test_message_redacts_every_path_form(path: str) -> None:
+    from musicascript.runtime.plugin.untrusted import message
+
+    out = message(f"dev: cannot open {path} (code 3)")
+    assert out == "dev: cannot open <path>"
+    for part in ("Users", "bob", "Music", "Plug-Ins", "server", "FM8"):
+        assert part not in out
+    quoted = message(f'dev: "{path}" is missing')
+    assert quoted == 'dev: "<path>" is missing'
+
+
+def test_message_keeps_ordinary_text() -> None:
+    from musicascript.runtime.plugin.untrusted import message
+
+    s = "amp: ratio 1/2, slope 12 dB/oct; plugin did not finish within 60 s (see ADR-0005)"
+    assert message(s) == s
+
+
+def test_automated_keys_are_only_those_the_job_automated(tmp_path: Path) -> None:
+    import json
+
+    meta = {"status": "ok", "backend": "fake", "parameters": [], "automated": ["level", "/x/y"]}
+    d = _raw_result(tmp_path, json.dumps(meta))
+    job = _job()
+    assert SubprocessExecutor(confine=False)._collect(d, job, 0).automated == []
+    job.curves = [ControlCurve(target="level", points=[(0.0, 0.1), (1.0, 0.9)])]
+    assert SubprocessExecutor(confine=False)._collect(d, job, 0).automated == ["level"]
+
+
+def test_worker_error_message_is_cleaned(tmp_path: Path) -> None:
+    from musicascript.runtime.plugin import PluginUnavailableError
+
+    msg = "dev: could not open /Users/someone/Library/x.vst3 or ~/Music/y \x1b[31mred" + "z" * 900
+    d = _tampered(tmp_path, {"status": "err", "type": "PluginUnavailableError", "msg": msg})
+    with pytest.raises(PluginUnavailableError) as ei:
+        SubprocessExecutor()._collect(d, _job(), 0)
+    text = str(ei.value)
+    assert "/Users" not in text and "~/Music" not in text and "\x1b" not in text
+    assert "<path>" in text and len(text) <= 500
+
+
+def test_injected_fallback_reason_is_cleaned(
+    registry: dict[str, str],  # noqa: F811
+) -> None:
+    from musicascript.runtime.plugin import PluginUnavailableError
+
+    class Refuses:
+        name = "refuses"
+
+        def load(self, spec, sr):  # type: ignore[no-untyped-def]
+            raise PluginUnavailableError("needs /Users/someone/Library/licence.dat \x1b[2J")
+
+    res = render(_ir(registry["id"]), sr=22050, executor=InProcessExecutor(Refuses()),
+                 fallback="standalone")  # fmt: skip
+    reasons = [f["reason"] for f in res.report["fallbacks"]]  # type: ignore[index]
+    texts = reasons + list(res.report["warnings"])  # type: ignore[call-overload]
+    assert texts and all("/Users" not in t and "\x1b" not in t for t in texts)
 
 
 # ---------------------------------------------------------------- #48: MPE requirement

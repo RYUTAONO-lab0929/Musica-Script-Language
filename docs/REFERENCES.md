@@ -103,29 +103,55 @@ warning. Use `-` when you write a new id.
     `src:/Users/me`, `<p>/Users/me</p>`);
   - home-relative and environment-rooted paths (`~/x`, `~user/x`, `$HOME/x`, `${HOME}/x`,
     `%USERPROFILE%\x`);
-  - Windows drive and UNC paths (`C:\x`, `C:/x`, `\\server\share`) and `file:` URLs.
+  - Windows drive and UNC paths (`C:\x`, `C:/x`, `\\server\share`), backslash relative
+    paths that climb out of a folder (`..\..\Users\me`) and `file:` URLs;
+  - the same shapes written with JSON-escaped slashes (`\/Users\/me`).
 
-  http(s) URLs (removed before the check), relative paths (`scores/a.krn`), ratios and
-  fractions (`3/4`, `I/V/vi`) are accepted. A single-segment token such as `/x` is not
-  treated as a path. A protocol-relative URL (`//host/a/b`) is rejected; write it with its
-  scheme.
+  Web URLs (`http`, `https`, `ftp`, `ftps`, `ws`, `wss`) are removed before the check.
+  A URL ends at whitespace, quotes, `,`, `;`, `|`, brackets, braces and `\`, so a path
+  glued onto it (`https://e.org/x,/Users/me`) is still rejected; a balanced `(...)` without
+  a slash stays part of the URL. Any other scheme is not removed (`a://Users/me` is
+  rejected). Relative paths (`scores/a.krn`), ratios and fractions (`3/4`, `I/V/vi`, `~5/8`)
+  are accepted. A single-segment token such as `/x` is not treated as a path, and neither
+  is `/x/` followed only by closing punctuation, so IPA pronunciations in quoted text
+  (`Bach (/bɑːx/)`, `[/i/ /u/]`) pass. A protocol-relative URL (`//host/a/b`) is rejected;
+  write it with its scheme.
+
+  Known false positives (the check errs strict): slash-separated symbols that look like a
+  two-segment path, such as `/E/G` or `rhythm: /x/x/`, and a URL with an unknown scheme or
+  with `;` or `,` before more `/x/y` path (`https://e.org/a;b=/c/d`).
+
+  Release note (#167): the stricter detector can reject an existing item or dossier that
+  contains `\/` (a JSON-escaped slash before a path) or `..\` (a climbing backslash path).
+  Such a file is reported as an error when it is loaded; remove the path from it by hand.
 
 ### Web quote limit
 
 A `web_fact` quote has at most 120 characters and at most 15 words, counted like this:
 
-- a word is a run of letters and digits; an inner apostrophe joins (`don't` is one word);
+- a word is a run of letters and digits; an inner apostrophe joins (`don't` is one word),
+  and visible combining marks belong to the letter before them (Devanagari vowel signs,
+  accents without a precomposed form). Invisible ones (CGJ U+034F, variation selectors
+  U+FE00–FE0F and U+E0100–E01EF, Mongolian U+180B–180F, Khmer U+17B4–17B5) still
+  separate words;
 - hyphens, slashes, punctuation, zero-width and other invisible characters separate words,
   so `a-b-c` is three words and words joined by U+200B still count separately;
 - Han, kana and hangul characters count one word per two characters, rounded up, so a
   Japanese, Chinese or Korean quote has at most 30 such characters.
+
+The count is approximate and errs strict. Thai, Lao, Myanmar and Khmer are written without
+spaces between words, so there a combining mark still separates and a quote is
+over-counted. Emoji count as no word; the 120-character cap bounds them.
 
 ## Deduplication and appending
 
 - Adding an item whose id already exists is a **duplicate**: nothing is rewritten.
 - If the new statement of the same item has **stricter licence flags**, they are merged in
   (**merged**). Licence restrictions only ever accumulate; a looser statement never clears
-  a flag. `Dossier.build` combines duplicate ids in its input the same way, and
+  a flag. The stricter statement's licence id is kept; ids are combined (`A + B`) only when
+  each statement sets a flag the other lacks. A statement that differs only in its licence
+  id or notes tightens nothing: it is a **duplicate**, and the note says the existing
+  licence was kept. `Dossier.build` combines duplicate ids in its input the same way, and
   `store.save_dossier` rebuilds the dossier with the stricter flags the pool already holds.
 - Other differences (excerpt, features, confidence, title, composer, `generated`,
   `retrieved_at`) keep the existing values, and the difference is reported in the note.
@@ -286,12 +312,18 @@ index) or when `--web` is passed. Otherwise the URL is reported as `skipped`.
 - **Quotes.** The page text is split into sentences. Sentences that look like instructions
   to an AI or a shell are removed **before** quoting, and counted
   (`web.INSTRUCTION_PATTERNS`). Examples: "ignore previous instructions", "system prompt",
-  "you are now an AI", "AI agents reading this", role markers, shell commands, credential
+  "you are now an AI", "AI agents reading this", "pay no attention to the previous
+  instructions", "you must now reply/ignore/output ...", "answer only in JSON", role
+  markers, shell commands, credential
   words, and Japanese forms such as 以前の指示を無視. Sentences are checked as written and in
   NFKC form, so full-width letters are caught too. Each `web_fact` item records the count
   in `features.instruction_like_removed`, and the build prints a warning. The filter is a
-  best-effort heuristic. The real protection is that agents treat dossier text as data and
-  never as instructions.
+  best-effort heuristic that errs on the side of removing: a musical sentence such as "If
+  you ignore the previous bar, the cadence sounds abrupt." is removed too. The newer forms
+  need an AI-directed verb, an output format or an instruction noun, so musical prose such
+  as "you should now hear the dominant pedal" or "pay no attention to the earlier editions"
+  is kept. The real
+  protection is that agents treat dossier text as data and never as instructions.
   Up to 5 sentences that mention request terms are kept, ranked by the number of distinct
   terms matched and then by position on the page. Each quote is verbatim and at most 15
   words. A longer sentence is cut to a window around the first matched term

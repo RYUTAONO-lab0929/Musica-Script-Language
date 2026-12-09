@@ -165,10 +165,13 @@ def test_row_item_is_echoed_as_written() -> None:
 
 
 def _ir_with_track(track_id: str, events: list[dict[str, Any]]) -> MusicIR:
+    # #187: a valid IR track id is a NAME of at most 64 characters, so the long id is set
+    # with `model_copy` (no validation): the theory messages must shorten it anyway.
     data = _doc()
-    data["tracks"][0]["id"] = track_id
     data["tracks"][0]["events"] = events
-    return MusicIR.model_validate(data)
+    ir = MusicIR.model_validate(data)
+    track = ir.tracks[0].model_copy(update={"id": track_id})
+    return ir.model_copy(update={"tracks": [track, *ir.tracks[1:]]})
 
 
 def _note(start: float, freq: float) -> dict[str, Any]:

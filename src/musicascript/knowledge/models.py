@@ -16,6 +16,7 @@ These models check *structure* only. Cross-references (unknown source ids, unkno
 from __future__ import annotations
 
 import datetime
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -53,11 +54,36 @@ Confidence = Literal["high", "medium", "low"]
 # `intentional-exception` marks a rule the profile's music deliberately breaks.
 BindingKind = Literal["hard", "soft", "statistical", "aesthetic", "intentional-exception"]
 AlgorithmStatus = Literal["implemented", "planned"]
-# How much of a source was actually read (issue #251). `record-only` = bibliographic record,
-# contents list, abstract or publisher extract only. `unknown` = not recorded; treated like
-# `record-only` by validation.
+# How much of a source was actually read (issues #251, #255).
+# - `full`: the text was read.
+# - `partial`: only some parts were read; `read_parts` names them. `partial` counts as
+#   consulted for a claim ONLY when that claim's locator points inside a read part. Where the
+#   locator cannot be checked against what was read (no `read_parts`, no locator, or a locator
+#   without a `§` section number), `partial` is treated as record-only.
+# - `record-only`: bibliographic record, contents list, abstract or publisher extract only.
+# - `unknown`: not recorded; treated like `record-only` by validation.
 Consultation = Literal["full", "partial", "record-only", "unknown"]
 CONSULTED_TEXT: frozenset[str] = frozenset({"full", "partial"})
+# A section number as used in claim locators: `§2`, `§1.4`, `§2.5.9`.
+SectionLocator = Annotated[str, Field(pattern=r"^§[0-9]+(\.[0-9]+)*$", max_length=32)]
+_SECTION = re.compile(r"§\s*([0-9]+(?:\.[0-9]+)*)")
+
+
+def locator_sections(locator: str | None) -> list[tuple[str, ...]]:
+    """Section numbers cited in a locator: `"§1.6, §2.5.9"` -> `[("1", "6"), ("2", "5", "9")]`."""
+    return [tuple(m.group(1).split(".")) for m in _SECTION.finditer(locator or "")]
+
+
+def locator_within(locator: str | None, read_parts: list[str]) -> bool:
+    """True if `locator` cites at least one `§` section and every cited section lies inside one
+    of `read_parts` (`§1` covers `§1` and `§1.4`, not `§10`). Anything else cannot be checked
+    against what was read and is False."""
+    cited = locator_sections(locator)
+    parts = [p for r in read_parts for p in locator_sections(r)]
+    if not cited or not parts:
+        return False
+    return all(any(c[: len(p)] == p for p in parts) for c in cited)
+
 
 DIMENSIONS: tuple[str, ...] = (
     "melody",
@@ -101,8 +127,17 @@ class Source(_Strict):
     consulted: Consultation = Field(
         default="unknown",
         description=(
-            "how much of the source was read: full | partial | record-only (record, contents, "
-            "abstract or extract only) | unknown (treated as record-only)"
+            "how much of the source was read: full | partial (only `read_parts`; consulted "
+            "only for claims whose locator points inside them) | record-only (record, "
+            "contents, abstract or extract only) | unknown (treated as record-only)"
+        ),
+    )
+    read_parts: list[SectionLocator] = Field(
+        default_factory=list,
+        max_length=64,
+        description=(
+            "for consulted: partial, the sections that were read (e.g. `§1`, `§2.5`); without "
+            "them a partial source counts as record-only for every claim"
         ),
     )
     notes: Text | None = None
@@ -112,6 +147,13 @@ class Source(_Strict):
         """True if (part of) the text itself was read, not only the bibliographic record."""
         return self.consulted in CONSULTED_TEXT
 
+    def consulted_for(self, locator: str | None) -> bool:
+        """True if the text behind a citation with this locator was read: always for `full`;
+        for `partial` only when the locator points inside `read_parts` (see `Consultation`)."""
+        if self.consulted == "full":
+            return True
+        return self.consulted == "partial" and locator_within(locator, self.read_parts)
+
     @model_validator(mode="after")
     def _locatable(self) -> Source:
         if self.type != "synthetic-test" and self.publisher is None and self.url is None:
@@ -120,6 +162,8 @@ class Source(_Strict):
             raise ValueError(f"synthetic-test source {self.id}: id must start with 'TEST-'")
         if self.type != "synthetic-test" and self.id.startswith("TEST-"):
             raise ValueError(f"source {self.id}: 'TEST-' ids are reserved for synthetic-test")
+        if self.read_parts and self.consulted != "partial":
+            raise ValueError(f"source {self.id}: read_parts is only for consulted: partial")
         return self
 
 

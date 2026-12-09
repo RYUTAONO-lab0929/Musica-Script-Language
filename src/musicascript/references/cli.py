@@ -1,4 +1,4 @@
-"""`musica ref list | show <id> | new | add-item <file>` (ADR-0008, docs/REFERENCES.md).
+"""`musica ref list | show <id> | new | add-item <file> | build` (ADR-0008, docs/REFERENCES.md).
 
 `musicascript.cli` calls `add_parser` to register the subcommand and `run` to execute it.
 Output never contains the library's absolute location; ids identify everything.
@@ -50,6 +50,7 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--json", action="store_true")
     s = rsub.add_parser("show", help="show one dossier or item by id (validated)")
     s.add_argument("id")
+    s.add_argument("--summary", action="store_true", help="readable review of a dossier")
     s = rsub.add_parser("new", help="open the dossier for a request (reused if it exists)")
     for f in ("target", "composer", "period", "form"):
         s.add_argument(f"--{f}")
@@ -58,6 +59,9 @@ def add_parser(sub: Any) -> None:
     )
     s.add_argument("file", help="JSON object or array of item objects ('-' = stdin)")
     s.add_argument("--dossier", help="dossier id; default: shared pool only")
+    from musicascript.references.build_cli import add_build_parser
+
+    add_build_parser(rsub)
 
 
 def run(a: argparse.Namespace) -> int:
@@ -66,11 +70,15 @@ def run(a: argparse.Namespace) -> int:
         if a.ref_cmd == "list":
             return _list(store, a.items, a.json)
         if a.ref_cmd == "show":
-            return _show(store, a.id)
+            return _show(store, a.id, getattr(a, "summary", False))
         if a.ref_cmd == "new":
             return _new(store, a)
         if a.ref_cmd == "add-item":
             return _add_item(store, a.file, a.dossier)
+        if a.ref_cmd == "build":
+            from musicascript.references.build_cli import run_build
+
+            return run_build(store, a)
     except DossierError as e:
         _err(str(e))
         return 1
@@ -107,8 +115,13 @@ def _list(store: ReferenceStore, items: bool, as_json: bool) -> int:
     return 1 if any(r.error for r in rows) else 0
 
 
-def _show(store: ReferenceStore, ident: str) -> int:
+def _show(store: ReferenceStore, ident: str, summary: bool = False) -> int:
     if DOSSIER_ID_RE.match(ident):
+        if summary:
+            from musicascript.references.builder import format_summary
+
+            print(format_summary(store.load_dossier(ident)))
+            return 0
         print(dump_json(store.load_dossier(ident)), end="")
         return 0
     if ITEM_ID_RE.match(ident):

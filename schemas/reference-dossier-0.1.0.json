@@ -6,7 +6,7 @@
       "properties": {
         "dataset": {
           "description": "dataset id, e.g. an entry of the corpora MANIFEST",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}){0,3}$",
           "title": "Dataset",
           "type": "string"
         },

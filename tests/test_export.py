@@ -1499,8 +1499,140 @@ def test_meter_the_formats_cannot_write_is_reported_not_written(meter: tuple[int
     data, res = export_midi(ir)
     assert data is not None and res.status == "written"
     assert f"meter {meter[0]}/{meter[1]} cannot be a MIDI time signature; omitted" in res.warnings
-    if meter == (300, 4):  # a valid time signature in MusicXML
-        return
+    # (300, 4) is a valid MusicXML time signature, but since #147 the score also bounds the
+    # count to the language's 1..255 (MS215), so it is framed as 4/4 like the others
     xml, xres = export_musicxml(ir)
     assert xml is not None and b"<beats>4</beats>" in xml and b"<beat-type>4</beat-type>" in xml
     assert any("cannot be notated as a time signature" in w for w in xres.warnings)
+
+
+# ---------------------------------------------------------------- #146 / #147 export follow-ups
+_SMALLEST_SUBNORMAL = 5e-324
+
+
+def test_midi_float_handles_every_positive_finite_frequency() -> None:
+    """freq / 440 underflows to 0.0 below about 2.2e-321 Hz; that crashed every format with a
+    math domain error (#146). Ordinary frequencies keep the exact old expression."""
+    for f in (_SMALLEST_SUBNORMAL, 1e-320, 2.2e-321, 5e-321):
+        m = midi_float(f)
+        assert math.isfinite(m) and m < -12_000
+    assert midi_float(_SMALLEST_SUBNORMAL) == 69 + 12 * (-1074 - math.log2(440.0))
+    for f in (1e-300, 8.1758, 261.6255653005986, 440.0, 15804.0, 23999.0):
+        assert midi_float(f) == 69 + 12.0 * math.log2(f / 440.0)
+
+
+def test_smallest_subnormal_freq_is_skipped_cleanly_by_every_format(tmp_path: Path) -> None:
+    """#146: 5e-324 Hz made MIDI, MusicXML and MEI fail with an "unexpected error"."""
+    ir = _extreme_octave_ir(_SMALLEST_SUBNORMAL)
+    out = export_ir(
+        ir, tmp_path, ["midi", "musicxml", "mei", "pdf", "report"], source_name="d.json"
+    )
+    by = {r.format: r for r in out.results}
+    assert out.ok and {r.status for r in out.results} == {"skipped", "written"}
+    assert by["report"].status == "written"
+    assert by["midi"].status == "skipped"
+    assert by["midi"].warnings == ["1 note(s) outside MIDI keys 0..127 were not written"]
+    for fmt in ("musicxml", "mei", "pdf"):
+        r = by[fmt]
+        assert r.status == "skipped" and "outside the written octave range" in (r.reason or "")
+        assert not any("unexpected" in w for w in r.warnings)
+    assert "(octave -1078)" in by["musicxml"].warnings[-1]
+
+
+def test_subnormal_note_in_a_mixed_piece_is_left_out_and_counted(tmp_path: Path) -> None:
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    notes = [
+        NoteEvent(start=0.0, dur=1.0, freq=_SMALLEST_SUBNORMAL),
+        NoteEvent(start=1.0, dur=1.0, freq=440.0),
+    ]
+    t = base.tracks[0].model_copy(update={"events": notes, "controls": []})
+    ir = base.model_copy(update={"tracks": [t]})
+    out = export_ir(ir, tmp_path, ["midi", "musicxml", "mei"], source_name="m.json")
+    by = {r.format: r for r in out.results}
+    assert {r.status for r in out.results} == {"written"}
+    assert by["midi"].details["notes_written"] == 1
+    for fmt in ("musicxml", "mei"):
+        assert by[fmt].details["notes"] == 1
+        assert by[fmt].details["notes_out_of_octave_range"] == 1
+
+
+def test_skipped_score_formats_carry_the_out_of_range_count() -> None:
+    """#147 item 2: ARCHITECTURE says details.notes_out_of_octave_range is set; it was empty
+    when every note was out of range and the format was skipped."""
+    ir = _extreme_octave_ir(440.0 / 32)
+    for export in (export_musicxml, export_mei):
+        data, res = export(ir)
+        assert data is None and res.status == "skipped"
+        assert res.details == {"notes": 0, "notes_out_of_octave_range": 1}
+
+
+def _with_out_of_range_notes() -> MusicIR:
+    base = _compile(HELLO_SRC.read_text(encoding="utf-8"))
+    notes = [NoteEvent(start=0.0, dur=1.0, freq=440.0)] + [
+        NoteEvent(start=1.0 + k, dur=0.5, freq=20000.0) for k in range(2)
+    ]
+    t = base.tracks[0].model_copy(update={"events": notes, "controls": []})
+    return base.model_copy(update={"tracks": [t]})
+
+
+def test_pdf_carries_the_dropped_notes_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#147 item 1: the PDF is engraved from the reduced MusicXML, so it lacks the same notes;
+    its result (and the report.md row) now says so."""
+    _fake_engraver(tmp_path, monkeypatch, _WRITE_PDF)
+    out = export_ir(
+        _with_out_of_range_notes(),
+        tmp_path / "out",
+        ["musicxml", "pdf", "report"],
+        source_name="p.json",
+    )
+    mx, pdf, _ = out.results
+    assert pdf.status == "written" and pdf.files == ["p.pdf"]
+    (w,) = [w for w in mx.warnings if "octave range" in w]
+    assert w.startswith("2 note(s) lie outside the written octave range 0..9")
+    assert w in pdf.warnings
+    assert pdf.details["notes_out_of_octave_range"] == 2
+    md = (tmp_path / "out" / "p.export-report.md").read_text(encoding="utf-8")
+    pdf_section = md[md.index("### pdf") :]
+    assert "2 note(s) lie outside the written octave range" in pdf_section
+
+
+def test_pdf_of_an_in_range_piece_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_engraver(tmp_path, monkeypatch, _WRITE_PDF)
+    (pdf,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
+    assert pdf.status == "written"
+    assert not [w for w in pdf.warnings if "octave range" in w]
+    assert "notes_out_of_octave_range" not in pdf.details
+
+
+def test_pdf_skipped_for_out_of_range_notes_carries_the_warning(tmp_path: Path) -> None:
+    out = export_ir(_extreme_octave_ir(440.0 / 32), tmp_path, ["pdf"])
+    (pdf,) = out.results
+    assert pdf.status == "skipped"
+    assert any("(octave -1)" in w for w in pdf.warnings)
+    assert pdf.details == {"notes_out_of_octave_range": 1}
+
+
+def test_huge_external_ir_meter_is_framed_as_four_four_quickly(tmp_path: Path) -> None:
+    """#147 item 5: meter (1000000, 4) from hand-written IR made one measure a million beats
+    long and export ran for more than 20 s. The IR stays valid (no version change); the score
+    bounds the count to 1..255 like the language (MS215)."""
+    ir = _compile(_GRID_SRC).model_copy(update={"meter": (1_000_000, 4)})
+    t0 = time.monotonic()
+    out = export_ir(ir, tmp_path, ["midi", "musicxml", "mei", "report"], source_name="g.json")
+    assert time.monotonic() - t0 < 5.0
+    by = {r.format: r for r in out.results}
+    assert {r.status for r in out.results} == {"written"}
+    assert by["musicxml"].details["meter"] == "4/4"
+    assert any("meter 1000000/4 cannot be notated" in w for w in by["musicxml"].warnings)
+    assert "meter 1000000/4 cannot be a MIDI time signature; omitted" in by["midi"].warnings
+
+
+def test_largest_language_meter_is_still_notated() -> None:
+    ir = _compile(_GRID_SRC).model_copy(update={"meter": (255, 4)})
+    xml, res = export_musicxml(ir)
+    assert xml is not None and b"<beats>255</beats>" in xml
+    assert res.details["meter"] == "255/4"

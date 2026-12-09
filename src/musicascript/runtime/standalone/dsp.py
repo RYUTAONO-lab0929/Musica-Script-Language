@@ -233,16 +233,43 @@ def sine(freq: float, n: int, sr: int, phase: float = 0.0) -> F:
     return np.sin(2 * np.pi * freq * t + phase)
 
 
+def additive_partials(
+    freq: float, sr: int, partials: list[float], inharm: float
+) -> list[tuple[int, float, float]]:
+    """(number k, amplitude, frequency) of the partials `additive` synthesises: those with a
+    non-zero amplitude below the Nyquist frequency sr/2. sr/2 is the threshold of every synth's
+    Nyquist guard (#147; it was 0.95 x sr/2 here before)."""
+    out: list[tuple[int, float, float]] = []
+    for k, amp in enumerate(partials, start=1):
+        fk = freq * k * np.sqrt(1 + inharm * k * k)
+        if fk >= sr / 2 or amp == 0:
+            continue
+        out.append((k, amp, fk))
+    return out
+
+
 def additive(freq: float, n: int, sr: int, partials: list[float], inharm: float) -> F:
     t = np.arange(n) / sr
     out = np.zeros(n)
     norm = sum(abs(p) for p in partials) or 1.0
-    for k, amp in enumerate(partials, start=1):
-        fk = freq * k * np.sqrt(1 + inharm * k * k)
-        if fk >= sr / 2 * 0.95 or amp == 0:
-            continue
+    for k, amp, fk in additive_partials(freq, sr, partials, inharm):
         out += amp * np.sin(2 * np.pi * fk * t + 0.37 * k)
     return np.asarray(out / norm, dtype=np.float64)
+
+
+def fade_gate(off: NDArray[np.bool_], width: int) -> F:
+    """1 where `off` is False and 0 where it is True, with a linear ramp of `width` samples in
+    the `True`-free stretch next to each `off` run, so a gain multiplied by it reaches 0
+    exactly where `off` begins instead of jumping there (the FM Nyquist guard, #147)."""
+    n = off.size
+    idx = np.flatnonzero(off)
+    if idx.size == 0:
+        return np.ones(n)
+    pos = np.arange(n)
+    j = np.searchsorted(idx, pos)  # first off sample at or after pos
+    nxt = np.where(j < idx.size, idx[np.minimum(j, idx.size - 1)] - pos, n)
+    prv = np.where(j > 0, pos - idx[np.maximum(j - 1, 0)], n)
+    return np.asarray(np.clip(np.minimum(nxt, prv) / max(1, width), 0.0, 1.0), dtype=np.float64)
 
 
 def _polyblep(t: F, dt: float) -> F:

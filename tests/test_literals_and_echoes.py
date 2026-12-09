@@ -1,5 +1,6 @@
-"""String literals keep non-ASCII text, IR validators shorten echoed names, and per-note
-parameter names are capped (#108, follow-ups to the #106 review)."""
+"""String literals keep non-ASCII text, IR validators do not echo names (#108; since #217
+they name the location and the rule only), and per-note parameter names are capped (#108,
+follow-ups to the #106 review)."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from musicascript.ir.migrate import MigrationError, migrate
 from musicascript.ir.models import SCHEMA_VERSION, SectionSpan, speaker_layout
 from musicascript.lang import ast as A
 from musicascript.lang.compiler import MAX_PARAM_NAME_LEN, check_source, compile_source
-from musicascript.lang.diagnostics import MusicaError, shorten
+from musicascript.lang.diagnostics import MusicaError
 from musicascript.lang.formatter import format_source
 from musicascript.lang.parser import parse
 
@@ -135,7 +136,7 @@ def _ring8(d: dict[str, Any], name: str) -> None:
 
 BAD_DOCS = [
     (
-        "device must be",
+        "controls[0].device must be",
         lambda d: d["tracks"][0].update(
             controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
         ),
@@ -146,7 +147,7 @@ BAD_DOCS = [
             controls=[{"target": LONG, "points": [[0, 0]], "device": LONG}]
         ),
     ),
-    ("speakers but channels", lambda d: (_ring8(d, LONG), d.update(channels=2))),
+    ("number of speakers must equal", lambda d: (_ring8(d, LONG), d.update(channels=2))),
     (
         "starts before section",
         lambda d: d.update(
@@ -220,35 +221,40 @@ def test_long_ids_are_rejected_without_being_echoed(fragment: str, change: Any) 
 
 
 @pytest.mark.parametrize(("fragment", "change"), BAD_DOCS, ids=[f for f, _ in BAD_DOCS])
-def test_ir_validators_shorten_echoed_names(fragment: str, change: Any) -> None:
+def test_ir_validators_do_not_echo_names(fragment: str, change: Any) -> None:
     with pytest.raises(ValidationError) as ei:
         MusicIR.model_validate(_with(change))
     msgs = [e["msg"] for e in ei.value.errors()]
     assert any(fragment in m for m in msgs), msgs
     for m in msgs:
         assert len(m) < 300, len(m)
-        assert "\n" not in m
-    assert any("\\nxxxx" in m and "(100001 chars)" in m for m in msgs), msgs
+        assert "\n" not in m and "xxxx" not in m  # #217: not even shortened
 
 
-def test_section_span_and_speaker_layout_shorten_their_names() -> None:
+def test_section_span_and_speaker_layout_do_not_echo_their_names() -> None:
     with pytest.raises(ValidationError) as ei:
         SectionSpan(name=LONG, start=2, end=2)
     (err,) = ei.value.errors()
-    assert err["msg"].endswith(f"section {shorten(LONG)}: end must be after start")
+    assert err["msg"].endswith("section: end must be after start")
+    assert "xxxx" not in err["msg"]
     with pytest.raises(ValueError) as e2:
         speaker_layout(LONG)
-    assert len(str(e2.value)) < 200 and "\n" not in str(e2.value)
+    assert "xxxx" not in str(e2.value) and "\n" not in str(e2.value)
+    assert "unknown speaker layout (known: stereo, ring8)" in str(e2.value)
 
 
-def test_short_names_are_echoed_unchanged() -> None:
-    with pytest.raises(ValidationError, match="track p: unknown instrument nope"):
+def test_name_shaped_ids_are_not_echoed_either() -> None:
+    # #217: the message names the location and the rule; even a NAME-shaped id is not repeated
+    with pytest.raises(ValidationError) as ei:
         MusicIR.model_validate(_with(lambda d: d["tracks"][0].update(instrument="nope")))
+    (msg,) = [e["msg"] for e in ei.value.errors()]
+    assert msg.endswith("tracks[0].instrument: unknown instrument"), msg
+    assert "nope" not in msg
 
 
-def test_lone_surrogates_from_json_are_escaped_in_messages() -> None:
-    # JSON may carry an unpaired surrogate; echoing it must not break UTF-8 output
-    # (#187: ids cannot hold one any more, so a control target carries it)
+def test_lone_surrogates_are_not_echoed() -> None:
+    # JSON may carry an unpaired surrogate; the message must not repeat it (#217) and must
+    # stay valid UTF-8 (#187: ids cannot hold one any more, so a control target carries it)
     data = _with(
         lambda d: d["tracks"][0].update(
             controls=[{"target": "\ud800", "points": [[0, 0]], "device": "x"}]
@@ -257,19 +263,20 @@ def test_lone_surrogates_from_json_are_escaped_in_messages() -> None:
     with pytest.raises(ValidationError) as ei:
         MusicIR.model_validate(data)
     (msg,) = [e["msg"] for e in ei.value.errors()]
-    assert "control '\\ud800' device must be" in msg
+    assert "controls[0].device must be null or the track's instrument" in msg
+    assert "ud800" not in msg and "\ud800" not in msg
     msg.encode("utf-8")
 
 
-def test_migration_errors_shorten_echoed_names() -> None:
+def test_migration_errors_do_not_echo_names() -> None:
     with pytest.raises(MigrationError) as ei:
         migrate({"schema_version": LONG})
     assert "unknown Music IR schema_version" in str(ei.value)
     assert len(str(ei.value)) < 300 and "\n" not in str(ei.value)
     with pytest.raises(MigrationError) as ei:
         migrate({"schema_version": "0.1.0", "buses": [{"id": LONG, "controls": []}]})
-    assert "0.1.0 has no Bus.controls" in str(ei.value)
-    assert len(str(ei.value)) < 300 and "\n" not in str(ei.value)
+    assert "0.1.0 has no Bus.controls (buses[0])" in str(ei.value)
+    assert "xxxx" not in str(ei.value) and "\n" not in str(ei.value)
 
 
 # ------------------------------------------------------------------ 3. per-note param names
@@ -365,8 +372,7 @@ def test_overlong_schema_version_component_is_a_migration_error(version: str) ->
     msg = str(ei.value)
     assert "longer than 9 digits" in msg
     assert len(msg) < 200 and "\n" not in msg
-    if len(version) > 64:
-        assert f"({len(version)} chars)" in msg  # echoed shortened
+    assert version not in msg and "11111" not in msg and "99999" not in msg  # #217
 
 
 def test_overlong_schema_version_through_load_ir() -> None:

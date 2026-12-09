@@ -243,7 +243,7 @@ def test_ir_rejects_bus_control_without_matching_device() -> None:
     ir, _ = compile_source(BUS_SRC.format(c="reverb.mix: 0.5"))
     data = ir.model_dump(mode="json")
     data["buses"][0]["controls"][0]["device"] = "nowhere"
-    with pytest.raises(ValueError, match="must name one of its effects"):
+    with pytest.raises(ValueError, match="must name one of the bus.s effects"):
         load_ir(__import__("json").dumps(data))
 
 

@@ -1210,7 +1210,7 @@ def _choose(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> A.Value
     kw = {a.name: a.value for a in c.args if a.name}
     repeated = _repeated_keywords(c.args)
     if repeated:
-        ctx.err("MS265", _given_twice("choose:", repeated[0]), repeated[0].span)
+        ctx.err("MS265", _given_twice("choose()", repeated[0]), repeated[0].span)
         return _Notes(())
     unknown = sorted(set(kw) - {"weights"})
     if unknown or not pos or len(pos) > 2 or (len(pos) == 2 and "weights" in kw):

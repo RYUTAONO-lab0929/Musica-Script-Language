@@ -718,7 +718,7 @@ def test_tuning_keyword_given_twice_is_ms210(ctor: str, args: str) -> None:
             "",
             "at 0b: seq [choose([C4, D4], weights: [1, 0], weights: [0, 1]):1b]",
             "MS265",
-            "choose: argument 'weights' given twice",
+            "choose() argument 'weights' given twice",
         ),
         (
             "",

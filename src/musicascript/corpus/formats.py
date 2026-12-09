@@ -28,10 +28,15 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from musicascript import safexml
 from musicascript.corpus.normalize import normalize_key, normalize_meter
 
 MAX_FILE_BYTES = 64 * 1024 * 1024  # larger files are recorded as errors, not read
-MAX_UNZIPPED_BYTES = 128 * 1024 * 1024
+# #192 L4: a zip member (.mxl/.mscz) may inflate to no more XML than a plain .mscx/.musicxml
+# file may hold on disk. Both reach ElementTree whole, so one cap bounds the parse of every
+# score format (it was 128 MiB, twice the plain-file cap). The cap applies to the member's
+# declared size, and zipfile never returns more than that size.
+MAX_UNZIPPED_BYTES = MAX_FILE_BYTES
 MAX_CONTAINER_BYTES = 1024 * 1024  # META-INF/container.xml of an .mxl
 
 # Format names stored in the index, by file extension.
@@ -142,7 +147,9 @@ def _zip_member(path: Path, pick: str) -> bytes:
 
 def _xml(data: bytes) -> ET.Element:
     try:
-        return ET.fromstring(data)
+        return safexml.fromstring(data)
+    except safexml.UnsafeXML as e:
+        raise FormatError(str(e)) from e
     except ET.ParseError as e:
         raise FormatError(f"XML parse error: {e}") from e
 

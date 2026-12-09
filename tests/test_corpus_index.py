@@ -11,7 +11,9 @@ import json
 import os
 import sqlite3
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,7 +28,7 @@ from musicascript.corpus import (
     query,
     stats,
 )
-from musicascript.corpus.formats import key_from_fifths, parse_score
+from musicascript.corpus.formats import FormatError, key_from_fifths, parse_score
 from musicascript.corpus.manifest import ManifestError, safe_relpath
 from musicascript.corpus.normalize import fold, normalize_key, normalize_meter
 
@@ -817,3 +819,61 @@ def test_utf16_kern_is_decoded(corpora: Path) -> None:
     (corpora / "fake/scores/chorale.krn").write_bytes(KERN.encode("utf-16"))
     (info,) = parse_score(corpora / "fake/scores/chorale.krn", "kern")
     assert info.composer == "Kern, Test" and info.key == "G major"
+
+
+# --------------------------------------------------------------------------- #192 L4, L5
+
+
+def test_zip_member_cap_matches_plain_file_cap(corpora: Path) -> None:
+    from musicascript.corpus import formats
+
+    assert formats.MAX_UNZIPPED_BYTES <= formats.MAX_FILE_BYTES
+    big = corpora / "fake/scores/big.mscz"
+    with zipfile.ZipFile(big, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("big.mscx", b" " * (formats.MAX_UNZIPPED_BYTES + 1))
+    assert big.stat().st_size < 1_000_000
+    with pytest.raises(FormatError, match="archive member too large"):
+        parse_score(big, "mscz")
+
+
+def test_query_opens_the_index_read_only(
+    corpora: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+
+    q = importlib.import_module("musicascript.corpus.query")
+    index_corpora(corpora)
+    db = default_db_path(corpora)
+    side = [db.with_name(db.name + s) for s in ("-wal", "-shm", "-journal")]
+    assert not any(p.exists() for p in side)  # the indexer checkpointed and closed
+    before = sorted(p.name for p in db.parent.iterdir())
+    mtime = db.stat().st_mtime_ns
+    # A read-write WAL connection creates -wal/-shm while it is open and removes them on
+    # close, so look while the query runs, not only afterwards.
+    seen: list[str] = []
+    real = (q.query, q.get_piece, q.stats)
+
+    def spy(fn: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            seen.extend(p.name for p in side if p.exists())
+            return fn(*args, **kwargs)
+
+        return wrapped
+
+    for fn in real:
+        monkeypatch.setattr(q, fn.__name__, spy(fn))
+    root = str(corpora)
+    assert main(["corpus", "query", "--root", root, "--composer", "bach", "--json"]) in (0, 1)
+    assert main(["corpus", "show", "--root", root, "fake/scores:chorale.krn"]) == 0
+    assert main(["corpus", "stats", "--root", root]) == 0
+    capsys.readouterr()
+    assert seen == []
+    assert sorted(p.name for p in db.parent.iterdir()) == before
+    assert not any(p.exists() for p in side)
+    assert db.stat().st_mtime_ns == mtime
+    con = connect(db, create=False, read_only=True)
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        con.execute("DELETE FROM pieces")
+    con.close()
+    with pytest.raises(ValueError, match="read-only"):
+        connect(db, read_only=True)

@@ -426,8 +426,9 @@ def test_export_package_consumes_ir_only() -> None:
     """Layering: export imports musicascript.ir (and itself), never lang/runtime/agent.
     `musicascript.echo` (shortening of echoed user text, #123) is a leaf module shared by the
     IR validators and depends on nothing in the package. `musicascript.confine` (engraver and
-    plugin-worker confinement, #189) is a leaf module too."""
-    leaves = ("musicascript.echo", "musicascript.confine")
+    plugin-worker confinement, #189) and `musicascript.safexml` (entity-refusing XML parsing,
+    #192) are leaf modules too."""
+    leaves = ("musicascript.echo", "musicascript.confine", "musicascript.safexml")
     for leaf in leaves:
         src = (ROOT / "src" / Path(*leaf.split("."))).with_suffix(".py").read_text("utf-8")
         assert "from musicascript" not in src and "import musicascript" not in src, leaf
@@ -437,7 +438,7 @@ def test_export_package_consumes_ir_only() -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 if node.module == "musicascript":
-                    assert {a.name for a in node.names} <= {"echo", "confine"}, f.name
+                    assert {a.name for a in node.names} <= {"echo", "confine", "safexml"}, f.name
                 elif node.module.startswith("musicascript"):
                     assert node.module.startswith("musicascript.ir") or (node.module in leaves), (
                         f.name,

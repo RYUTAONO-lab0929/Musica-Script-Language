@@ -175,7 +175,7 @@ def _open(a: argparse.Namespace) -> Any:
     from musicascript.corpus.schema import connect
 
     _, db = _paths(a, need_root=False)
-    return connect(db, create=False)
+    return connect(db, create=False, read_only=True)  # #192 L5: no -wal/-shm on the SSD
 
 
 def _query(a: argparse.Namespace) -> int:

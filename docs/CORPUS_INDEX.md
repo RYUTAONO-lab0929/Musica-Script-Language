@@ -42,6 +42,9 @@ musica corpus stats
   (the other datasets are still indexed); 2 = usage or setup error, including a `--source`
   that matches no manifest entry and an unreadable index database; 130 = interrupted
   (committed work is kept).
+- `query`, `show` and `stats` open the index read-only (`mode=ro&immutable=1`, #192 L5), so
+  they never create `-wal`/`-shm` files next to it. Do not run them while `corpus index` is
+  writing the same index: an immutable reader takes no locks and does not see the WAL.
 
 ## How incremental indexing works
 
@@ -152,9 +155,19 @@ rows = query(con, composer="bach", key="G", meter="3/4", fmt="kern", limit=20, w
 ## Resource limits
 
 Files over 64 MiB are recorded as errors and are not read. A zip member (`.mxl`, `.mscz`)
-is not inflated beyond 128 MiB, and an `.mxl` `META-INF/container.xml` beyond 1 MiB. XML is
-parsed by `xml.etree`, which does not fetch external entities or DTDs. UTF-16 text files
-(BOM) are decoded. Other text is decoded as UTF-8, with Latin-1 as the fallback.
+is not inflated beyond 64 MiB, and an `.mxl` `META-INF/container.xml` beyond 1 MiB. The zip
+cap was 128 MiB until #192 (L4). It now equals the plain-file cap, so a compressed score can
+hand ElementTree no more XML than an uncompressed `.mscx`/`.musicxml` file can. The cap
+applies to the member's declared size, and `zipfile` never returns more than that size. The
+real largest member size on the SSD was not measured for this change because the SSD was not
+mounted. To measure it, list the largest `.mscx`/`.musicxml`/`.xml` files and the largest
+declared `file_size` inside `.mxl`/`.mscz`, without writing to the volume.
+
+XML is parsed by `xml.etree`, which does not fetch external entities or DTDs. A document that
+declares an entity (billion laughs, external entities) or has an internal DTD subset
+(`<!DOCTYPE x [...]>`) is rejected before parsing, as `datasets/imslp/verify.py` does
+(`musicascript.safexml`, #192 L3). A plain external DOCTYPE line, as MusicXML files carry,
+is accepted. UTF-16 text files (BOM) are decoded. Other text is decoded as UTF-8, with Latin-1 as the fallback.
 
 ## Dependencies and licences
 

@@ -22,6 +22,7 @@ Tables:
 from __future__ import annotations
 
 import sqlite3
+import urllib.parse
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -116,16 +117,30 @@ def default_db_path(root: Path) -> Path:
     return root / "_index" / DB_FILENAME
 
 
-def connect(db_path: Path, *, create: bool = True) -> sqlite3.Connection:
-    """Open (and, if `create`, initialise) the index database."""
+def connect(db_path: Path, *, create: bool = True, read_only: bool = False) -> sqlite3.Connection:
+    """Open (and, if `create`, initialise) the index database.
+
+    `read_only=True` (readers such as `musica corpus query`, #192 L5) opens the file with
+    `mode=ro&immutable=1`: SQLite takes no locks and writes no journal or `-wal`/`-shm` side
+    file, so nothing appears next to the index on the corpora volume. An immutable reader
+    does not see a WAL that a running `corpus index` has not checkpointed yet; the indexer
+    checkpoints and removes its WAL when it closes. Writers keep the read-write WAL mode.
+    """
+    if read_only and create:
+        raise ValueError("a read-only connection cannot create the index")
     if not create and not db_path.is_file():
         raise FileNotFoundError("corpus index not found; run `musica corpus index` first")
     if create:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db_path)
+    if read_only:
+        uri = "file:" + urllib.parse.quote(str(db_path.resolve())) + "?mode=ro&immutable=1"
+        con = sqlite3.connect(uri, uri=True)
+    else:
+        con = sqlite3.connect(db_path)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
-    con.execute("PRAGMA journal_mode = WAL")
+    if not read_only:
+        con.execute("PRAGMA journal_mode = WAL")
     if create:
         con.executescript(DDL)
         con.execute(

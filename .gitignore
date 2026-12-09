@@ -38,3 +38,7 @@ ui/.output/
 .DS_Store
 Backup/
 *.als.bak
+
+# Claude Code local state
+.claude/worktrees/
+.claude/settings.local.json

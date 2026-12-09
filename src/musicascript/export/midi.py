@@ -24,15 +24,21 @@ Microtonal pitch (documented strategy, "per-note channel rotation"):
   ended there on synthesizers with long releases.
 
 No program change is written: IR instruments are synthesis devices, not General MIDI patches.
+
+Text meta events (sequence / track names: the IR title and track ids) are UTF-8. A lone
+surrogate, which only IR JSON can carry and UTF-8 cannot encode, becomes U+FFFD (as in the XML
+formats, #123) and is counted in a warning (#129); any other text is written unchanged.
 """
 
 from __future__ import annotations
 
 import math
+import re
 import struct
 from dataclasses import dataclass, field
 from typing import Any
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR, NoteEvent
 
 from .pitch import GRID_TOLERANCE_CENTS, freq_of_midi, nearest_key
@@ -214,6 +220,33 @@ def _meta(kind: int, data: bytes) -> bytes:
     return bytes([0xFF, kind]) + _vlq(len(data)) + data
 
 
+_SURROGATES = re.compile("[\ud800-\udfff]")
+
+
+class _MetaText:
+    """UTF-8 bytes for text meta events; lone surrogates become U+FFFD and are counted."""
+
+    def __init__(self) -> None:
+        self.replaced = 0
+        self.first: str | None = None
+
+    def encode(self, text: str) -> bytes:
+        clean, n = _SURROGATES.subn("\ufffd", text)
+        if n:
+            self.replaced += n
+            if self.first is None:
+                self.first = text
+        return clean.encode()
+
+    def warning(self) -> str | None:
+        if self.first is None:
+            return None
+        return (
+            f"{self.replaced} lone surrogate(s) in MIDI text meta events (title, track names) "
+            f'replaced with U+FFFD (first in "{shorten(self.first)}")'
+        )
+
+
 def _chunk(events: list[tuple[int, int, bytes]]) -> bytes:
     events.sort(key=lambda e: (e[0], e[1]))
     body = bytearray()
@@ -289,7 +322,8 @@ def export_midi(ir: MusicIR) -> tuple[bytes | None, FormatResult]:
         )
 
     tempos = _tempo_events(tempo)
-    conductor: list[tuple[int, int, bytes]] = [(0, 0, _meta(0x03, ir.title.encode()))]
+    text = _MetaText()
+    conductor: list[tuple[int, int, bytes]] = [(0, 0, _meta(0x03, text.encode(ir.title)))]
     if ir.meter is not None:
         num, den = ir.meter
         if den > 0 and den & (den - 1) == 0 and num <= 255:
@@ -301,7 +335,7 @@ def export_midi(ir: MusicIR) -> tuple[bytes | None, FormatResult]:
 
     setup_done: set[int] = set()
     for i, t in note_tracks:
-        evs: list[tuple[int, int, bytes]] = [(0, 0, _meta(0x03, t.id.encode()))]
+        evs: list[tuple[int, int, bytes]] = [(0, 0, _meta(0x03, text.encode(t.id)))]
         mine = [n for n in notes if n.track == i]
         for ch in sorted({n.channel for n in mine} - setup_done):
             setup_done.add(ch)
@@ -318,6 +352,8 @@ def export_midi(ir: MusicIR) -> tuple[bytes | None, FormatResult]:
             evs.append((n.start, 4, bytes([0x90 | n.channel, n.key, n.velocity])))
         chunks.append(_chunk(evs))
 
+    if (w := text.warning()) is not None:
+        res.warnings.append(w)
     header = b"MThd" + struct.pack(">IHHH", 6, 1, len(chunks), PPQ)
     data = header + b"".join(chunks)
 

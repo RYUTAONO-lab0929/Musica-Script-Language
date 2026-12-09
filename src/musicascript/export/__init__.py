@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from musicascript.echo import shorten
 from musicascript.ir.models import MusicIR
 
 from .mei import export_mei
@@ -27,7 +28,7 @@ from .report import (
     report_markdown,
 )
 from .result import ExportError, FormatResult, safe_write
-from .score import build_score, has_notes
+from .score import Score, build_score, has_notes
 
 FORMATS = ("midi", "musicxml", "mei", "pdf", "report")
 _LABEL = {"midi": "MIDI", "musicxml": "MusicXML", "mei": "MEI", "pdf": "PDF score"}
@@ -109,6 +110,15 @@ def _partial_warning(ir: MusicIR) -> str | None:
     return msg
 
 
+def _crash_reason(fmt: str, e: Exception) -> str:
+    """Why a format failed on an unexpected exception (an exporter bug, #129). The message
+    may echo user text, so it is shortened and its control characters escaped."""
+    msg = str(e)
+    return f"unexpected error in the {_LABEL.get(fmt, fmt)} exporter: {type(e).__name__}" + (
+        f": {shorten(msg)}" if msg else ""
+    )
+
+
 def _prepare_outdir(outdir: Path) -> None:
     # Like the files inside it, the output directory itself is never reached through a link:
     # a symlink there could send the export anywhere the link points.
@@ -137,16 +147,31 @@ def export_ir(
     Raises `ExportError` for an invalid request or an unusable output directory (including one
     that is itself a symbolic link; links in its parent path are not checked). A file
     that cannot be written (e.g. the target is a symlink, which is never followed) makes that
-    format `failed`; the other formats are still exported.
+    format `failed`; the other formats are still exported. So does an unexpected exception
+    (`Exception` only: `KeyboardInterrupt` and `SystemExit` propagate) raised while one format
+    is built: it becomes `failed` with the exception type and a shortened message (#129).
     """
     fmts = parse_formats(",".join(formats))
     _prepare_outdir(outdir)
     stem = _stem(source_name, ir.title)
     score = build_score(ir) if has_notes(ir) else None
     results: list[FormatResult] = []
-    mx: tuple[bytes | None, FormatResult] | None = None
-    if score is not None and ("musicxml" in fmts or "pdf" in fmts):
-        mx = export_musicxml(ir, score)
+    mx: list[tuple[bytes | None, FormatResult]] = []  # MusicXML, built once for it and PDF
+
+    def build(fmt: str, score: Score) -> tuple[bytes | None, FormatResult]:
+        if fmt == "midi":
+            return export_midi(ir)
+        if fmt == "mei":
+            return export_mei(ir, score)
+        if not mx:
+            mx.append(export_musicxml(ir, score))
+        if fmt == "musicxml":
+            return mx[0]
+        xml = mx[0][0]
+        if xml is None:
+            return None, FormatResult("pdf", "failed", reason="no MusicXML to engrave")
+        return export_pdf(xml)
+
     partial = _partial_warning(ir)
     for fmt in fmts:
         if fmt == "report":
@@ -154,17 +179,11 @@ def export_ir(
         if score is None:
             results.append(FormatResult(fmt, "skipped", reason=_electronic_reason(ir, fmt)))
             continue
-        data: bytes | None
-        if fmt == "midi":
-            data, res = export_midi(ir)
-        elif fmt == "musicxml":
-            assert mx is not None
-            data, res = mx
-        elif fmt == "mei":
-            data, res = export_mei(ir, score)
-        else:
-            assert mx is not None and mx[0] is not None
-            data, res = export_pdf(mx[0])
+        try:
+            data, res = build(fmt, score)
+        except Exception as e:  # a bug in one exporter must not cost the other formats
+            results.append(FormatResult(fmt, "failed", reason=_crash_reason(fmt, e)))
+            continue
         if data is not None:
             path = outdir / (stem + _EXT[fmt])
             try:
@@ -191,5 +210,8 @@ def export_ir(
             safe_write(outdir / rep_res.files[1], report_markdown(report).encode())
         except ExportError as e:
             rep_res.status, rep_res.reason, rep_res.files = "failed", str(e), []
+            report["exports"][-1] = rep_res.to_dict()
+        except Exception as e:  # as above: an unexpected error fails the report only
+            rep_res.status, rep_res.reason, rep_res.files = "failed", _crash_reason("report", e), []
             report["exports"][-1] = rep_res.to_dict()
     return ExportOutcome(results, report)

@@ -62,8 +62,18 @@ uv run musica export examples/hello.msc --format midi,musicxml,mei,pdf,report -o
 uv run musica export piece.ir.json -o out/piece          # 既定は全形式。IR は load_ir（移行込み）で読む
 ```
 
-- 入力は Music IR だけ（`lang` / `runtime` を import しない。テストで検査）。終了コード 0 = 各形式が書けたか意図的に
-  スキップ、2 = 失敗または不正な指定。
+- 入力は Music IR だけ（`lang` / `runtime` を import しない。テストで検査）。唯一の例外として、標準ライブラリだけに
+  依存する末端モジュール `musicascript.echo`（警告や理由に載せるユーザー文字列の短縮・制御文字のエスケープ）は
+  import してよい。終了コード 0 = 各形式が書けたか意図的にスキップ、2 = 失敗または不正な指定。
+- 形式ごとの失敗は他の形式を止めない（#129）: ある形式の生成中に想定外の例外（`Exception` のみ。`KeyboardInterrupt` /
+  `SystemExit` はそのまま伝える）が起きたら、その形式を failed にし、理由に例外の型と短縮したメッセージを残して
+  残りの形式を続ける。想定内の失敗（書き込み不可、MEI 自己検査の不合格など）の扱いは従来どおり。
+- ユーザー文字列（タイトル、パート名など）の不正文字: MusicXML / MEI は XML 1.0 で許されない文字（TAB・LF・CR 以外の
+  C0 制御文字、U+FFFE / U+FFFF、サロゲート）を U+FFFD に置き換えて警告する（#123, `export/xmltext.py`）。MIDI の
+  テキストメタイベント（タイトル・トラック名、UTF-8）は UTF-8 で書けない孤立サロゲートだけを U+FFFD にして警告し
+  （#129）、それ以外はそのまま書く。レポートの report.md は C0 制御文字と U+FFFE をそのまま残す（改行類は空白 1 個、
+  孤立サロゲートは U+FFFD）。XML 形式とは扱いが違う点に注意。report.json は元の文字列を保つ（孤立サロゲートは
+  `\uXXXX` エスケープ）。
 - 楽曲に応じて出す: `note` イベントの無い電子音響作品（synth / audio イベントと制御曲線だけ）は MIDI・MusicXML・MEI・PDF を
   理由付きでスキップし、空や偽の楽譜を作らない。混在作品では note 以外（synth / audio イベント、制御曲線、note の無い
   トラック）を各形式の警告とレポートに「表現しなかったもの」として残す。

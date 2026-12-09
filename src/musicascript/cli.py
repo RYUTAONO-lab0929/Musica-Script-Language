@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import soundfile as sf
 
@@ -55,6 +56,55 @@ def _print_diags(diags: list, name: str, as_json: bool) -> None:
     else:
         for d in diags:
             print(d.format(name), file=sys.stderr)
+
+
+def _dossier_args(c: argparse.ArgumentParser) -> None:
+    c.add_argument(
+        "--dossier", metavar="ID", help="reference dossier id (dos-...) from `musica ref` (#157)"
+    )
+    c.add_argument("--ref-root", help="reference library root (default as in `musica ref`)")
+    c.add_argument(
+        "--corpora",
+        help="corpora root for the anti-copy check's note data "
+        "(default: $MUSICASCRIPT_CORPORA_ROOT; read-only)",
+    )
+    c.add_argument(
+        "--reference-file",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="a user file of the dossier (matched by sha256) to give the anti-copy check its "
+        "notes (repeatable)",
+    )
+
+
+def _load_dossier(a: argparse.Namespace) -> tuple[Any, int]:
+    """(DossierContext or None, exit code). 2 for a malformed id, 1 for a missing dossier."""
+    import os
+
+    if a.dossier is None:
+        if a.reference_file:
+            print("error: --reference-file needs --dossier", file=sys.stderr)
+            return None, 2
+        return None, 0
+    from musicascript.agent.dossier import DossierUnavailable, load_dossier_context
+    from musicascript.references.models import DOSSIER_ID_RE
+
+    if not DOSSIER_ID_RE.fullmatch(a.dossier):
+        print("error: --dossier: not a dossier id (dos- and 16 hex digits)", file=sys.stderr)
+        return None, 2
+    corpora = a.corpora or os.environ.get("MUSICASCRIPT_CORPORA_ROOT")
+    try:
+        ctx = load_dossier_context(
+            a.dossier,
+            store_root=Path(a.ref_root) if a.ref_root else None,
+            corpora_root=Path(corpora).expanduser() if corpora else None,
+            reference_files=[Path(f).expanduser() for f in a.reference_file],
+        )
+    except DossierUnavailable as e:
+        print(f"error: --dossier: {e}", file=sys.stderr)
+        return None, 1
+    return ctx, 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -129,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         "--provider", default="auto", help="claude-code | anthropic | openai | rule-based | auto"
     )
     c.add_argument("--max-iters", type=int, default=3)
+    _dossier_args(c)
 
     c = sub.add_parser(
         "repair", help="AI agent fixes a MusicaScript draft that does not compile -> WAV"
@@ -166,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--patience", type=int, default=2, help="non-improving versions before stopping")
     c.add_argument("--no-assets", action="store_true", help="do not search the asset registry")
     c.add_argument("--sample-rate", type=int, default=48000)
+    _dossier_args(c)
 
     c = sub.add_parser("assets", help="local asset registry (read-only scan of allow-listed roots)")
     asub = c.add_subparsers(dest="assets_cmd", required=True)
@@ -357,7 +409,12 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "compose":
             from musicascript.agent.loop import compose
 
-            result = compose(a.prompt, Path(a.out), provider=a.provider, max_iters=a.max_iters)
+            dossier, code = _load_dossier(a)
+            if code:
+                return code
+            result = compose(
+                a.prompt, Path(a.out), provider=a.provider, max_iters=a.max_iters, dossier=dossier
+            )
             print(json.dumps(result, indent=2, ensure_ascii=False, default=float))
             return 0 if result.get("ok") else 1
         if a.cmd == "repair":
@@ -379,6 +436,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "compose-team":
             from musicascript.agent.team import Budget, compose_team
 
+            dossier, code = _load_dossier(a)
+            if code:
+                return code
+
             budget = Budget(
                 max_iterations=a.max_iters,
                 max_llm_calls=a.max_calls,
@@ -396,8 +457,12 @@ def main(argv: list[str] | None = None) -> int:
                 profiles=a.profile,
                 asset_search=not a.no_assets,
                 sr=a.sample_rate,
+                dossier=dossier,
             )
             summary = {k: result[k] for k in ("ok", "provider", "ai_generated", "stop_reason")}
+            for k in ("dossier", "warnings"):
+                if k in result:
+                    summary[k] = result[k]
             summary["usage"] = result["usage"]
             summary["report"] = str(Path(a.out) / "report.json")
             print(json.dumps(summary, indent=2, ensure_ascii=False, default=float))

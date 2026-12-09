@@ -195,9 +195,21 @@ def _vlq(data: bytes, i: int, end: int) -> tuple[int, int]:
 _DATA_LEN = {0x80: 2, 0x90: 2, 0xA0: 2, 0xB0: 2, 0xC0: 1, 0xD0: 1, 0xE0: 2}
 
 
-def midi_features(data: bytes) -> dict[str, Any]:
-    """Tempo, meter, key signature and interval histogram of a Standard MIDI File."""
-    from musicascript.corpus.features import interval_histogram
+@dataclass
+class _SmfScan:
+    fmt: int
+    division: int
+    tracks_read: int
+    n_notes: int
+    max_tick: int
+    tempos: list[int]
+    meters: list[str]
+    keys: list[str]
+    onsets: dict[tuple[int, int], dict[int, int]]  # (track, ch) -> tick -> top pitch
+
+
+def _scan_smf(data: bytes) -> _SmfScan:
+    """One bounded pass over a Standard MIDI File (channel 10 is skipped as percussion)."""
     from musicascript.corpus.formats import key_from_fifths
 
     if len(data) < 14 or data[:4] != b"MThd":
@@ -276,18 +288,37 @@ def midi_features(data: bytes) -> dict[str, Any]:
                 n_notes += 1
             j += n
         max_tick = max(max_tick, tick)
+    return _SmfScan(fmt, division, tracks_read, n_notes, max_tick, tempos, meters, keys, onsets)
+
+
+def midi_note_lines(data: bytes) -> dict[str, list[tuple[int, float]]]:
+    """Top line of each (track, channel) as `(tick, pitch)` pairs sorted by tick. Used only
+    in memory by the anti-copy check (#157); never stored in an item."""
+    scan = _scan_smf(data)
+    return {
+        f"{t}:{ch}": [(tick, float(p)) for tick, p in sorted(seq.items())]
+        for (t, ch), seq in sorted(scan.onsets.items())
+    }
+
+
+def midi_features(data: bytes) -> dict[str, Any]:
+    """Tempo, meter, key signature and interval histogram of a Standard MIDI File."""
+    from musicascript.corpus.features import interval_histogram
+
+    scan = _scan_smf(data)
+    fmt, division, max_tick, tempos = scan.fmt, scan.division, scan.max_tick, scan.tempos
     lines = {
         f"{t}:{ch}": [float(p) for _, p in sorted(seq.items())]
-        for (t, ch), seq in sorted(onsets.items())
+        for (t, ch), seq in sorted(scan.onsets.items())
     }
     feats: dict[str, Any] = {
         "analysis": "smf-reader",
         "format": "midi",
         "smf_format": fmt,
-        "tracks": tracks_read,
-        "n_notes": n_notes,
-        "meters": meters,
-        "key_signatures": keys,
+        "tracks": scan.tracks_read,
+        "n_notes": scan.n_notes,
+        "meters": scan.meters,
+        "key_signatures": scan.keys,
     }
     if division & 0x8000 == 0 and division:
         feats["ticks_per_quarter"] = division

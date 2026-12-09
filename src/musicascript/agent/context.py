@@ -83,12 +83,19 @@ def claim_ids(knowledge: dict[str, Any]) -> set[str]:
     return {c["claim_id"] for p in knowledge.get("profiles", []) for c in p["claims"]}
 
 
-def check_brief(brief: HistorianBrief, knowledge: dict[str, Any]) -> dict[str, Any]:
-    """Drop claim references the historian was not given (no invented sources)."""
+def check_brief(
+    brief: HistorianBrief, knowledge: dict[str, Any], dossier_items: set[str] | None = None
+) -> dict[str, Any]:
+    """Drop claim and dossier item references the historian was not given (no invented
+    sources). `dossier_items` is the item ids of the dossier the historian saw (#157); with
+    no dossier every cited item id is rejected."""
     known = claim_ids(knowledge)
     rejected = [u.claim_id for u in brief.claims_used if u.claim_id not in known]
     brief.claims_used = [u for u in brief.claims_used if u.claim_id in known]
-    return {"rejected_claim_ids": rejected}
+    items = dossier_items or set()
+    bad_items = [u.item_id for u in brief.dossier_items_used if u.item_id not in items]
+    brief.dossier_items_used = [u for u in brief.dossier_items_used if u.item_id in items]
+    return {"rejected_claim_ids": rejected, "rejected_dossier_item_ids": bad_items}
 
 
 # --------------------------------------------------------------------------------- theory

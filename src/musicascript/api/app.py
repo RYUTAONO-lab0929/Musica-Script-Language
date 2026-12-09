@@ -441,6 +441,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"provider {body.provider!r} is not enabled on this server; start it with "
                 f"`musica serve --allow-provider {body.provider}`",
             )
+        if body.dossier is not None:
+            from musicascript.references.store import DossierError, ReferenceStore
+
+            try:
+                found = ReferenceStore().dossier_path(body.dossier).is_file()
+            except (DossierError, OSError):
+                found = False
+            if not found:
+                raise HTTPException(404, f"no dossier {body.dossier} in the local reference store")
         return submit("compose", body.model_dump())
 
     @app.get("/jobs")

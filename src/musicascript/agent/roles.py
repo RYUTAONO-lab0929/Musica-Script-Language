@@ -59,9 +59,16 @@ class ClaimUse(_Handoff):
     application: str = Field(default="", max_length=_MAX_TEXT)
 
 
+class DossierItemUse(_Handoff):
+    item_id: str = Field(max_length=64)
+    application: str = Field(default="", max_length=_MAX_TEXT)
+
+
 class HistorianBrief(_Handoff):
     context: str = _text()
     claims_used: list[ClaimUse] = Field(default_factory=list, max_length=30)
+    # reference dossier items (#157), checked against the dossier like claim ids
+    dossier_items_used: list[DossierItemUse] = Field(default_factory=list, max_length=40)
     cautions: list[Item] = Field(default_factory=list, max_length=20)
 
 
@@ -120,6 +127,9 @@ class PerformancePlan(_Handoff):
 class CodeNotes(_Handoff):
     summary: str = _text()
     changes: list[Item] = Field(default_factory=list, max_length=30)
+    dossier_items_cited: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list, max_length=50
+    )
 
 
 # --------------------------------------------------------------------------------- critic
@@ -166,7 +176,9 @@ MISSIONS: dict[str, str] = {
         "Music historian. Select the knowledge-profile claims relevant to the request and say "
         "how each could inform an ORIGINAL piece. Refer to claims only by their given ids; "
         "respect their status/confidence and the profile limitations. Put anything the claims "
-        "do not support into `cautions`."
+        "do not support into `cautions`. If a reference dossier is quoted, list the items you "
+        "draw on in `dossier_items_used` by their given ids only, saying which principle each "
+        "suggests; never ask for melodies or rhythms to be copied from them."
     ),
     "theorist": (
         "Music theorist. Choose ONE ruleset from `rulesets` whose scope fits the planned piece "
@@ -192,12 +204,16 @@ MISSIONS: dict[str, str] = {
     ),
     "composer": (
         "Composer. Write the complete piece in MusicaScript following the plans. Keep the "
-        'requested length. Reply with a ```json block {"summary": ..., "changes": []} and '
-        "then ONE ```musicascript block containing the full program."
+        'requested length. Reply with a ```json block {"summary": ..., "changes": [], '
+        '"dossier_items_cited": []} and then ONE ```musicascript block containing the full '
+        "program. If a reference dossier is quoted, cite the ids of the items you drew on in "
+        "`dossier_items_cited` (only ids it contains); use them for principles, never copy "
+        "their melodies or rhythms."
     ),
     "arranger": (
         "Arranger. Revise the given compiled program: improve form, texture and balance, "
-        "address the theory report, audio problems and critique, keep what works and keep "
+        "address the theory report, audio problems, critique and any `anti_copy` request, keep "
+        "what works and keep "
         'the length. Reply with a ```json block {"summary": ..., "changes": [...]} and '
         "then ONE ```musicascript block containing the full revised program."
     ),

@@ -40,6 +40,18 @@
       "ComposeBody": {
         "additionalProperties": false,
         "properties": {
+          "dossier": {
+            "anyOf": [
+              {
+                "pattern": "^dos-[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dossier"
+          },
           "max_iters": {
             "default": 3,
             "maximum": 6.0,

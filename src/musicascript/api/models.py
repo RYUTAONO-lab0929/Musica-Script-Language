@@ -49,3 +49,5 @@ class ComposeBody(_Body):
     provider: ProviderName = "rule-based"
     max_iters: int = Field(default=3, ge=1, le=MAX_ITERS_HARD)
     sample_rate: SampleRate = 48000
+    # A reference dossier already in the local store (#157), by id only; never a path.
+    dossier: str | None = Field(default=None, pattern=r"^dos-[0-9a-f]{16}$")

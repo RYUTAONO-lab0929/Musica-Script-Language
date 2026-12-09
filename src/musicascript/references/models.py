@@ -53,7 +53,12 @@ MAX_FEATURE_DEPTH = 8
 ItemKind = Literal["corpus_piece", "corpus_stat", "web_fact", "user_file"]
 Confidence = Literal["high", "medium", "low"]
 
-DatasetId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")]
+# A dataset id may be grouped like the corpus manifest names (`humdrum/bach-370-chorales`):
+# up to four `/`-separated segments, each starting with a letter or digit.
+DatasetId = Annotated[
+    str,
+    Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}){0,3}$"),
+]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 ItemId = Annotated[str, Field(pattern=r"^ref-[0-9a-f]{24}$")]
 DossierId = Annotated[str, Field(pattern=r"^dos-[0-9a-f]{16}$")]

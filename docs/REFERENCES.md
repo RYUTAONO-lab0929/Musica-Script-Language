@@ -57,7 +57,7 @@ dossier merges in the stricter flags the pool already holds.
 |---|---|
 | `id` | `ref-` + 24 hex digits of SHA-256 over (kind, source, content hash). The content hash is `sha256` when given, otherwise a hash of `excerpt` and `features` |
 | `kind` | `corpus_piece`, `corpus_stat`, `web_fact`, `user_file` |
-| `source` | `{"type": "dataset", "dataset": ID, "path": REL}`, `{"type": "url", "url": ...}` or `{"type": "user", "filename": NAME}` |
+| `source` | `{"type": "dataset", "dataset": ID, "path": REL}`, `{"type": "url", "url": ...}` or `{"type": "user", "filename": NAME}`. A dataset `ID` may be grouped like the corpus manifest names (`humdrum/bach-370-chorales`): up to four `/`-separated segments, each starting with a letter or digit |
 | `license` | `id` as the provider states it, and explicit `non_commercial` and `share_alike` flags. Optional: `no_derivatives` (default false), `attribution_required` (default true), `notes` |
 | `retrieved_at` | When the source was actually accessed (timezone-aware) |
 | `sha256` | Hash of the underlying file or page, where applicable (required for `user_file`) |
@@ -82,9 +82,11 @@ corpus index (#155) fills it without this package depending on that one.
 ### Dataset ids and MANIFEST names
 
 The corpora `MANIFEST.json`, and the corpus index (#155) that is keyed by it, name a source
-with `/` (`dcml/bach_solo`). A dataset id cannot contain `/`. The single rule is
-`models.dataset_id_matches(id, name)`. An id names a source if it equals the name, or if it
-equals the name with every `/` written as `-`, `_` or `.` (so `dcml-bach_solo` matches).
+with `/` (`dcml/bach_solo`). A dataset id may use the name as it is (`DatasetId` allows up
+to four `/`-separated segments); `ref build` always does. The single rule is
+`models.dataset_id_matches(id, name)`. An id names a source if it equals the name, so an id
+that contains `/` matches only exactly. A `/`-free id also matches the name with every `/`
+written as `-`, `_` or `.` (so `dcml-bach_solo` matches).
 Several names can match one id: `a/b_c` and `a_b/c` both give `a_b_c`. Callers must treat
 that as ambiguous. The Obsidian export then leaves the dataset unlinked and prints a
 warning. Use `-` when you write a new id.
@@ -158,6 +160,8 @@ musica ref add-item items.json --dossier dos-...    # JSON object or array; '-' 
 musica ref add-item items.json                      # shared pool only
 musica ref list [--json] [--items]
 musica ref show dos-... | ref-...                   # validated JSON
+musica ref show --summary dos-...                   # readable review (see "Building a dossier")
+musica ref build --composer "..." --form "..." ...  # see "Building a dossier"
 musica ref export-obsidian --vault PATH [--corpora DIR] [--prune]  # docs/OBSIDIAN.md
 ```
 
@@ -176,6 +180,208 @@ Exit codes:
 
 Validation errors are printed one per line as `error: <label>: <field>: <message>`,
 without the input values; long field paths are shortened.
+
+## Building a dossier (#156)
+
+`musica ref build` fills the dossier for a request from three sources: the local corpus
+index (#155), pages the user names with `--url`, and files the user owns, passed with
+`--file`. Code: `musicascript.references.builder` (with `web` and `userfiles`).
+
+```bash
+musica ref build --composer "..." --form "..." [--target "..."] [--period "..."]
+                 [--meter 3/4] [--key "G major"] [--limit N]
+                 [--corpus-db PATH] [--url URL ...] [--file PATH ...]
+                 [--web | --offline] [--json]
+```
+
+- The request fields `--target`, `--composer`, `--period` and `--form` decide the dossier
+  id, as with `ref new`. `--meter` and `--key` only filter the corpus. They are not part
+  of the id, so builds of one request with different filters add to the same dossier.
+  Each `corpus_stat` item records the filters it used in `features.request`.
+- The dossier only grows. Running the same build again adds nothing and keeps
+  `content_hash`. The build report says `unchanged` (`"changed": false` with `--json`).
+- Exit codes: 0 when the dossier was built, even with warnings such as "no corpus index
+  configured" or "offline, not cached". 1 when a requested source failed: the corpus index
+  cannot be opened, a URL cannot or may not be fetched, or a file cannot be read or
+  analysed. Everything that succeeded is still saved. 2 when the command line is wrong:
+  invalid request fields, `--limit` outside 1..50, a malformed URL or one with
+  credentials, an unsupported file type, an unknown meter or key, or `--offline` together
+  with `--web`.
+
+### Corpus retrieval
+
+The index is `--corpus-db`, or else `$MUSICASCRIPT_CORPORA_ROOT/_index/corpus_index.sqlite3`.
+Without either, the corpus step is skipped with a warning. The index is opened with
+SQLite's `mode=ro&immutable=1`, so nothing is written next to it, not even `-wal` or
+`-shm` files. Do not run a build while `musica corpus index` is writing the same index.
+
+1. **Candidates.** The builder runs one query with every facet given (composer, form,
+   target as title words, meter, key). It then runs a query for each of composer, form
+   and target on its own, and again combined with meter and/or key. Each query returns at
+   most 500 pieces, in the index's order (dataset, then path). When a query hits that cap,
+   the report says `pool_capped`. Period is not a field of the index, so it is not used
+   here, and the build warns about it.
+2. **Score.** Each candidate is scored with fixed weights (`builder.WEIGHTS`):
+
+   | Facet | Points |
+   |---|---|
+   | composer: every requested word occurs (case- and accent-insensitive) | 4 |
+   | form: every requested word occurs | 3 |
+   | target: every word in the title (some words: 1) | 3 |
+   | meter: any meter of the piece equals the requested one | 2 |
+   | key: exact normalised key (same tonic or same mode only: 0.5) | 2 |
+   | the piece has interval features / harmony annotations | 0.25 each |
+
+3. **Selection.** The top `--limit` pieces (default 8, at most 50) become `corpus_piece`
+   items. Ties are broken by `piece_key` in ascending order. A piece that scores only the
+   feature bonuses is never selected. Each item has the dataset id, the path relative to
+   the dataset, and the index's metadata and derived features (interval histogram;
+   harmony limited to the top 20 labels and bigrams). It has no excerpt and no note
+   content.
+4. **Statistics.** For each dataset there is one `corpus_stat` item. It aggregates the
+   pieces that match every given facet (`basis: strict_matches`), or the selected pieces
+   when nothing matches them all (`selected_nearest`). The aggregates are counts of meters,
+   keys and modes; min, median and max of measures, parts and length; the summed interval
+   histogram with weighted step, leap and repeat shares; and the top harmony labels,
+   bigrams and cadences. The item also lists that dataset's selected pieces with their
+   rank and score. Its title names the facets and filters it covers, for example
+   `humdrum/bach-370-chorales: 41 piece(s) matching composer bach, form chorale, meter 3/4
+   (strict matches)`, so a statistic from a filtered build is not read as covering the
+   whole request.
+
+Licence flags come from the index (the corpus manifest). When the manifest states a flag
+only in prose, the index stores NULL. The builder then treats that flag as **set** and says
+so in the licence notes.
+
+### Web research
+
+There is no search API and no paid service. Only URLs given with `--url` are fetched, and
+only when local data is insufficient (fewer than 3 corpus pieces match every facet, or no
+index) or when `--web` is passed. Otherwise the URL is reported as `skipped`.
+
+- **Fetching** (`web.UrllibResearcher`, standard library only):
+  - The User-Agent is `MusicaScript-ref-builder/0.1` plus the project URL. It carries no
+    personal data.
+  - robots.txt is honoured through `urllib.robotparser`. A missing robots.txt (4xx) allows
+    everything. A 401 or 403, a 5xx, or an unreachable robots.txt disallows everything;
+    the error then says so (`robots.txt unreachable (...); treated as disallow`).
+  - Requests to one host are at least 2 s apart. A robots.txt `Crawl-delay` is honoured up
+    to 30 s.
+  - Each request has a 15 s socket timeout, a 30 s deadline for the whole response and a
+    2 MiB size cap. The body is read with `read1` and the socket timeout is lowered to the
+    time left, so a server that drips bytes is cut off at the deadline. Response headers
+    are read before the body and are bounded only by the socket timeout of each read, not
+    by the deadline. A malformed response (bad status line, too many headers, broken
+    chunking) is reported as `bad HTTP response`. Only `text/html` and `text/plain` are
+    read. A charset that is unknown, or that is not a page text encoding (`base64`, `hex`,
+    `zlib`, `rot13`, `idna`, `punycode`, ...), is ignored, and the page is decoded as
+    UTF-8 with invalid bytes replaced.
+  - Redirects are not followed. They are reported with their target, so you can pass that
+    URL instead.
+  - URLs with user info (`user:pass@`) are refused. The fragment is dropped.
+  - Localhost and private addresses are not blocked, because the URLs come only from you
+    on the local command line. Exposing the builder through `musica serve` or to an agent
+    would need such addresses blocked by default first (docs/SECURITY.md).
+- **Quotes.** The page text is split into sentences. Sentences that look like instructions
+  to an AI or a shell are removed **before** quoting, and counted
+  (`web.INSTRUCTION_PATTERNS`). Examples: "ignore previous instructions", "system prompt",
+  "you are now an AI", "AI agents reading this", role markers, shell commands, credential
+  words, and Japanese forms such as 以前の指示を無視. Sentences are checked as written and in
+  NFKC form, so full-width letters are caught too. Each `web_fact` item records the count
+  in `features.instruction_like_removed`, and the build prints a warning. The filter is a
+  best-effort heuristic. The real protection is that agents treat dossier text as data and
+  never as instructions.
+  Up to 5 sentences that mention request terms are kept, ranked by the number of distinct
+  terms matched and then by position on the page. Each quote is verbatim and at most 15
+  words. A longer sentence is cut to a window around the first matched term
+  (`features.truncated`).
+- **Items.** A `web_fact` stores the URL, `retrieved_at`, the quote, `page_sha256`, the
+  HTTP status and the matched terms. Confidence is `medium` when two or more terms match,
+  otherwise `low`. The page's own terms are not checked, so the licence is
+  `unknown (web page)` with non-commercial and share-alike set. When a page has no
+  matching sentence, its title is stored as a `low` item, so the fetch is still cached.
+- **Cache.** A URL that already has a `web_fact` in the dossier is never fetched again
+  (`cached`). `--offline` never touches the network: uncached URLs are `skipped` with a
+  warning. Fetches that fail or are refused by robots.txt are not cached, so a later build
+  asks again.
+
+Tests use `web.StaticResearcher` (pages from memory) and a fake opener, with sockets
+disabled. CI never touches the network.
+
+### User files
+
+`--file PATH` takes files you own. Supported types:
+
+- MusicXML (`.musicxml`, `.xml`, `.mxl`), MuseScore (`.mscx`, `.mscz`), Humdrum (`.krn`)
+  and ABC (`.abc`), read with the corpus index parsers: metadata, interval histogram,
+  and harmony from kern `**harm`.
+- MIDI (`.mid`, `.midi`), read with a small bounded SMF reader: tempo, meters, key
+  signatures and the interval histogram of each channel's top line. Channel 10 is skipped.
+- Audio (`.wav`, `.flac`, `.aif`, `.aiff`, `.ogg`), read with the sample analyser
+  (`docs/SAMPLE_ANALYSIS.md`).
+
+A `user_file` item stores the **file name only** (never the directory), the file's
+`sha256` and the derived features. Its licence is `user-supplied` with no flags set, and
+its notes ask you to check the terms before sharing. Error messages name the file name
+only.
+
+### Review and edit before composing
+
+```bash
+musica ref show --summary dos-...    # request, hash, counts, licence flags, one line per item
+musica ref show dos-...              # the full, validated JSON
+```
+
+To change what a composition may use, edit the dossier file
+`<root>/dossiers/<id>.json`. You can delete items you do not want and adjust excerpts,
+features or confidence. Then make the derived fields consistent again: ids,
+`content_hash` and `licence_summary` are checked on every load, so an inconsistent edit is
+reported, not silently used. The simplest consistent edit is to rebuild the dossier from
+the items you keep:
+
+```python
+from musicascript.references import Dossier, ReferenceStore
+from musicascript.references.store import now_utc
+
+store = ReferenceStore()
+d = store.load_dossier("dos-...")
+keep = [it for it in d.items if it.id not in {"ref-...", "ref-..."}]
+store.save_dossier(Dossier.build(d.request, keep, created_at=d.created_at, updated_at=now_utc()))
+```
+
+Removed items stay in the shared pool (`items/`). A later `ref build` adds them back if the
+same sources still produce them. Run builds first, then curate.
+
+### Walkthrough
+
+These steps use the real corpus index (smoke run on 2026-12-09, store root in a scratch
+directory). The counts below are what that run printed. They depend on the index
+contents and are not facts about the music.
+
+```bash
+export MUSICASCRIPT_CORPORA_ROOT=/Volumes/<ssd>/MusicaScript-Datasets/corpora
+export MUSICASCRIPT_REFERENCES=/tmp/refs-demo        # keep the demo out of your library
+
+# 1. corpus only, no network
+musica ref build --composer bach --form chorale --meter 3/4 --offline
+#    corpus: 1033 candidates, 41 match every facet, 8 selected
+#    build: added 9 (corpus_piece 8, corpus_stat 1); licence flags: non-commercial, share-alike
+
+# 2. same command again: nothing is added and content_hash is unchanged
+musica ref build --composer bach --form chorale --meter 3/4 --offline --json   # "changed": false
+
+# 3. review, then edit as described above
+musica ref show --summary dos-...
+
+# 4. add a page you chose and a file of your own (fetches only because of --web here,
+#    since the corpus already has >= 3 strict matches)
+musica ref build --composer bach --form chorale --meter 3/4 --web \
+    --url https://example.org/some-article --file ~/scores/my-sketch.musicxml
+```
+
+The summary prints one line per item, for example
+`ref-…  <title> — <composer>  [humdrum/bach-370-chorales:kern/chor001.krn]  G major, 3/4`.
+The example URL and file name above are placeholders.
 
 ## Browsing as notes (#158)
 

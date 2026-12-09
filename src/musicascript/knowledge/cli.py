@@ -62,6 +62,8 @@ def _list(cat: Catalog, as_json: bool) -> int:
 
 
 def _show(cat: Catalog, pid: str) -> int:
+    from musicascript.knowledge.loader import record_only
+
     lp = cat.profiles.get(pid)
     if lp is None:
         print(f"unknown profile id {pid!r}", file=sys.stderr)
@@ -76,6 +78,10 @@ def _show(cat: Catalog, pid: str) -> int:
             cat.sources[s].model_dump(mode="json", exclude_none=True)
             for s in cited
             if s in cat.sources
+        ],
+        # claims whose cited sources were all seen only as records (`consulted`, #251)
+        "record_only_claims": [
+            f"{lp.profile.id}#{c.id}" for _, c in lp.profile.claims() if record_only(c, cat.sources)
         ],
         "issues": issues,
     }

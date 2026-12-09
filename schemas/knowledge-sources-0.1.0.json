@@ -12,6 +12,18 @@
           "title": "Author",
           "type": "array"
         },
+        "consulted": {
+          "default": "unknown",
+          "description": "how much of the source was read: full | partial | record-only (record, contents, abstract or extract only) | unknown (treated as record-only)",
+          "enum": [
+            "full",
+            "partial",
+            "record-only",
+            "unknown"
+          ],
+          "title": "Consulted",
+          "type": "string"
+        },
         "id": {
           "maxLength": 64,
           "pattern": "^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)*$",

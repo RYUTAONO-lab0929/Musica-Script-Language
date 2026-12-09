@@ -50,7 +50,7 @@ dimensions:
         harmonisations, was written.
       sources: [{id: SRC-WOLFF-2000}]
       status: established
-      confidence: high
+      confidence: medium
   philosophy:
     - id: learned-musician
       statement: >-

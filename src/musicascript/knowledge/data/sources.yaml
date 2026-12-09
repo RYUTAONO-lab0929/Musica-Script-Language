@@ -8,6 +8,10 @@
 # NOT the full text. The profiles therefore cite them only for broad, well-known content,
 # without quotations or page numbers, and with confidence levels that reflect this. The music21
 # corpus was accessed in full (installed locally); only derived aggregate numbers are stored.
+#
+# `consulted` (issue #251) records how much of each source was read, taken only from the notes
+# below and docs/DATA_PROVENANCE.md: full | partial | record-only (record, contents list,
+# abstract or publisher extract) | unknown (no statement in the repo; treated as record-only).
 format_version: "0.1.0"
 sources:
   # ------------------------------------------------------------------ Machaut / ars nova
@@ -19,6 +23,7 @@ sources:
     publisher: Cornell University Press, Ithaca and London
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record checked (xv + 367 pp.; reviews in Early Music History and Plainsong
       and Medieval Music). Full text not consulted for this profile.
@@ -30,6 +35,7 @@ sources:
     publisher: Cambridge University Press, Cambridge
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record and published reviews checked (study of the cantus-firmus works:
       motets, the David hocket and the Mass, read in the context of Reims). Full text not
@@ -42,6 +48,7 @@ sources:
     publisher: Garland, New York and London
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record checked (Garland Composer Resource Manuals; xx + 669 pp.). Full
       text not consulted for this profile.
@@ -53,6 +60,7 @@ sources:
     publisher: Clarendon Press (Oxford University Press), Oxford
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record checked (1990 hardback, 1992 paperback; includes an edition of the
       Mass; chapters on construction of each movement). Full text not consulted.
@@ -66,6 +74,7 @@ sources:
       Tyrrell (Macmillan, London); also Grove Music Online (Oxford University Press)
     license: copyrighted reference article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Authorship and edition confirmed from secondary citations; the article text and its DOI
       were not consulted, so no DOI is recorded.
@@ -77,6 +86,7 @@ sources:
     publisher: Journal of Music Theory 36/2, pp. 229-258
     license: copyrighted journal article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: Bibliographic record checked; full text not consulted for this profile.
   - id: SRC-HOPPIN-1978
     type: book
@@ -86,6 +96,7 @@ sources:
     publisher: W. W. Norton, New York (The Norton Introduction to Music History)
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record and table of contents checked (xxiii + 566 pp.; chapters on the
       ars nova and Machaut). Full text not consulted for this profile.
@@ -98,6 +109,7 @@ sources:
     publisher: W. W. Norton, New York
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: Bibliographic record and reviews checked (xvii + 599 pp.). Full text not consulted.
   - id: SRC-RIEMENSCHNEIDER-1941
     type: score-edition
@@ -108,6 +120,7 @@ sources:
     license: >-
       edition cited as the standard numbering of the chorales; no score content stored
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record checked in library catalogues. Used as the reference collection
       for the four-part chorale repertory; the statistics come from SRC-MUSIC21-CORPUS.
@@ -119,6 +132,7 @@ sources:
     publisher: Yale University Press, New Haven and London
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record and table of contents checked (chapters on the clavier, tuning,
       preludes, fugues; a commentary on each piece). Full text not consulted.
@@ -132,6 +146,7 @@ sources:
     url: https://doi.org/10.1525/mp.2001.19.1.1
     license: copyrighted journal article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: Bibliographic record and abstract checked; full text not consulted.
   # ------------------------------------------------------------------ corpus / tools
   - id: SRC-MUSIC21-CORPUS
@@ -146,6 +161,7 @@ sources:
       encodings may carry restrictions on commercial use; the bach files carry no embedded
       licence. Used locally to compute aggregate statistics only (ADR-0007).
     retrieved: 2026-12-09
+    consulted: full
     stored_in_repo: derived-data-only
     notes: >-
       408 *.mxl files considered, 364 four-part pieces used; files fingerprint and command in
@@ -161,6 +177,7 @@ sources:
     url: https://ismir2010.ismir.net/proceedings/ismir2010-108.pdf
     license: author manuscript CC BY-NC-SA 3.0 (MIT DSpace record); cited only
     retrieved: 2026-12-09
+    consulted: unknown
     notes: Describes the toolkit used to read SRC-MUSIC21-CORPUS.
   # ------------------------------------------------------------------ Hindustani (issue #19)
   # Access note: SRC-CLARKE-2024 (chapters 1, 2 and 4), SRC-SRINIVASAMURTHY-2017,
@@ -180,6 +197,7 @@ sources:
       CC BY-NC-SA 4.0 (as stated in each chapter PDF); our own summaries with section
       locators only, no text or notation reproduced
     retrieved: 2026-12-09
+    consulted: partial
     notes: >-
       Chapter PDFs 1 (concepts: sargam, rāg, tāl, tānpurā, samay, ornamentation), 2 (rāg
       specifications, mostly after Bhatkhande's Kramik pustak mālikā) and 4 (Bhairav, Yaman)
@@ -194,6 +212,7 @@ sources:
     url: https://doi.org/10.3389/fdigh.2017.00020
     license: CC BY (Creative Commons Attribution License, as stated in the article)
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Full text read. Section 1.3, Table 1 (vibhāg structure of tīntāl, ektāl, jhaptāl,
       rūpak), Table 2 (ṭhekās with clap/wave numerals). The corpus it analyses (CompMusic
@@ -211,6 +230,7 @@ sources:
       © 2011 ISMIR; copies permitted for personal or classroom use without fee (notice on the
       paper); cited only
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Full text read: interval histograms of 133 Hindustani and 233 Carnatic sung recordings
       compared with 12-EDO and 12-note 5-limit just intonation.
@@ -223,6 +243,7 @@ sources:
     url: https://doi.org/10.1017/S0041977X00074309
     license: copyrighted journal article (SOAS); cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record and the publisher's first-page extract and footnotes seen; the
       full text was not available.
@@ -238,6 +259,7 @@ sources:
     license: >-
       copyrighted chapter; open-access copy in UvA-DARE for personal use only; cited only
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record checked (UvA-DARE). The PDF was retrieved but its text could not
       be extracted (embedded font encoding), so the content was not consulted.
@@ -252,6 +274,7 @@ sources:
     url: https://arxiv.org/abs/1502.03679
     license: arXiv non-exclusive distribution licence 1.0; cited only
     retrieved: 2026-12-09
+    consulted: partial
     notes: >-
       Abstract and introduction read. The ratio tables are typeset as images/formulas that
       could not be extracted, so no śruti ratios are taken from it.
@@ -263,6 +286,7 @@ sources:
     publisher: Oxford University Press, Oxford and New York
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record, table of contents and reviews checked (xx + 230 pp. with CD;
       chapter 4 "Tāl theory as a model of rhythmic organization"). Full text not consulted.
@@ -274,6 +298,7 @@ sources:
     publisher: Indiana University Press, Bloomington (reprint Da Capo Press, New York, 1984)
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Library record and table of contents checked (ix + 625 pp.; chapters organised by
       ṭhāṭ: Kalyan, Bilaval, Khamaj, Bhairav, Kafi, ...). Full text not consulted.
@@ -287,6 +312,7 @@ sources:
       no licence statement in the PDF; repository terms not checked (the record page could not
       be loaded); cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read in full (OCR text with typing errors). Gives thāṭ, jāti, vādī/saṃvādī, āroh/avroh,
       pakaḍ and singing time for nine rāgs in a textbook format.
@@ -308,6 +334,7 @@ sources:
     url: https://www.stockhausen-verlag.com/Books_Content_PDF/Contents_TEXTE_zur_MUSIK_Vol_1.pdf
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Library catalogue record and the publisher's contents list (url) checked: the volume
       contains the essays "... wie die Zeit vergeht ...", "Musik im Raum", "Momentform" and
@@ -321,6 +348,7 @@ sources:
     url: https://www.karlheinzstockhausen.org/pdf/Karlheinz_Stockhausen_Works_English.pdf
     license: publisher's information brochure; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read (undated; mentions events up to 2009). Composer-side source: chronology (serial
       music 1951, point music 1952, WDR electronic studio from 1953, Messiaen's courses 1952)
@@ -333,6 +361,7 @@ sources:
     url: https://www.karlheinzstockhausen.org/gruppen_english.htm
     license: publisher's web page; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Instrumentation of orchestras I-III and the score's tempo scale (metronome 60 to
       120, steps meant to be heard as equal). No seating plan is given on this page.
@@ -346,6 +375,7 @@ sources:
       Cambridge University Press, pp. 798-814; doi 10.1017/CHOL9780521896115.032
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Chapter summary (abstract) on Cambridge Core read; full chapter not consulted. The
       summary gives the placement of the three orchestras front, left and right of the
@@ -359,6 +389,7 @@ sources:
     url: https://electroacoustique.ca/en/econtact/2_2/dack/
     license: copyrighted article, freely readable online; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read (open web page). Moment form as self-contained sections, serial plans in the
       sketches, the "contact" between instrumental and electronic sound, the descent of a
@@ -374,6 +405,7 @@ sources:
     url: https://ppeam.zhdk.ch/song/kontakte/
     license: research project web page; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read (undated; documents performances in 2015). Four-track tape and loudspeaker
       placement in the 1966 UE and 1995 Stockhausen-Verlag editions, the rotation table,
@@ -386,6 +418,7 @@ sources:
     publisher: Scarecrow Press, Lanham, MD
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Library record (ISBN 0810853566) and a Tempo review listing checked; a chronological
       survey of the complete output. Full text not consulted. Updated edition: Rowman &
@@ -398,6 +431,7 @@ sources:
     publisher: The Musical Quarterly 64/2, pp. 177-194
     license: copyrighted journal article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record (via secondary citations) checked; full text not consulted. Cited
       only for the existence of the scholarly account of moment form.
@@ -412,6 +446,7 @@ sources:
       distributed by Scarecrow Press, Lanham, MD)
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Library record checked; the page count could not be confirmed (records and retailers
       differ, and Hasegawa's page citations of "Takemitsu 1995" suggest another printing), so
@@ -428,6 +463,7 @@ sources:
       10.1017/CBO9780511518331
     license: copyrighted publication; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Publisher record and full table of contents checked (chapters include "Experimental
       workshop: the years of Jikken Kōbō", "'Cage shock' and after", "Towards the sea of
@@ -445,6 +481,7 @@ sources:
       https://hasegawa.research.mcgill.ca/pdf/Hasegawa-Motivic_development_and_transformation_in_Toru_Takemitsu's_Itinerant_(1989)_2024.pdf
     license: copyrighted chapter; author's PDF read; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read in full (author's PDF, pages numbered 1-10). Octatonic and whole-tone collections
       and their subsets, (026)/(046) as the trichords common to both, the "SEA" motive
@@ -457,6 +494,7 @@ sources:
     publisher: Perspectives of New Music 29/1, pp. 124-140
     license: copyrighted journal article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: record-only
     notes: >-
       Bibliographic record only (as cited by SRC-HASEGAWA-2024, which reports that Koozin
       documents the composer confirming his use of the octatonic scale in a 1989 interview).
@@ -470,6 +508,7 @@ sources:
     url: https://pressto.amu.edu.pl/index.php/p/article/view/10719
     license: CC BY-ND 4.0 (as stated by the journal); cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read in full (Polish; English abstract "Takemitsu Tōru and his music – is it really
       Japanese (after all)?"). Sections on sawari, ma, nature; November Steps and Eclipse;
@@ -482,6 +521,7 @@ sources:
     url: https://www.sitesakamoto.com/images/whatsnew/Somewhere%20Between%20Sound.pdf
     license: artist's press text; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read in full (2 pp., undated; concerns the album async, 2017). Sound vs noise, the
       title ("not in sync"), field recordings, sound sculptures, the tsunami-damaged piano,
@@ -495,6 +535,7 @@ sources:
     url: https://thecreativeindependent.com/people/ryuichi-sakamoto-on-how-your-work-changes-as-you-get-older/
     license: copyrighted interview; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Sakamoto on fewer notes and more resonant space, slower playing, field recording,
       starting async from scratch, the imagined Tarkovsky film.
@@ -507,6 +548,7 @@ sources:
     url: https://www.thefader.com/2017/05/05/ryuichi-sakamoto-async-interview
     license: copyrighted interview; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Sakamoto on listening to everyday sound and noise, doubting a border between
       musical sound and noise, John Cage, silence as material.
@@ -519,6 +561,7 @@ sources:
     url: https://www.timeout.com/tokyo/music/interview-ryuichi-sakamoto
     license: copyrighted interview; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Sakamoto on the tsunami-damaged piano returned to a natural state, and his long
       questioning of the piano's tuning as a symbol of modern European music.
@@ -531,6 +574,7 @@ sources:
     url: https://factmag.com/2017/12/21/ryuichi-sakamoto-interview-async-2017
     license: copyrighted article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Sakamoto (e-mail answers) on the 2011 disaster and his 2014 diagnosis as
       background to async, recording "the sounds of things", habitual field recording.
@@ -543,6 +587,7 @@ sources:
     url: https://classicalarchives.com/feature/sakamoto_interview.html
     license: copyrighted interview; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Predates the late period; Sakamoto on listening to a piano tone fading into noise
       and seeing no boundary between music and noise.
@@ -555,6 +600,7 @@ sources:
     url: https://ra.co/news/78133
     license: copyrighted article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Album 12 (Milan Records, 17 January 2023): twelve pieces recorded in Tokyo during
       cancer treatment, titled by date (March 2021 to April 2022), described as a diary.
@@ -567,6 +613,7 @@ sources:
     url: https://ra.co/reviews/35257
     license: copyrighted review; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: >-
       Read. Critic's description of the sound of 12 (synth drone opening, piano notes decaying
       into the synth, texture and sustain); a description, not the composer's statement.
@@ -579,4 +626,5 @@ sources:
     url: https://www.wfae.org/obituaries/2023-04-02/ryuichi-sakamoto-a-godfather-of-electronic-pop-has-died
     license: copyrighted article; cited only, no text reproduced
     retrieved: 2026-12-09
+    consulted: full
     notes: Read. Date of death (28 March 2023) as announced on his website; aged 71.

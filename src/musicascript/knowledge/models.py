@@ -53,6 +53,11 @@ Confidence = Literal["high", "medium", "low"]
 # `intentional-exception` marks a rule the profile's music deliberately breaks.
 BindingKind = Literal["hard", "soft", "statistical", "aesthetic", "intentional-exception"]
 AlgorithmStatus = Literal["implemented", "planned"]
+# How much of a source was actually read (issue #251). `record-only` = bibliographic record,
+# contents list, abstract or publisher extract only. `unknown` = not recorded; treated like
+# `record-only` by validation.
+Consultation = Literal["full", "partial", "record-only", "unknown"]
+CONSULTED_TEXT: frozenset[str] = frozenset({"full", "partial"})
 
 DIMENSIONS: tuple[str, ...] = (
     "melody",
@@ -93,7 +98,19 @@ class Source(_Strict):
     license: ShortText = Field(description="license or usage terms as stated by the provider")
     retrieved: datetime.date = Field(description="date the source was actually accessed")
     stored_in_repo: Literal["no", "derived-data-only"] = "no"
+    consulted: Consultation = Field(
+        default="unknown",
+        description=(
+            "how much of the source was read: full | partial | record-only (record, contents, "
+            "abstract or extract only) | unknown (treated as record-only)"
+        ),
+    )
     notes: Text | None = None
+
+    @property
+    def text_consulted(self) -> bool:
+        """True if (part of) the text itself was read, not only the bibliographic record."""
+        return self.consulted in CONSULTED_TEXT
 
     @model_validator(mode="after")
     def _locatable(self) -> Source:

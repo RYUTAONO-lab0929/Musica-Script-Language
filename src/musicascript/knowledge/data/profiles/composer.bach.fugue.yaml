@@ -20,7 +20,7 @@ dimensions:
         fugues, one pair in each major and minor key.
       sources: [{id: SRC-LEDBETTER-2002}]
       status: established
-      confidence: high
+      confidence: medium
     - id: exposition-and-episodes
       statement: >-
         A fugue opens with an exposition in which each voice enters in turn with the subject

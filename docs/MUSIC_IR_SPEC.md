@@ -23,7 +23,7 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 |---|---|---|
 | `schema_version` | str | semver of this schema; `migrate` rejects a version with a dot-separated component of more than 9 ASCII digits as `MigrationError` (#120) |
 | `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself. `meta` maps a key to a number, a string, a list of numbers or (0.6.0) a list of strings, e.g. `style: ["baroque", "classical"]`; a list never mixes numbers and strings. Values and list items are validated strictly (#124, #130), also in loaded JSON: `true`, `[1.5, "2"]` or `[true]` is rejected rather than coerced to numbers, and `"2"` stays a string. This also applies to older documents after migration: a pre-0.6.0 bool in meta, once loaded as `1.0`, now fails validation (see Versioning) (integers are numbers, so `[40, 2000]` is fine) |
-| `duration` | float s | 0 < d ≤ 3600 |
+| `duration` | float s | 0 < d ≤ 1200 (`MAX_DURATION_S`; was 3600 before #188, see Resource limits) |
 | `channels` | int 1–16 | output channel count |
 | `speakers` | `SpeakerLayout` \| null | 0.3.0: loudspeaker layout, one speaker per output channel (see Spatial) |
 | `form` | `SectionSpan[]` | 0.5.0: played section instances in time order (see Form); empty = no form |
@@ -319,6 +319,36 @@ the name; the schema itself does not cap `name`, so IR from other producers is n
 ## Planned (tracked in Issues)
 
 3-D (dome) layouts with triplet-wise VBAP, per-event parameter curves, curves on `plugin.*` parameters, routing graph beyond bus chains, an articulation vocabulary that runtimes interpret (today `NoteEvent.params` is uninterpreted data).
+
+## Resource limits (#188)
+
+The compiler's limits hold for every IR document, not only compiled ones: `duration` ≤ `MAX_DURATION_S` = 1200 s
+(JSON schema `maximum`) and at most `MAX_EVENTS` = 50 000 events over all tracks. Both constants live in
+`ir/models.py`; the compiler imports them and reports them earlier, with a source position (MS901, MS902, MS904).
+
+They are **validation errors** of the model, not a pre-render check, so they cannot be skipped by an entry point:
+`MusicIR(...)`, `MusicIR.from_json` and `load_ir` (after migration) all reject such a document, and with them
+`POST /render {ir}` (422, no job), `musica render x.json` (exit 2), the agent and the plugin runtime, which only ever
+see validated `MusicIR` objects. The 0.6.0 schema was tightened from 3600 s to 1200 s without a version bump, as
+for the id patterns (#187): the compiler never emitted a longer piece, every committed demo / fixture IR still loads,
+and no migration can shorten a piece, so a hand-written document over the limit fails validation instead.
+
+The model limits alone do not bound memory (16 channels × 1200 s × many tracks at 96 kHz is still hundreds of GiB),
+so every render also checks an **audio-buffer budget** before it allocates anything
+(`runtime.standalone.renderer.check_render_budget`, used by the standalone and the plugin runtime). With
+n = ⌈duration × sr⌉ frames and c channels the estimate is
+`n × 8 × (c × (k × tracks + 2 × buses + 4) + 16)` bytes, k = 2 with stems (each track's output plus its stem copy)
+and 1 without; the `2 × buses + 4` channel-wide buffers are bus inputs and outputs, the unbussed sum, the mix and two
+working copies (spatialiser, bus effects), and the 16 mono buffers cover a track's sums, curves and a voice as long
+as the piece. Asset material is not counted. The largest demo (06: 63 s, 8 ch, 7 tracks, 48 kHz) is estimated at
+4.0 GiB, against a measured tracemalloc peak of 3.4 GiB.
+
+The default budget is **8 GiB** (`DEFAULT_MAX_RENDER_BYTES`). Over it, the render raises `RenderError` naming the
+estimate and the limit: `musica render` exits 2, an API render job fails with that message. The budget is set only by
+whoever runs the renderer: `musica render --max-render-gib`, `musica serve --max-render-gib` /
+`Settings.max_render_bytes` for API jobs. A request body cannot set it (`RenderBody` forbids unknown fields) and
+neither can the IR. No `RLIMIT_AS` / `RLIMIT_DATA` is set on the job worker: `RLIMIT_AS` is unreliable on macOS, and
+the limit would be inherited by the plugin host processes the worker starts.
 
 ## Stems (standalone runtime)
 

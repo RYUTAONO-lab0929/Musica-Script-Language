@@ -79,8 +79,54 @@ MAX_FX_PER_BUS = 16
 MAX_CONTROLS_PER_BUS = 64
 
 
+# #188: memory budget of one render, checked from the IR alone before any audio buffer is
+# allocated (see estimate_render_bytes). Configurable by the caller of `render` only: the CLI
+# (`musica render --max-render-gib`) and the API server (`Settings.max_render_bytes`,
+# `musica serve --max-render-gib`), never by a request body or an IR document.
+# 8 GiB: the largest demo (06, 63 s x 8 ch x 7 tracks at 48 kHz) is estimated at 4.0 GiB
+# (measured tracemalloc peak 3.4 GiB); a 1200 s stereo piece with 4 tracks at 48 kHz (15.7 GiB)
+# needs a raised limit.
+DEFAULT_MAX_RENDER_BYTES = 8 * 1024**3
+# Full-length float64 buffers the estimate allows for besides the retained ones: per output
+# channel (the spatialiser's output and gain matrix, a bus effect's working copy) and mono (a
+# track's mono/stereo sums, gain/pan/azimuth/distance curves and their time grid, a voice
+# that lasts the whole piece and its DSP temporaries).
+_SCRATCH_MULTICHANNEL = 2
+_SCRATCH_MONO = 16
+
+
 class RenderError(RuntimeError):
     pass
+
+
+def estimate_render_bytes(ir: MusicIR, sr: int, stems: bool = True) -> int:
+    """Conservative estimate of the peak float64 audio memory of rendering `ir` at `sr` (#188).
+
+    With n = ceil(duration x sr) frames and c output channels, a render holds at once:
+    each track's output (n x c), with stems also its ceiling-scaled stem copy (n x c); each
+    bus's input and output and the unbussed sum (2 x buses + 1, n x c each); the mix (n x c);
+    plus the scratch buffers above. Audio asset material is not counted (it is bounded by
+    the asset files the local registry holds, not by the IR)."""
+    n = int(np.ceil(ir.duration * sr))
+    per_track = 2 if stems else 1
+    multichannel = per_track * len(ir.tracks) + 2 * len(ir.buses) + 1 + 1 + _SCRATCH_MULTICHANNEL
+    return n * 8 * (ir.channels * multichannel + _SCRATCH_MONO)
+
+
+def check_render_budget(
+    ir: MusicIR, sr: int, stems: bool = True, max_bytes: int = DEFAULT_MAX_RENDER_BYTES
+) -> None:
+    """Raise RenderError if rendering `ir` would need more than `max_bytes` (#188).
+    Allocates nothing; call it before rendering."""
+    need = estimate_render_bytes(ir, sr, stems)
+    if need > max_bytes:
+        raise RenderError(
+            f"render would need about {need / 1024**3:.1f} GiB of audio buffers "
+            f"({ir.duration:g} s x {ir.channels} ch at {sr} Hz, {len(ir.tracks)} tracks, "
+            f"{len(ir.buses)} buses{', with stems' if stems else ''}); the limit is "
+            f"{max_bytes / 1024**3:.1f} GiB. Shorten the piece, use fewer tracks, channels "
+            "or a lower sample rate, or raise the limit (musica render / serve --max-render-gib)"
+        )
 
 
 @dataclass
@@ -505,12 +551,15 @@ def render(
     sr: int = 48000,
     load_asset: AssetLoader | None = None,
     stems: bool = True,
+    max_bytes: int = DEFAULT_MAX_RENDER_BYTES,
 ) -> RenderResult:
     """Render the IR. `stems=False` skips the per-track solo-through-bus renders (each costs a
     full pass of its bus chain); `RenderResult.stems` is then empty. Every stage, including
-    bus chains, is bounded by MAX_RENDER_SECONDS_WALL."""
+    bus chains, is bounded by MAX_RENDER_SECONDS_WALL; the audio buffers by `max_bytes`
+    (checked before anything is allocated, see check_render_budget)."""
     if sr not in (22050, 44100, 48000, 96000):
         raise RenderError("sample rate must be one of 22050, 44100, 48000, 96000")
+    check_render_budget(ir, sr, stems, max_bytes)
     try:
         return _render(ir, sr, load_asset, stems)
     except dsp.DeadlineExceeded as e:

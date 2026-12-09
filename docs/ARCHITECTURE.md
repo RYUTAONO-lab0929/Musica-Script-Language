@@ -231,6 +231,10 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 結果を取りに行く前に消えない。次の投入時の保持処理で対象になる）。上限は同時実行数と壁時計上限で別に抑える。
 DB の行自体は削除しない（1 ジョブ 1 行、期限切れ後は結果本体を持たない）。空きディスクが 1 GiB 未満なら 507。
 `api/` と `api/jobs/` は 0700。
+レンダージョブのメモリ: IR は compile 経由でなくても長さ 1200 s・イベント 5 万個の上限をモデル検証で受け（超過は 422）、
+レンダラは確保前に音声バッファ量を見積もって既定 8 GiB を超えれば `RenderError` でジョブを失敗させる（#188）。
+上限は `musica serve --max-render-gib`（`Settings.max_render_bytes`）でサーバ側だけが変えられ、リクエストからは変えられない。
+詳細は MUSIC_IR_SPEC「Resource limits」。
 
 安全策: 127.0.0.1 既定でループバック以外へのバインドを拒否、Host ヘッダ許可リスト（DNS rebinding 対策）、
 CSRF 対策として Origin がローカル開発オリジン以外のリクエストと `Sec-Fetch-Site: cross-site` を 403、

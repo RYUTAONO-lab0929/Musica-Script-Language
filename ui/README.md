@@ -65,7 +65,8 @@ pnpm e2e                                   # nuxt build + Playwright (CI job `ui
 The E2E test starts a real `musica serve` on a temporary `MUSICASCRIPT_HOME` (deleted afterwards)
 with LLM key variables removed, composes with the offline rule-based provider, checks that the
 `<audio>` element loads the WAV, edits the source (an error shows a located diagnostic and blocks
-rendering), re-renders and verifies the new job used the edited source. `e2e/views.spec.ts` has
+rendering), re-renders and verifies the new job used the edited source. Another test fails one
+`/check` at the network level and checks that rendering retries it (#134). `e2e/views.spec.ts` has
 one test per further screen; global setup scans two generated sine WAVs into the temporary home's
 asset registry for the asset browser, and the tests check that no page shows the home path. Every
 test fails on a Content-Security-Policy violation. Set

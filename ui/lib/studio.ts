@@ -89,6 +89,9 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     playhead: 0,
     reveal: null as { line: number, column: number, nonce: number } | null,
     notice: null as string | null,
+    /** True while openHistoryItem() fetches and loads a job. Render and further opens are
+     *  refused meanwhile, so the editor and the output panel always show the same job (#134). */
+    opening: false,
   })
 
   let checkTimer: ReturnType<typeof setTimeout> | null = null
@@ -98,14 +101,15 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
   let savedSource = state.source
   /** The text `state.diagnostics` / `state.checkError` describe (null: none checked yet). */
   let checkedSource: string | null = null
+  /** True from the start of render() until its pre-render check is done (#134). */
   let renderStarting = false
-  /** Set while a history item loads: the editor text the user agreed to replace. If the user
-   *  types while the job's files are fetched, the source is not replaced. */
-  let replaceGuard: string | null = null
 
-  /** Put a job's source in the editor (unless the user edited it while it was loading). */
-  function loadSource(src: string): boolean {
-    if (replaceGuard !== null && state.source !== replaceGuard) {
+  /** Put a job's source in the editor. `guard` is the editor text the user agreed to replace
+   *  when opening a history item (null: replace unconditionally); if the user typed while the
+   *  job's files were fetched, the source is not replaced. Each call passes its own guard, so one
+   *  load cannot clear another's (#134). */
+  function loadSource(src: string, guard: string | null): boolean {
+    if (guard !== null && state.source !== guard) {
       state.notice = 'the editor changed while the job was loading: kept your edits'
       return false
     }
@@ -227,11 +231,11 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
   }
 
   /** Diagnostics for exactly `src`: the shown ones when they are current (checked text, no
-   *  pending debounce, no check running), otherwise a fresh /check of `src`. Its result is
-   *  shown too when the editor still holds `src`. Throws when /check fails. */
+   *  pending debounce, no check running, and that check succeeded), otherwise a fresh /check of
+   *  `src`. A failed check is always retried, so rendering works again once the backend recovers
+   *  (#134). Its result is shown too when the editor still holds `src`. Throws when /check fails. */
   async function diagnosticsFor(src: string): Promise<Diagnostic[]> {
-    if (checkedSource === src && checkTimer === null && !state.checking) {
-      if (state.checkError) throw new Error(state.checkError)
+    if (checkedSource === src && checkTimer === null && !state.checking && state.checkError === null) {
       return state.diagnostics
     }
     let res: { diagnostics: Diagnostic[] }
@@ -263,11 +267,17 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
 
   /** Render the editor text. The diagnostics shown may lag behind typing (debounce or an
    *  in-flight /check), so the exact text is checked first and only that text is submitted;
-   *  it is refused when it has errors or cannot be checked. */
+   *  it is refused when it has errors or cannot be checked. Refused while a history item loads,
+   *  and skipped when a job replaced the editor text during the check (#134). */
   async function render() {
     if (state.busy || renderStarting) return
+    if (state.opening) {
+      state.notice = 'wait for the opened job to finish loading before rendering'
+      return
+    }
     renderStarting = true
     const src = state.source
+    const savedBefore = savedSource
     let diags: Diagnostic[]
     try {
       diags = await diagnosticsFor(src)
@@ -284,6 +294,12 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       return
     }
     if (state.busy) return // a compose started while checking: do not abort it
+    if (state.source !== src && savedSource !== savedBefore) {
+      // a compose started and finished while checking and put its piece in the editor:
+      // rendering the older text now would replace the compose output
+      state.notice = 'a finished job replaced the editor text while checking: not rendering the older text'
+      return
+    }
     return run(async () => {
       const job = await api.render(src, state.renderSampleRate)
       savedSource = src // the job keeps a copy (piece.msc) that history can reopen
@@ -301,8 +317,9 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     }
   }
 
-  /** Show a finished job: audio, IR timeline, spectrogram; optionally its source in the editor. */
-  async function loadJob(job: Job, replaceSource: boolean) {
+  /** Show a finished job: audio, IR timeline, spectrogram; optionally its source in the editor
+   *  (`guard`: see loadSource). */
+  async function loadJob(job: Job, replaceSource: boolean, guard: string | null = null) {
     state.job = job
     if (job.status !== 'completed') {
       const err = job.error
@@ -313,7 +330,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       }
       const last = job.result?.last_source
       if (replaceSource && typeof last === 'string' && last) {
-        if (loadSource(last)) void check()
+        if (loadSource(last, guard)) void check()
       }
       return
     }
@@ -336,7 +353,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       state.jobError = 'compose finished without a rendered piece'
       const last = result.last_source
       if (replaceSource && typeof last === 'string' && last) {
-        if (loadSource(last)) void check()
+        if (loadSource(last, guard)) void check()
       }
       return
     }
@@ -352,7 +369,7 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
     if (replaceSource && files?.source) {
       tasks.push(
         api.text(files.source).then((src) => {
-          if (loadSource(src)) return check()
+          if (loadSource(src, guard)) return check()
         }),
       )
     }
@@ -379,12 +396,22 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
   }
 
   /** Show a past job and put its source in the editor. Refused while a job runs (its result
-   *  would overwrite the opened one); asks before discarding unsaved editor changes. */
+   *  would overwrite the opened one), while a render is being checked, and while another history
+   *  item loads (#134); asks before discarding unsaved editor changes. */
   async function openHistoryItem(id: string) {
     if (state.busy) {
       state.notice = 'wait for the running job to finish (or cancel it) before opening another'
       return
     }
+    if (renderStarting) {
+      state.notice = 'a render is starting: open the job when it has been submitted'
+      return
+    }
+    if (state.opening) {
+      state.notice = 'another job is still opening'
+      return
+    }
+    state.opening = true
     try {
       const job = await api.job(id)
       if (!isFinal(job)) {
@@ -399,16 +426,13 @@ export function createStudio(api: Api, opts: StudioOptions = {}) {
       }
       state.jobError = null
       state.notice = null
-      replaceGuard = state.source
-      try {
-        await loadJob(job, true)
-      }
-      finally {
-        replaceGuard = null
-      }
+      await loadJob(job, true, state.source)
     }
     catch (e) {
       state.jobError = message(e)
+    }
+    finally {
+      state.opening = false
     }
   }
 

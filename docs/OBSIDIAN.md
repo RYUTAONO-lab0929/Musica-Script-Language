@@ -110,16 +110,19 @@ listed in one of them. Composers that are in no era go to `その他`.
   Item excerpts are already capped by the library format (400 characters, and web quotes at
   15 words).
 - No absolute local paths. Paths are relative to the corpora root or a dataset root. A
-  MANIFEST string that looks like an absolute path is replaced by a placeholder, and the text
-  of every note is checked with the library's path detector before it is written. A note that
-  fails the check is not written and is reported.
+  MANIFEST string that looks like an absolute path is replaced by a placeholder. Library
+  fields are already checked when the library is loaded. As a last guard, the text of every
+  note, with the escapes below undone, is checked with the library's path detector before
+  it is written, so an escape such as `\~` can never look like a path. A note that fails
+  the check is not written and is reported.
 - Text from the library and from the MANIFEST (titles, quotes, request fields, paths, file
   names, dataset notes, licence names) is put on one line per line of input and escaped:
-  - a backslash goes before `` \ [ ] < > | ` * _ # ~ = ``, so the text cannot make a link,
+  - a backslash goes before `` \ [ ] < > | ` * _ # = ``, so the text cannot make a link,
     tag, code span, table cell, HTML tag, emphasis or highlight;
-  - `%` and `$` become `&#37;` and `&#36;`, because Obsidian finds `%%` comments and `$`
-    formulas before backslash escapes apply. An unclosed `%%` would hide the rest of
-    the note;
+  - `%`, `$` and `~` become `&#37;`, `&#36;` and `&#126;`. Obsidian finds `%%` comments
+    and `$` formulas before backslash escapes apply, and an unclosed `%%` would hide the
+    rest of the note. `~` becomes a reference because a `\~` next to another escape
+    reads as `~\`, which looks like a home path;
   - paths and file names are written as escaped text, not as code spans. A backslash
     does not escape anything inside a code span, so `` a`[[x]]`b `` could otherwise leave
     a live link.
@@ -127,8 +130,8 @@ listed in one of them. Composers that are in no era go to `その他`.
   Every character outside URL syntax (`<`, `>`, spaces, `[`, `]`, `|`, `` ` ``, `$`,
   non-ASCII) and every `%` that does not start an escape is percent-encoded, so the
   autolink cannot end early and cannot contain `%%`. Any other value is escaped text.
-- Link aliases cannot hold escapes. In them, `[`, `]` and `|` become spaces, and `%` and `$`
-  become the full-width `％` and `＄`.
+- Link aliases cannot hold escapes. In them, `[`, `]` and `|` become spaces, and `%`, `$` and
+  `~` become the full-width `％`, `＄` and `～`.
 - Front-matter strings are JSON-quoted. `[[` and `]]` from the library or the MANIFEST are
   split to `[ [` and `] ]`, so a property never becomes a link.
 

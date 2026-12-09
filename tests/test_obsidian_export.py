@@ -19,7 +19,14 @@ import pytest
 from musicascript.cli import main
 from musicascript.references import ReferenceItem, ReferenceStore, RequestDescriptor
 from musicascript.references.models import dataset_id_matches, looks_like_local_path
-from musicascript.references.obsidian import DatasetLink, ExportError, Links, export_obsidian
+from musicascript.references.obsidian import (
+    DatasetLink,
+    ExportError,
+    Links,
+    export_obsidian,
+    md,
+    unescaped,
+)
 from musicascript.references.vault_data import (
     ComposerData,
     NameRegistry,
@@ -547,6 +554,28 @@ def test_comments_math_and_autolinks_cannot_break_notes(tmp_path: Path) -> None:
     dossier = bodies[f"参考資料/{d.id}.md"]
     assert dossier.startswith("# waltz &#36;x&#36; &#37;&#37;\n")
     assert "## ライセンス" in dossier
+
+
+@pytest.mark.parametrize(
+    "quote", ["~~strike~~", "approx ~[1720]", "a ~_b", "~*x*", "~#tag", "x\\~y"]
+)
+def test_tilde_is_escaped_and_never_trips_the_path_check(tmp_path: Path, quote: str) -> None:
+    store = ReferenceStore(tmp_path / "refs", clock=lambda: T0)
+    d, _ = store.open_dossier(RequestDescriptor(target=f"target {quote}"))
+    fact = web(quote)
+    store.append(d.id, [fact])
+    vault = tmp_path / "vault"
+    res = export_obsidian(vault, store)
+    assert res.report.errors == []
+    item = _bodies(vault)[f"参考資料/items/{fact.id}.md"]
+    assert "&#126;" in item and "~" not in item
+    assert (vault / "参考資料" / f"{d.id}.md").exists()
+
+
+def test_unescaped_undoes_md() -> None:
+    raw = "a\\b [[c]] <d> |e| `f` *g* _h_ #i ==j== ~~k~~ 50% $5 &#37;"
+    assert unescaped(md(raw)) == raw
+    assert looks_like_local_path(unescaped(md("~/x")))
 
 
 def test_paths_with_backticks_cannot_create_links(env: tuple[Path, ReferenceStore, Path]) -> None:

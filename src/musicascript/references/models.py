@@ -160,10 +160,11 @@ DATASET_ID_SEPARATORS = ("-", "_", ".")
 def dataset_id_matches(dataset_id: str, source_name: str) -> bool:
     """True if a `DatasetSource.dataset` id names the corpora MANIFEST source `source_name`.
 
-    MANIFEST names (and the corpus index, #155) may contain `/` (`dcml/bach_solo`), but a
-    dataset id may not. The id is the name itself, or the name with every `/` written as
-    one of `-`, `_` or `.` (`dcml-bach_solo`). Several sources can match one id
-    (`a/b_c` and `a_b/c` both give `a_b_c`); callers must treat that as ambiguous.
+    MANIFEST names (and the corpus index, #155) may contain `/` (`dcml/bach_solo`). An id
+    matches when it is the name itself, so an id that contains `/` (where `DatasetId`
+    allows it) matches only exactly. A `/`-free id also matches the name with every `/`
+    written as one of `-`, `_` or `.` (`dcml-bach_solo`). Several sources can match one
+    id (`a/b_c` and `a_b/c` both give `a_b_c`); callers must treat that as ambiguous.
     """
     if dataset_id == source_name:
         return True

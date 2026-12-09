@@ -153,24 +153,39 @@ def link(target: str, label: str | None = None) -> str:
 
 
 def _link_label(text: str) -> str:
-    # `%` and `$` become full-width: an alias cannot hold escapes, and `%%` would open a
-    # comment, `$` a formula
-    label = re.sub(r"[\[\]|\n\r]+", " ", text).replace("%", "％").replace("$", "＄")
+    # `%`, `$` and `~` become full-width: an alias cannot hold escapes, and `%%` would open
+    # a comment, `$` a formula, `~~` a strikethrough
+    label = re.sub(r"[\[\]|\n\r]+", " ", text)
+    label = label.replace("%", "％").replace("$", "＄").replace("~", "～")
     return label.strip() or "-"
 
 
-_MD_ESCAPE = re.compile(r"([\\\[\]<>|`*_#~=])")
+_MD_ESCAPE = re.compile(r"([\\\[\]<>|`*_#=])")
+# characters written as references, not backslash escapes: Obsidian finds `%%` comments
+# and `$` formulas before escapes apply, and `\~` next to another escape reads as `~\`,
+# which the path detector takes for a home path
+_MD_REFS = {"%": "&#37;", "$": "&#36;", "~": "&#126;"}
+_MD_REFS_RE = re.compile("[%$~]")
 
 
 def md(text: object) -> str:
     """Inline text from the library or MANIFEST, on one line, escaped.
 
-    Backslash escapes stop links, tags, code, tables and HTML; `%` and `$` become the
-    character references `&#37;` and `&#36;`, so `%%` cannot open an Obsidian comment and
-    `$` cannot open a formula (Obsidian finds those before backslash escapes apply).
+    Backslash escapes stop links, tags, code, tables, emphasis and HTML; `%`, `$` and `~`
+    become the character references `&#37;`, `&#36;` and `&#126;`, so `%%` cannot open an
+    Obsidian comment, `$` a formula or `~~` a strikethrough.
     """
     s = _MD_ESCAPE.sub(r"\\\1", " ".join(str(text).split()))
-    return s.replace("%", "&#37;").replace("$", "&#36;")
+    return _MD_REFS_RE.sub(lambda m: _MD_REFS[m.group()], s)
+
+
+_UNESCAPE_RE = re.compile(r"\\([\\\[\]<>|`*_#=])|&#(37|36|126);")
+
+
+def unescaped(text: str) -> str:
+    """`text` with the escapes `md()` adds undone, for the absolute-path check, so an
+    escape can never look like a path (or hide one)."""
+    return _UNESCAPE_RE.sub(lambda m: m.group(1) or chr(int(m.group(2))), text)
 
 
 _URL_UNSAFE = re.compile(r"%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~:/?#@!&'()*+,;=%]")
@@ -954,7 +969,9 @@ def export_obsidian(
     produced: set[str] = set()
     for n in notes:
         produced.add(n.path)
-        if looks_like_local_path(n.text):
+        # library fields were path-checked on load and MANIFEST strings by `clean()`; this
+        # last check runs on the note with md()'s escapes undone, so an escape cannot trip it
+        if looks_like_local_path(unescaped(n.text)):
             report.errors.append(f"{n.path}: contains an absolute local path; not written")
             continue
         writer.write(n.path, n.text, report)

@@ -38,6 +38,11 @@ export interface AntiCopyView {
   label: string
   explanation: string
   reason: string | null
+  /**
+   * Why a reported `checked` was downgraded to incomplete: the payload itself says some
+   * part was not checked (#230). Empty when nothing contradicts the status.
+   */
+  contradictions: string[]
   flaggedItems: string[]
   references: AntiCopyReference[]
   notChecked: { itemId: string, reason: string }[]
@@ -119,10 +124,35 @@ function truncationText(t: unknown): string {
   return `${who}: ${parts.join(', ')}`
 }
 
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+/** What in a `checked` payload says the check was not complete (plain words, may be empty). */
+function checkedContradictions(counts: {
+  notChecked: number
+  truncated: number
+  linesNotMeasured: number
+  linesNotChecked: number
+}, references: AntiCopyReference[]): string[] {
+  const { notChecked, truncated, linesNotMeasured, linesNotChecked } = counts
+  const out: string[] = []
+  if (notChecked) out.push(`${plural(notChecked, 'reference', 'references')} not checked`)
+  if (truncated) out.push(`${plural(truncated, 'part', 'parts')} cut at the size caps`)
+  if (linesNotMeasured) out.push(`${plural(linesNotMeasured, 'track', 'tracks')} too short to measure`)
+  if (linesNotChecked) out.push(`${plural(linesNotChecked, 'track', 'tracks')} not checked (track cap)`)
+  const unchecked = references.filter(x => x.status !== 'checked')
+  if (unchecked.length) {
+    const statuses = [...new Set(unchecked.map(x => x.status || 'no status'))].join(', ')
+    out.push(`${plural(unchecked.length, 'reference', 'references')} with status ${statuses}`)
+  }
+  return out
+}
+
 export function antiCopyView(raw: unknown): AntiCopyView {
   const r = rec(raw) ?? {}
   const rawStatus = str(r.status) ?? ''
-  const status: AntiCopyStatus = (KNOWN as readonly string[]).includes(rawStatus)
+  const reported: AntiCopyStatus = (KNOWN as readonly string[]).includes(rawStatus)
     ? (rawStatus as AntiCopyStatus)
     : 'unknown'
   const references: AntiCopyReference[] = (Array.isArray(r.references) ? r.references : [])
@@ -139,33 +169,54 @@ export function antiCopyView(raw: unknown): AntiCopyView {
       flagged: x.flagged === true,
     }))
   const flaggedItems = strings(r.flagged_items)
+  const gen = rec(r.generated) ?? {}
+  const revision = rec(r.revision) ?? {}
+  const th = rec(r.thresholds) ?? {}
+  const notChecked = (Array.isArray(r.not_checked) ? r.not_checked : [])
+    .map(rec)
+    .filter((x): x is Rec => x !== null)
+    .map(x => ({ itemId: asText(x.item_id), reason: asText(x.reason) }))
+  const linesNotMeasured = strings(gen.lines_not_measured)
+  const linesNotChecked = strings(gen.lines_not_checked)
+  const truncated = (Array.isArray(r.truncated) ? r.truncated : []).map(truncationText)
+  // The server never reports `checked` with any of these, but if it did the UI must not show
+  // a pass: the payload itself says the check was incomplete (#230).
+  const contradictions = rawStatus === 'checked'
+    ? checkedContradictions({
+        notChecked: notChecked.length,
+        truncated: truncated.length,
+        linesNotMeasured: linesNotMeasured.length,
+        linesNotChecked: linesNotChecked.length,
+      }, references)
+    : []
+  const status: AntiCopyStatus = contradictions.length ? 'partial' : reported
   const flagged = r.flagged === true || flaggedItems.length > 0 || references.some(x => x.flagged)
   const tone: AntiCopyTone = flagged ? 'flagged' : status === 'checked' ? 'pass' : 'incomplete'
   const label = flagged
     ? `Flagged: overlap above the thresholds (${LABELS[status].toLowerCase()})`
     : status === 'checked'
       ? 'Checked: no overlap above the thresholds'
-      : LABELS[status]
-  const gen = rec(r.generated) ?? {}
-  const revision = rec(r.revision) ?? {}
-  const th = rec(r.thresholds) ?? {}
+      : contradictions.length
+        ? 'Reported as checked, but incomplete: not a pass'
+        : LABELS[status]
+  const explanation = contradictions.length
+    ? `The server reported this check as complete, but the result itself shows ${contradictions.join('; ')}, so it is not a full check.`
+    : EXPLANATIONS[status]
   return {
     status,
     rawStatus,
     flagged,
     tone,
     label,
-    explanation: EXPLANATIONS[status],
+    explanation,
     reason: str(r.reason),
+    contradictions,
     flaggedItems,
     references,
-    notChecked: (Array.isArray(r.not_checked) ? r.not_checked : [])
-      .map(rec)
-      .filter((x): x is Rec => x !== null)
-      .map(x => ({ itemId: asText(x.item_id), reason: asText(x.reason) })),
-    linesNotMeasured: strings(gen.lines_not_measured),
-    linesNotChecked: strings(gen.lines_not_checked),
-    truncated: (Array.isArray(r.truncated) ? r.truncated : []).map(truncationText),
+    notChecked,
+    linesNotMeasured,
+    linesNotChecked,
+    truncated,
     thresholds: Object.entries(th).map(([name, value]) => ({ name, value: asText(value) })),
     revisionRequested: revision.requested === true,
     revisionStopped: str(revision.stopped),
@@ -192,14 +243,25 @@ export function dossierResult(job: Pick<Job, 'kind' | 'result'> | null | undefin
 }
 
 type LicenceFlag = 'non_commercial' | 'share_alike' | 'no_derivatives' | 'attribution_required'
+type LicenceFlags = { [K in LicenceFlag]?: unknown } | null | undefined
 
-/** Licence flags of an item as short words (`non-commercial`, `share-alike`, ...). */
-export function licenceFlags(l: { [K in LicenceFlag]?: unknown } | null | undefined): string[] {
+/**
+ * The licence restrictions that limit how the result may be used, in plain words, for the
+ * warning style (#230): non-commercial and no-derivatives.
+ */
+export function licenceWarnings(l: LicenceFlags): string[] {
   if (!l) return []
   const out: string[] = []
-  if (l.non_commercial === true) out.push('non-commercial')
+  if (l.non_commercial === true) out.push('non-commercial: not for commercial use')
+  if (l.no_derivatives === true) out.push('no derivatives: do not share changed or derived versions')
+  return out
+}
+
+/** The other licence conditions as short words (`share-alike`, `attribution required`). */
+export function licenceNotes(l: LicenceFlags): string[] {
+  if (!l) return []
+  const out: string[] = []
   if (l.share_alike === true) out.push('share-alike')
-  if (l.no_derivatives === true) out.push('no derivatives')
   if (l.attribution_required === true) out.push('attribution required')
   return out
 }

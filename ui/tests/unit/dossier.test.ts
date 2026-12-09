@@ -6,7 +6,7 @@ import DossierResultPanel from '~/components/DossierResultPanel.vue'
 import { API_KEY } from '~/composables/useApi'
 import { STUDIO_KEY } from '~/composables/useStudio'
 import { ApiError, createApi, type Api } from '~/lib/api'
-import { antiCopyView, citationHref, citationText, dossierResult, isDossierId } from '~/lib/dossier'
+import { antiCopyView, citationHref, citationText, dossierResult, isDossierId, licenceNotes, licenceWarnings } from '~/lib/dossier'
 import { createStudio } from '~/lib/studio'
 import type { DossierDetail, Job } from '~/lib/types'
 
@@ -123,6 +123,76 @@ describe('dossier helpers', () => {
     expect(f.tone).toBe('flagged')
     expect(f.label).toMatch(/^Flagged/)
     expect(f.label).toMatch(/partial/)
+  })
+
+  describe('a checked status the payload contradicts is downgraded (#230)', () => {
+    const ref = (status: string) => ({ item_id: ITEM, status, flagged: false })
+    const cases: [string, Record<string, unknown>, RegExp][] = [
+      ['a non-empty not_checked', { not_checked: [{ item_id: ITEM2, reason: 'no note data' }] }, /1 reference not checked/],
+      ['a non-empty truncated', { truncated: [{ track: 'a', notes_dropped: 3 }, { track: 'b', notes_dropped: 1 }] }, /2 parts cut at the size caps/],
+      ['a non-empty lines_not_measured', { generated: { lines_not_measured: ['b'] } }, /1 track too short to measure/],
+      ['a non-empty lines_not_checked (more lines than the track cap)', { generated: { lines_not_checked: ['y', 'z'] } }, /2 tracks not checked \(track cap\)/],
+      ['a reference that was not measured', { references: [ref('checked'), ref('not_measured')] }, /1 reference with status not_measured/],
+      ['a reference without a status', { references: [{ item_id: ITEM }] }, /1 reference with status no status/],
+    ]
+    for (const [name, extra, why] of cases) {
+      it(name, () => {
+        const v = antiCopyView({ status: 'checked', flagged: false, ...extra })
+        expect(v.rawStatus).toBe('checked')
+        expect(v.status).toBe('partial')
+        expect(v.tone).toBe('incomplete')
+        expect(v.label).toBe('Reported as checked, but incomplete: not a pass')
+        expect(v.contradictions).toHaveLength(1)
+        expect(v.contradictions[0]).toMatch(why)
+        expect(v.explanation).toMatch(/reported this check as complete/)
+        expect(v.explanation).toMatch(why)
+      })
+    }
+
+    it('lists every contradiction and keeps a flag a flag', () => {
+      const v = antiCopyView({
+        status: 'checked',
+        flagged: true,
+        flagged_items: [ITEM],
+        not_checked: [{ item_id: ITEM2, reason: 'x' }],
+        generated: { lines_not_measured: ['a', 'b'] },
+      })
+      expect(v.contradictions).toEqual(['1 reference not checked', '2 tracks too short to measure'])
+      expect(v.tone).toBe('flagged')
+      expect(v.label).toMatch(/^Flagged/)
+      expect(v.label).toMatch(/not a pass/)
+    })
+
+    it('leaves a consistent checked alone, and other statuses unchanged', () => {
+      const ok = antiCopyView({ status: 'checked', flagged: false, references: [ref('checked')], not_checked: [], truncated: [], generated: { lines_not_measured: [] } })
+      expect(ok.tone).toBe('pass')
+      expect(ok.contradictions).toEqual([])
+      const partial = antiCopyView({ status: 'not_measured', references: [ref('not_measured')] })
+      expect(partial.status).toBe('not_measured')
+      expect(partial.contradictions).toEqual([])
+    })
+
+    it('renders the downgrade as incomplete with its reason', async () => {
+      const { wrapper } = mountResult(composeJob(result({ status: 'checked', flagged: false, truncated: [{ track: 'a', notes_dropped: 2 }] })))
+      await flushPromises()
+      const st = wrapper.find('[data-testid="anti-copy-status"]')
+      expect(st.attributes('data-tone')).toBe('incomplete')
+      expect(st.classes()).toContain('warning-text')
+      expect(st.classes()).not.toContain('ok-text')
+      expect(st.text()).toMatch(/not a pass/)
+      expect(wrapper.text()).toMatch(/1 part cut at the size caps/)
+    })
+  })
+
+  it('words non-commercial and no-derivatives as warnings, the rest as notes', () => {
+    expect(licenceWarnings({ non_commercial: true, no_derivatives: true, share_alike: true })).toEqual([
+      'non-commercial: not for commercial use',
+      'no derivatives: do not share changed or derived versions',
+    ])
+    expect(licenceWarnings({ share_alike: true, attribution_required: true })).toEqual([])
+    expect(licenceWarnings(null)).toEqual([])
+    expect(licenceNotes({ non_commercial: true, share_alike: true, attribution_required: true })).toEqual(['share-alike', 'attribution required'])
+    expect(licenceNotes(undefined)).toEqual([])
   })
 
   it('reads truncation, skipped items and the revision', () => {
@@ -242,6 +312,22 @@ describe('ComposePanel dossier field', () => {
     expect(document.querySelector('img')).toBeNull()
   })
 
+  it('labels no-derivatives and shows NC/ND as a warning for the chosen dossier (#230)', async () => {
+    const { wrapper } = mountPanel(vi.fn(async () => ({
+      total: 3,
+      truncated: true,
+      dossiers: [{ id: DOS, request: { composer: 'Test' }, items: 1, updated_at: '', content_hash: '', non_commercial: true, share_alike: true, no_derivatives: true }],
+    })))
+    await flushPromises()
+    expect(wrapper.find('datalist option').text()).toBe('composer: Test · 1 items · non-commercial · no derivatives · share-alike')
+    expect(wrapper.find('[data-testid="compose-dossier-hint"]').text()).toMatch(/1 in the store\s*\(more are not listed: type their id\)/)
+    expect(wrapper.find('[data-testid="compose-dossier-licence-warning"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="compose-dossier"]').setValue(DOS)
+    const warn = wrapper.find('[data-testid="compose-dossier-licence-warning"]')
+    expect(warn.classes()).toContain('warning-text')
+    expect(warn.text()).toBe('non-commercial: not for commercial use; no derivatives: do not share changed or derived versions')
+  })
+
   it('still accepts a typed id when the server cannot list dossiers', async () => {
     const { wrapper } = mountPanel(vi.fn(async () => {
       throw new ApiError('Not Found', 404)
@@ -317,7 +403,15 @@ describe('DossierResultPanel', () => {
     // title, source, licence, link
     expect(text).toContain(XSS)
     expect(text).toContain('fake/scores: chorale.krn')
-    expect(text).toContain('CC-BY-NC-SA-4.0 (non-commercial, share-alike)')
+    expect(text).toContain('CC-BY-NC-SA-4.0 (share-alike)')
+    // non-commercial is a warning in plain words, on the item and on the piece
+    const itemWarnings = wrapper.findAll('[data-testid="item-licence-warning"]')
+    expect(itemWarnings.map(w => w.text())).toEqual(['non-commercial: not for commercial use'])
+    expect(itemWarnings[0]!.classes()).toContain('warning-text')
+    const pieceWarnings = wrapper.find('[data-testid="dossier-licence-warnings"]')
+    expect(pieceWarnings.classes()).toContain('warning-text')
+    expect(pieceWarnings.text()).toContain('non-commercial: not for commercial use')
+    expect(wrapper.find('[data-testid="dossier-licence"]').text()).toContain('CC-BY-NC-SA-4.0, share-alike')
     const link = wrapper.find('[data-testid="dossier-items"] a')
     expect(link.attributes('href')).toBe('https://example.org/page')
     expect(link.attributes('rel')).toBe('noopener noreferrer')

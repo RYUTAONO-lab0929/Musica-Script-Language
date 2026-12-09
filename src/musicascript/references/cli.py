@@ -130,7 +130,15 @@ def _list(store: ReferenceStore, items: bool, as_json: bool) -> int:
             if r.error:
                 print(f"{r.id}\tINVALID\t{r.error}")
                 continue
-            flags = ",".join(f for f, on in (("NC", r.non_commercial), ("SA", r.share_alike)) if on)
+            flags = ",".join(
+                f
+                for f, on in (
+                    ("NC", r.non_commercial),
+                    ("SA", r.share_alike),
+                    ("ND", r.no_derivatives),
+                )
+                if on
+            )
             req = "; ".join(f"{k}={v}" for k, v in r.request.items())
             print(f"{r.id}\t{r.items} items\t{flags or '-'}\t{r.updated_at}\t{req}")
     return 1 if any(r.error for r in rows) else 0

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useApi } from '~/composables/useApi'
 import { useStudio } from '~/composables/useStudio'
-import { isDossierId } from '~/lib/dossier'
+import { isDossierId, licenceWarnings } from '~/lib/dossier'
 import type { DossierSummary } from '~/lib/types'
 
 const { state, compose } = useStudio()
@@ -10,10 +10,14 @@ const api = useApi()
 
 // Dossiers in the server's local reference store (#196). Suggestions only: an id can always be
 // typed, and a server without the list (or with an empty store) just offers none.
+// The server lists a bounded number (#230); `truncated` says some were left out.
 const dossiers = ref<DossierSummary[]>([])
+const dossiersTruncated = ref(false)
 onMounted(async () => {
   try {
-    dossiers.value = (await api.dossiers()).dossiers.filter(d => !d.error)
+    const list = await api.dossiers()
+    dossiers.value = list.dossiers.filter(d => !d.error)
+    dossiersTruncated.value = list.truncated === true
   }
   catch {
     dossiers.value = []
@@ -25,9 +29,14 @@ const dossierKnown = computed(() => dossiers.value.find(d => d.id === dossierId.
 
 function dossierLabel(d: DossierSummary): string {
   const req = Object.entries(d.request).map(([k, v]) => `${k}: ${v}`).join(', ')
-  const flags = [d.non_commercial ? 'non-commercial' : '', d.share_alike ? 'share-alike' : ''].filter(Boolean)
+  const flags = [
+    d.non_commercial ? 'non-commercial' : '',
+    d.no_derivatives ? 'no derivatives' : '',
+    d.share_alike ? 'share-alike' : '',
+  ].filter(Boolean)
   return [req || 'no request fields', `${d.items} items`, ...flags].join(' · ')
 }
+const dossierWarnings = computed(() => licenceWarnings(dossierKnown.value))
 
 const limits = computed(() => state.backend?.limits)
 const providers = computed(() => state.backend?.providers ?? [])
@@ -170,9 +179,18 @@ function providerLabel(p: { name: string, enabled: boolean, is_ai: boolean, paid
           A dossier id from the local reference store (<code>musica ref list</code>) grounds the composition in its items
           and runs the anti-copy check.
           <template v-if="dossiers.length">
-            {{ dossiers.length }} in the store.
+            {{ dossiers.length }} in the store<template v-if="dossiersTruncated">
+              (more are not listed: type their id)
+            </template>.
           </template>
         </template>
+      </p>
+      <p
+        v-if="!dossierInvalid && dossierWarnings.length"
+        class="hint warning-text"
+        data-testid="compose-dossier-licence-warning"
+      >
+        <strong>{{ dossierWarnings.join('; ') }}</strong>
       </p>
 
       <div class="submit">

@@ -17,6 +17,7 @@ import math
 import platform
 import re
 import shutil
+import stat
 import sys
 from collections import Counter
 from collections.abc import AsyncIterator
@@ -488,7 +489,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             from musicascript.references.store import DossierError, ReferenceStore
 
             try:
-                found = ReferenceStore().dossier_path(body.dossier).is_file()
+                # lstat: a symlinked dossier file is never followed (#230), so it is "no dossier"
+                st = ReferenceStore().dossier_path(body.dossier).lstat()
+                found = stat.S_ISREG(st.st_mode)
             except (DossierError, OSError):
                 found = False
             if not found:

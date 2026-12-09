@@ -8,7 +8,8 @@ import {
   citationText,
   citedItems,
   dossierResult,
-  licenceFlags,
+  licenceNotes,
+  licenceWarnings,
 } from '~/lib/dossier'
 import type { DossierItem } from '~/lib/types'
 
@@ -49,7 +50,8 @@ const toneClass = computed(() => {
   const t = ac.value?.tone
   return t === 'pass' ? 'ok-text' : t === 'flagged' ? 'error-text' : 'warning-text'
 })
-const compositionFlags = computed(() => licenceFlags(view.value?.licence))
+const compositionWarnings = computed(() => licenceWarnings(view.value?.licence))
+const compositionNotes = computed(() => licenceNotes(view.value?.licence))
 const compositionLicences = computed(() => {
   const l = view.value?.licence?.licences
   return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : []
@@ -227,10 +229,20 @@ function fmt(v: number | null): string {
           </template>
           <br>
           <span class="muted">
-            Licence: {{ c.item.licence.id }}<template v-if="licenceFlags(c.item.licence).length">
-              ({{ licenceFlags(c.item.licence).join(', ') }})
+            Licence: {{ c.item.licence.id }}<template v-if="licenceNotes(c.item.licence).length">
+              ({{ licenceNotes(c.item.licence).join(', ') }})
             </template>
           </span>
+          <template
+            v-for="w in licenceWarnings(c.item.licence)"
+            :key="w"
+          >
+            <br>
+            <span
+              class="warning-text"
+              data-testid="item-licence-warning"
+            ><strong>{{ w }}</strong></span>
+          </template>
           <br>
           <span class="muted mono id">{{ c.item.id }}</span>
         </template>
@@ -244,13 +256,28 @@ function fmt(v: number | null): string {
       </li>
     </ul>
     <p
-      v-if="compositionFlags.length || compositionLicences.length"
+      v-if="compositionNotes.length || compositionLicences.length"
       class="muted"
       data-testid="dossier-licence"
     >
       The piece inherits from the cited items:
-      {{ [...compositionLicences, ...compositionFlags].join(', ') }}
+      {{ [...compositionLicences, ...compositionNotes].join(', ') }}
     </p>
+    <div
+      v-if="compositionWarnings.length"
+      class="warning-text"
+      data-testid="dossier-licence-warnings"
+    >
+      <p>Licence limits the piece inherits:</p>
+      <ul>
+        <li
+          v-for="w in compositionWarnings"
+          :key="w"
+        >
+          <strong>{{ w }}</strong>
+        </li>
+      </ul>
+    </div>
     <p
       v-if="view.rejected.length"
       class="warning-text"

@@ -189,3 +189,24 @@ def test_probe_fails_closed_without_its_preferences_writer(
     monkeypatch.setattr(confine, "DEFAULTS", str(tmp_path / "no-such-defaults"))
     why = confine.probe_write_confinement(confine.SANDBOX_EXEC, confine.write_confined_profile)
     assert why is not None and "missing" in why
+
+
+# ------------------------------------------------------------------ probe positive control (#211)
+@pytest.mark.parametrize("kind", sorted(PROFILES))
+def test_without_mach_denies_drops_only_the_mach_rule(kind: str) -> None:
+    prof = PROFILES[kind]("/tmp/job")
+    stripped = confine.without_mach_denies(prof)
+    assert "mach-lookup" not in stripped
+    assert stripped == prof.replace(_mach_rule(prof) + "\n", "")
+    assert "(deny file-write*)" in stripped  # the control write stays confined
+
+
+@macos_only
+def test_probe_fails_closed_when_the_writer_silently_does_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `true` exits 0 and writes nothing, like `defaults` would under a deny: without the
+    # positive control the probe would wrongly report the deny as enforced.
+    monkeypatch.setattr(confine, "DEFAULTS", "/usr/bin/true")
+    why = confine.probe_write_confinement(confine.SANDBOX_EXEC, confine.write_confined_profile)
+    assert why is not None and "even without them" in why

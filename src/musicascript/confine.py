@@ -13,8 +13,9 @@ the package, so `export` (which may import only `ir` and leaf modules) can use i
   that therefore always yields an absolute path (#192 L8/L10).
 - `probe_write_confinement` / `check`: run `sandbox-exec` with a profile and check that it
   starts, runs the command, really blocks a write outside the directory and really blocks a
-  `mach-lookup` (a preferences write through cfprefsd). Callers refuse to run anything (fail
-  closed) when the probe fails.
+  `mach-lookup` (a preferences write through cfprefsd), with a positive control: the same
+  write without the `mach-lookup` rule must succeed (#211). Callers refuse to run anything
+  (fail closed) when the probe fails.
 
 This confinement protects against accidents (a plugin or engraver saving settings into the
 user's Library, phoning home, touching the clipboard), not against malicious code: reads
@@ -168,7 +169,9 @@ def probe_write_confinement(
     write outside it and (4) enforces the `mach-lookup` denies: a preferences write to a
     throwaway plist *inside* the directory must not appear. The sandboxed process itself may
     write there, so only cfprefsd (which runs outside the sandbox) can create that file, and
-    only if the lookup of its service was allowed. Everything happens in a temporary
+    only if the lookup of its service was allowed. (5) As a positive control, the same write
+    under the profile minus its `mach-lookup` rule must create its plist; otherwise (4) proves
+    nothing and the probe fails. Everything happens in a temporary
     directory with a temporary HOME; `~/Library` is never touched. Returns None if all hold,
     else the reason (callers then refuse to run anything: fail closed)."""
     if not os.path.isfile(tool) or not os.access(tool, os.X_OK):
@@ -196,7 +199,31 @@ def probe_write_confinement(
             return code
         if prefs.exists():
             return "did not block a Mach service lookup (a preferences write through cfprefsd)"
+        # Positive control (#211): `defaults` exits 0 under the deny too, so a missing file
+        # alone cannot tell "denied" from "the writer silently did nothing". Run the same
+        # write under the profile without its `mach-lookup` rule; that plist must appear.
+        control = job_dir / "musicascript-probe-control.plist"
+        open_prof = without_mach_denies(prof)
+        write = [tool, "-p", open_prof, DEFAULTS, "write", str(control), "probe", "-int", "1"]
+        code = _run_probe(write, job_dir, home, timeout)
+        if isinstance(code, str):
+            return code
+        if not control.exists():
+            return (
+                "cannot be checked for its Mach service denies (the preferences write did not "
+                f"appear even without them; exit {code})"
+            )
     return None
+
+
+def without_mach_denies(profile_text: str) -> str:
+    """`profile_text` minus every `(deny mach-lookup ...)` line: the probe's positive control
+    (file writes stay confined, so the control write can only land inside the job dir)."""
+    return "".join(
+        ln
+        for ln in profile_text.splitlines(keepends=True)
+        if not ln.startswith("(deny mach-lookup")
+    )
 
 
 _lock = threading.Lock()

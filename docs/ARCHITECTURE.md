@@ -180,6 +180,9 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 | `GET /jobs/{id}/files/{path}` | 許可リストのみ: `mix.wav` `piece.wav` `stems/*.wav` `piece.msc` `iterN.msc` `piece.ir.json`（JSON はパス伏せ字処理して返す）。`result.json` 等の内部ファイルは配信しない |
 | `POST /analyze` `{job_id, file?, max_frames, n_bands}` | UI 用スペクトログラム（`analysis.spectrogram_file`: 必要な窓だけ読むのでファイル長に依らず追加メモリ約 12 MB、≤1024 列 × ≤256 対数帯域, dB）と解析値。mix の解析値はジョブ自身が計算したものを再利用。stem などは 2^21 サンプル以下のときだけサーバ内で `analyze`（それ以上は `analysis: null` と理由）。同時実行 1 |
 | `GET /assets?q=&kind=&limit=` / `GET /assets/{id}` | ローカルレジストリ検索。`assets.to_public` の公開ビュー（安定 ID、パスなし） |
+| `GET /diagnostics/system` | 実際に検出したもの: 依存パッケージ（core / optional extra）の版、プラグインホスト（pedalboard / AVFoundation）、外部ツール（`claude`、PDF 用 engraver の種類）、資産レジストリの種類別件数、知識プロファイルの検証結果、ジョブ保存量と空きディスク。名前・件数・バイト数のみ（パス・環境変数値なし） |
+| `GET /profiles?q=&kind=` / `GET /profiles/{id}` | 知識プロファイル（`api/library.py`、`knowledge.load_catalog` をサーバ実行中キャッシュ）。詳細は主張・引用された出典（ソースレジストリの項目そのもの: 題名・ライセンス・取得日など、架空の出典は作らない）・主張が `derived/<file>.json: <key>` で引用した実測データ（同じパック内のみ、4 MiB 上限、シンボリックリンク不可）・検証 issue。パックは `builtin:musicascript` のような名前、ファイルはパック内相対パスで示す |
+| `GET /evidence` / `GET /evidence/{id}` | `docs/evidence/*.md`（ソースチェックアウトから起動したときのみ。`Settings.evidence_dir`）。id は `<issue>-<slug>`、256 KiB 上限、シンボリックリンク不可。本文はプレーンテキストとして返し、言及しているプロファイル id を付ける |
 
 ジョブ: 各ジョブは `MUSICASCRIPT_HOME/api/jobs/<128bit hex id>/` を専有し、`spawn` した子プロセス
 （`setsid` で独立プロセスグループ）で実行する。同時実行数（既定 2）と待ち行列込みの上限（既定 8、超過は 429）、

@@ -186,7 +186,7 @@
   "info": {
     "description": "Local-only API used by the MusicaScript UI. Binds to loopback.",
     "title": "MusicaScript local API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -473,6 +473,86 @@
           }
         },
         "summary": "Diagnostics"
+      }
+    },
+    "/diagnostics/system": {
+      "get": {
+        "description": "What this machine actually provides: installed dependencies, plugin hosts, external\ntools, the local asset registry, knowledge profiles and job storage. Detected now,\nnever assumed; names, counts and byte sizes only (no paths, no env values).",
+        "operationId": "system_diagnostics_diagnostics_system_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response System Diagnostics Diagnostics System Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "System Diagnostics"
+      }
+    },
+    "/evidence": {
+      "get": {
+        "description": "Evidence reports (docs/evidence) of a source checkout; empty otherwise.",
+        "operationId": "evidence_list_evidence_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Evidence List Evidence Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Evidence List"
+      }
+    },
+    "/evidence/{report_id}": {
+      "get": {
+        "operationId": "evidence_get_evidence__report_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Evidence Get Evidence  Report Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evidence Get"
       }
     },
     "/format": {
@@ -796,6 +876,107 @@
           }
         },
         "summary": "Job File"
+      }
+    },
+    "/profiles": {
+      "get": {
+        "description": "Knowledge profiles (built-in and plugin packs) with scope, period and claim counts.",
+        "operationId": "profiles_list_profiles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Profiles List Profiles Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Profiles List"
+      }
+    },
+    "/profiles/{profile_id}": {
+      "get": {
+        "description": "One profile: claims, every cited source (title, licence, access date) and the\nmeasured data its claims cite. Sources are only those in the source registries.",
+        "operationId": "profile_get_profiles__profile_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Profile Get Profiles  Profile Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Profile Get"
       }
     },
     "/render": {

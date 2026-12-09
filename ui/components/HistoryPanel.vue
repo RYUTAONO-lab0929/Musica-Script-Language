@@ -17,12 +17,18 @@ function when(t: number) {
       <h2 id="history-heading">
         Project history
       </h2>
-      <button
-        type="button"
-        @click="refreshHistory()"
-      >
-        Refresh
-      </button>
+      <div class="actions">
+        <a
+          href="#/history"
+          class="all"
+        >All jobs</a>
+        <button
+          type="button"
+          @click="refreshHistory()"
+        >
+          Refresh
+        </button>
+      </div>
     </div>
     <p
       v-if="state.busy && state.history.length"
@@ -77,5 +83,6 @@ function when(t: number) {
 }
 .item:hover:not(:disabled) { border-color: var(--line-strong); }
 .kind { font-weight: 600; }
+.all { font-size: 12.5px; }
 .num { font-size: 11px; text-align: right; }
 </style>

@@ -17,7 +17,7 @@ from musicascript import tuning as T
 from musicascript.ir import models as IR
 
 from . import ast as A
-from .diagnostics import Diagnostic, MusicaError
+from .diagnostics import Diagnostic, MusicaError, shorten, shorten_list
 from .parser import parse
 from .stdlib import DEVICES, EFFECT_KINDS, INSTRUMENT_KINDS, TRACK_CONTROLS, Param
 
@@ -291,7 +291,9 @@ def compile_piece(
     lets: dict[str, A.Expr] = {}
     for let in piece.lets:
         if let.name in lets:
-            diags.append(Diagnostic("MS201", "error", f"'{let.name}' defined twice", *let.span))
+            diags.append(
+                Diagnostic("MS201", "error", f"'{shorten(let.name)}' defined twice", *let.span)
+            )
         lets[let.name] = let.expr
     ctx = _Ctx(tuning, tempo, lets, diags)
     ctx.speakers = piece.speakers.name if piece.speakers is not None else None
@@ -304,7 +306,7 @@ def compile_piece(
     inst_ids: set[str] = set()
     for inst in piece.instruments:
         if inst.name in inst_ids:
-            ctx.err("MS201", f"instrument '{inst.name}' defined twice", inst.span)
+            ctx.err("MS201", f"instrument '{shorten(inst.name)}' defined twice", inst.span)
         inst_ids.add(inst.name)
         dev = _device(inst.name, inst.call, ctx, instrument=True)
         if dev:
@@ -319,7 +321,7 @@ def compile_piece(
         if len(bus.chain) > MAX_FX_PER_BUS or len(bus.controls) > MAX_CONTROLS_PER_BUS:
             ctx.err(
                 "MS905",
-                f"bus '{bus.name}': at most {MAX_FX_PER_BUS} effects and "
+                f"bus '{shorten(bus.name)}': at most {MAX_FX_PER_BUS} effects and "
                 f"{MAX_CONTROLS_PER_BUS} controls",
                 bus.span,
             )
@@ -331,18 +333,22 @@ def compile_piece(
     seen_parts: set[str] = set()
     for part in piece.parts:
         if part.name in seen_parts:
-            ctx.err("MS201", f"part '{part.name}' defined twice", part.span)
+            ctx.err("MS201", f"part '{shorten(part.name)}' defined twice", part.span)
         seen_parts.add(part.name)
         if part.instrument not in inst_ids:
             ctx.err(
                 "MS202",
-                f"part '{part.name}' uses unknown instrument '{part.instrument}'",
+                f"part '{shorten(part.name)}' uses unknown instrument '{shorten(part.instrument)}'",
                 part.span,
-                f"declared instruments: {', '.join(sorted(inst_ids)) or '(none)'}",
+                f"declared instruments: {shorten_list(sorted(inst_ids)) or '(none)'}",
             )
             continue
         if part.route is not None and part.route not in bus_ids:
-            ctx.err("MS203", f"part '{part.name}' routes to unknown bus '{part.route}'", part.span)
+            ctx.err(
+                "MS203",
+                f"part '{shorten(part.name)}' routes to unknown bus '{shorten(part.route)}'",
+                part.span,
+            )
             continue
         inst_dev = next((i for i in instruments if i.id == part.instrument), None)
         if inst_dev is None:  # instrument declaration itself was invalid (already reported)
@@ -570,7 +576,7 @@ def _device(dev_id: str, call: A.Call, ctx: _Ctx, instrument: bool) -> IR.Device
         what = "instrument" if instrument else "effect"
         ctx.err(
             "MS220",
-            f"unknown {what} '{kind}'",
+            f"unknown {what} '{shorten(kind)}'",
             call.span,
             f"available: {', '.join(sorted(known))}",
         )
@@ -585,7 +591,7 @@ def _device(dev_id: str, call: A.Call, ctx: _Ctx, instrument: bool) -> IR.Device
         if p is None:
             ctx.err(
                 "MS222",
-                f"{kind} has no parameter '{a.name}'",
+                f"{kind} has no parameter '{shorten(a.name)}'",
                 a.span,
                 f"parameters: {', '.join(sorted(schema))}",
             )
@@ -712,7 +718,7 @@ def _pitch_freq(
     if isinstance(v, A.NotePitch | A.HzPitch | A.DegreePitch | A.Quantity):
         return _freq(v, ctx)
     if isinstance(v, A.NameRef):
-        ctx.err("MS250", f"undefined name '{v.name}'", v.span)
+        ctx.err("MS250", f"undefined name '{shorten(v.name)}'", v.span)
     else:
         ctx.err("MS241", f"expected a pitch, got {_kind(v)}", p.span)
     return None, None
@@ -743,16 +749,18 @@ def _defs(piece: A.Piece, ctx: _Ctx) -> dict[str, A.DefDecl]:
     defs: dict[str, A.DefDecl] = {}
     for d in piece.defs:
         if d.name in defs or d.name in ctx.lets:
-            ctx.err("MS201", f"'{d.name}' defined twice", d.span)
+            ctx.err("MS201", f"'{shorten(d.name)}' defined twice", d.span)
             continue
         if d.name in BUILTIN_FUNCTIONS:
-            ctx.err("MS266", f"def '{d.name}' would shadow the built-in function", d.span)
+            ctx.err("MS266", f"def '{shorten(d.name)}' would shadow the built-in function", d.span)
             continue
         if len(set(d.params)) != len(d.params):
-            ctx.err("MS266", f"def '{d.name}': parameter names must be distinct", d.span)
+            ctx.err("MS266", f"def '{shorten(d.name)}': parameter names must be distinct", d.span)
             continue
         if len(d.params) > MAX_DEF_PARAMS:
-            ctx.err("MS266", f"def '{d.name}': at most {MAX_DEF_PARAMS} parameters", d.span)
+            ctx.err(
+                "MS266", f"def '{shorten(d.name)}': at most {MAX_DEF_PARAMS} parameters", d.span
+            )
             continue
         defs[d.name] = d
     return defs
@@ -816,7 +824,7 @@ def _expand(
         ctx.charge(_work(v.notes), getattr(expr, "span", (0, 0)))
         return list(v.notes)
     if isinstance(v, A.NameRef):
-        ctx.err("MS250", f"undefined name '{v.name}'", v.span)
+        ctx.err("MS250", f"undefined name '{shorten(v.name)}'", v.span)
         return []
     ctx.err("MS251", f"expected a sequence, got {_kind(v)}", getattr(v, "span", (0, 0)))
     return []
@@ -1029,20 +1037,20 @@ def _call_user(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> RVal
         problems.append(f"takes {len(d.params)} argument(s), got {len(pos)}")
     for k, a in kw.items():
         if k not in d.params:
-            problems.append(f"has no parameter '{k}'")
+            problems.append(f"has no parameter '{shorten(k)}'")
         elif k in bound:
-            problems.append(f"parameter '{k}' given twice")
+            problems.append(f"parameter '{shorten(k)}' given twice")
         else:
             bound[k] = a.value
     missing = [p for p in d.params if p not in bound]
     if missing:
-        problems.append(f"missing argument(s): {', '.join(missing)}")
+        problems.append(f"missing argument(s): {shorten_list(missing)}")
     if problems:
         ctx.err(
             "MS260",
-            f"{c.func}(): " + "; ".join(problems),
+            f"{shorten(c.func)}(): " + "; ".join(problems),
             c.span,
-            f"def {c.func}({', '.join(d.params)})",
+            f"def {shorten(c.func)}({shorten_list(d.params)})",
         )
         return _Notes(())
     if ctx.call_depth >= MAX_CALL_DEPTH:
@@ -1050,7 +1058,8 @@ def _call_user(c: A.Call, ctx: _Ctx, env: dict[str, RValue], depth: int) -> RVal
             Diagnostic(
                 "MS906",
                 "error",
-                f"recursion too deep: more than {MAX_CALL_DEPTH} nested def calls ({c.func})",
+                f"recursion too deep: more than {MAX_CALL_DEPTH} nested def calls "
+                f"({shorten(c.func)})",
                 c.span[0],
                 c.span[1],
                 "make sure the recursion reaches its base case (if ... then ... else ...)",
@@ -1076,7 +1085,7 @@ def _note_params(
     out: dict[str, IR.ParamValue] = {}
     for name, raw in params:
         if name in out:
-            ctx.err("MS272", f"per-note parameter '{name}' given twice", _span_of(raw))
+            ctx.err("MS272", f"per-note parameter '{shorten(name)}' given twice", _span_of(raw))
             continue
         v = _value(raw, ctx, env, depth + 1)
         pv: IR.ParamValue | None = None
@@ -1093,22 +1102,23 @@ def _note_params(
         if isinstance(pv, list) and len(pv) > MAX_PARAM_LIST:
             ctx.err(
                 "MS272",
-                f"per-note parameter '{name}': a list has at most {MAX_PARAM_LIST} numbers",
+                f"per-note parameter '{shorten(name)}': "
+                f"a list has at most {MAX_PARAM_LIST} numbers",
                 _span_of(raw),
             )
             continue
         if isinstance(pv, str) and len(pv.encode("utf-8")) > MAX_PARAM_TEXT:
             ctx.err(
                 "MS272",
-                f"per-note parameter '{name}': text is at most {MAX_PARAM_TEXT} bytes",
+                f"per-note parameter '{shorten(name)}': text is at most {MAX_PARAM_TEXT} bytes",
                 _span_of(raw),
             )
             continue
         if pv is None:
             ctx.err(
                 "MS272",
-                f"per-note parameter '{name}' must be a finite number, string, word or list "
-                f"of finite numbers, got {_kind(v)}",
+                f"per-note parameter '{shorten(name)}' must be a finite number, string, word "
+                f"or list of finite numbers, got {_kind(v)}",
                 _span_of(raw),
                 "units are not kept in per-note parameters; write plain numbers",
             )
@@ -1148,9 +1158,9 @@ def _call(c: A.Call, ctx: _Ctx, depth: int, env: dict[str, RValue] | None = None
     if fn not in known:
         ctx.err(
             "MS264",
-            f"unknown function '{fn}'",
+            f"unknown function '{shorten(fn)}'",
             c.span,
-            "functions: " + ", ".join([*BUILTIN_FUNCTIONS, *sorted(ctx.defs)]),
+            "functions: " + shorten_list([*BUILTIN_FUNCTIONS, *sorted(ctx.defs)]),
         )
         return []
     pos = [_value(a.value, ctx, env, depth + 1) for a in c.args if a.name is None]
@@ -1310,7 +1320,7 @@ class _AudioArgs:
             if a.name not in AUDIO_ARGS:
                 ctx.err(
                     "MS290",
-                    f"audio() has no argument '{a.name}'",
+                    f"audio() has no argument '{shorten(a.name)}'",
                     a.span,
                     "arguments: " + ", ".join(AUDIO_ARGS),
                 )
@@ -1413,7 +1423,7 @@ def _audio_asset(args: _AudioArgs, inst: IR.DeviceDef, ctx: _Ctx) -> str | None:
     if not _ASSET_ID_RE.match(asset):
         ctx.err(
             "MS291",
-            f"'{asset}' is not a registry asset id (paths are not allowed)",
+            f"'{shorten(asset)}' is not a registry asset id (paths are not allowed)",
             span,
             "use an id from `musica assets list --kind audio`",
         )
@@ -1848,7 +1858,7 @@ def _part_material(
         if isinstance(item, A.ControlStmt):
             c = _control(item, inst_kind, part.instrument, ctx)
             if c and any(IR.control_key(o) == IR.control_key(c) for o in controls):
-                ctx.err("MS288", f"'{c.target}' is controlled twice", item.span)
+                ctx.err("MS288", f"'{shorten(c.target)}' is controlled twice", item.span)
             elif c:
                 controls.append(c)
     return events, controls
@@ -1865,14 +1875,14 @@ def _form(
     sections: dict[str, A.SectionDecl] = {}
     for decl in piece.sections:
         if decl.name in sections:
-            ctx.err("MS201", f"section '{decl.name}' defined twice", decl.span)
+            ctx.err("MS201", f"section '{shorten(decl.name)}' defined twice", decl.span)
             continue
         sections[decl.name] = decl
         for sp in decl.parts:
             if sp.part not in declared_parts:
                 ctx.err(
                     "MS311",
-                    f"section '{decl.name}' uses unknown part '{sp.part}'",
+                    f"section '{shorten(decl.name)}' uses unknown part '{shorten(sp.part)}'",
                     sp.span,
                     "declare it with 'part <name> on <instrument> { }'",
                 )
@@ -1889,9 +1899,9 @@ def _form(
         if it.section not in sections:
             ctx.err(
                 "MS310",
-                f"form names unknown section '{it.section}'",
+                f"form names unknown section '{shorten(it.section)}'",
                 it.span,
-                f"sections: {', '.join(sorted(sections)) or '(none)'}",
+                f"sections: {shorten_list(sorted(sections)) or '(none)'}",
             )
         if not 1 <= it.times <= MAX_REPEAT:
             ctx.err("MS263", f"form repeat count must be 1..{MAX_REPEAT}", it.span)
@@ -1928,7 +1938,7 @@ def _form(
                     warned.add(sec.name)
                     ctx.warn(
                         "MS312",
-                        f"material of section '{sec.name}' sounds past its length "
+                        f"material of section '{shorten(sec.name)}' sounds past its length "
                         "(it overlaps the next section)",
                         sec.span,
                     )
@@ -1937,7 +1947,7 @@ def _form(
             if end <= origin:
                 ctx.err(
                     "MS313",
-                    f"section '{sec.name}' has no material and no length",
+                    f"section '{shorten(sec.name)}' has no material and no length",
                     sec.span,
                     "give it 'length <time>' or some at/repeat statements",
                 )
@@ -1965,7 +1975,7 @@ def _speakers(piece: A.Piece, ctx: _Ctx) -> IR.SpeakerLayout | None:
     if decl.name not in IR.SPEAKER_PRESETS:
         ctx.err(
             "MS205",
-            f"unknown speaker layout '{decl.name}'",
+            f"unknown speaker layout '{shorten(decl.name)}'",
             decl.span,
             "layouts: " + ", ".join(IR.SPEAKER_PRESETS),
         )
@@ -1990,27 +2000,27 @@ def _control(
         if owner != inst_name:
             ctx.err(
                 "MS280",
-                f"'{owner}' is not this part's instrument",
+                f"'{shorten(owner)}' is not this part's instrument",
                 stmt.span,
-                f"use '{inst_name}.<param>' or a bare control name",
+                f"use '{shorten(inst_name)}.<param>' or a bare control name",
             )
             return None
         spec = DEVICES.get(inst_kind, {}).get(param)
         if spec is None and inst_kind.startswith("plugin."):
             spec = Param("num", None)
         if spec is None or spec.type not in ("db", "num", "hz", "time"):
-            ctx.err("MS280", f"{inst_kind} has no numeric parameter '{param}'", stmt.span)
+            ctx.err("MS280", f"{inst_kind} has no numeric parameter '{shorten(param)}'", stmt.span)
             return None
         c = _curve(stmt, param, spec, ctx)
         return c.model_copy(update={"device": inst_name}) if c else None
     if stmt.target in IR.LAYOUT_TARGETS and ctx.speakers is None:
         ctx.err(
             "MS206",
-            f"'{stmt.target}' needs a speaker layout",
+            f"'{shorten(stmt.target)}' needs a speaker layout",
             stmt.span,
             "declare e.g. 'speakers ring8' with 'channels 8'"
             + (
-                f", or write '{inst_name}.{stmt.target}' for the plugin parameter"
+                f", or write '{shorten(inst_name)}.{stmt.target}' for the plugin parameter"
                 if inst_kind.startswith("plugin.")
                 else ""
             ),
@@ -2034,7 +2044,7 @@ def _control(
     if spec is None or spec.type not in ("db", "num", "hz", "time"):
         ctx.err(
             "MS280",
-            f"'{stmt.target}' is not a controllable parameter of this part",
+            f"'{shorten(stmt.target)}' is not a controllable parameter of this part",
             stmt.span,
             "track controls: gain, pan, azimuth, elevation, distance; or a numeric parameter "
             "of the instrument",
@@ -2043,7 +2053,7 @@ def _control(
     if stmt.target not in TRACK_CONTROLS and not spec.continuous:
         ctx.warn(
             "MS285",
-            f"{inst_kind}.{stmt.target} is sampled at each note onset, not continuously",
+            f"{inst_kind}.{shorten(stmt.target)} is sampled at each note onset, not continuously",
             stmt.span,
             "continuous: " + ", ".join(_continuous(inst_kind)) if _continuous(inst_kind) else None,
         )
@@ -2077,10 +2087,10 @@ def _bus_controls(bus: A.BusDecl, effects: list[IR.DeviceDef], ctx: _Ctx) -> lis
             amb = counts.get(sel, 0) > 1
             ctx.err(
                 "MS286",
-                f"bus '{bus.name}': "
-                + (f"'{sel}' is ambiguous" if amb else f"no effect '{sel}' in this bus"),
+                f"bus '{shorten(bus.name)}': "
+                + (f"'{sel}' is ambiguous" if amb else f"no effect '{shorten(sel)}' in this bus"),
                 stmt.span,
-                f"effects here: {', '.join(sorted(selectors)) or '(none)'}",
+                f"effects here: {shorten_list(sorted(selectors)) or '(none)'}",
             )
             continue
         dev = target_dev
@@ -2088,7 +2098,7 @@ def _bus_controls(bus: A.BusDecl, effects: list[IR.DeviceDef], ctx: _Ctx) -> lis
         if spec is None:
             ctx.err(
                 "MS280",
-                f"{dev.kind} has no parameter '{param}'",
+                f"{dev.kind} has no parameter '{shorten(param)}'",
                 stmt.span,
                 f"parameters: {', '.join(sorted(DEVICES[dev.kind]))}",
             )
@@ -2102,7 +2112,7 @@ def _bus_controls(bus: A.BusDecl, effects: list[IR.DeviceDef], ctx: _Ctx) -> lis
             )
             continue
         if (dev.id, param) in seen:
-            ctx.err("MS288", f"'{stmt.target}' is controlled twice", stmt.span)
+            ctx.err("MS288", f"'{shorten(stmt.target)}' is controlled twice", stmt.span)
             continue
         seen.add((dev.id, param))
         c = _curve(stmt, param, spec, ctx)
@@ -2133,7 +2143,7 @@ def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.Control
     if isinstance(stmt.value, A.Curve):
         interp = stmt.value.interp
         if interp not in ("linear", "exp", "step", "smooth"):
-            ctx.err("MS281", f"unknown interpolation '{interp}'", stmt.span)
+            ctx.err("MS281", f"unknown interpolation '{shorten(interp)}'", stmt.span)
             return None
         raw = [(p.time, p.value, p.span) for p in stmt.value.points]
     elif isinstance(stmt.value, A.Number | A.Quantity):
@@ -2145,7 +2155,7 @@ def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.Control
         v = _scalar(vq, spec, ctx)
         if v is None:
             unit = {"db": "dB", "hz": "hz", "time": "s, ms or b", "num": "a number or %"}[spec.type]
-            ctx.err("MS282", f"{stmt.target} expects {unit}", span)
+            ctx.err("MS282", f"{shorten(stmt.target)} expects {unit}", span)
             return None
         t = _to_seconds_abs(tq, ctx, span)
         if not math.isfinite(t):
@@ -2163,7 +2173,9 @@ def _curve(stmt: A.ControlStmt, name: str, spec: Param, ctx: _Ctx) -> IR.Control
     lo, hi = spec.min, spec.max
     for _, v in pts:
         if (lo is not None and v < lo) or (hi is not None and v > hi):
-            ctx.err("MS284", f"{stmt.target} value {v:g} outside {lo:g}..{hi:g}", stmt.span)
+            ctx.err(
+                "MS284", f"{shorten(stmt.target)} value {v:g} outside {lo:g}..{hi:g}", stmt.span
+            )
             return None
     ir_unit = {"db": "dB", "hz": "Hz", "time": "s"}.get(spec.type)
     return IR.ControlCurve(target=name, points=pts, interp=interp, unit=ir_unit)  # type: ignore[arg-type]

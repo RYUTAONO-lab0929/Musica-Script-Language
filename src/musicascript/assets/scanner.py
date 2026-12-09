@@ -125,13 +125,23 @@ def _read_plist(base: Path, path: Path) -> dict[str, Any] | None:
 
 
 MAX_TEXT_CHARS = 200
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# C0/C1 controls, bidi and other format characters (Unicode Cf), line/paragraph separators
+_CONTROL_RE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f"
+    "\ufeff\ufff9-\ufffb]"
+)
+
+
+def strip_controls(v: str) -> str:
+    """Drop characters that can drive a terminal or reorder displayed text."""
+    return _CONTROL_RE.sub("", v)
 
 
 def clean_text(v: str, limit: int = MAX_TEXT_CHARS) -> str:
     """Bundle metadata is vendor data: drop C0/C1 control characters (e.g. terminal escape
-    sequences in a crafted name) and cap the length."""
-    return _CONTROL_RE.sub("", v)[:limit]
+    sequences in a crafted name), bidi and other format characters (U+202E, U+2066, ...)
+    and line/paragraph separators, and cap the length."""
+    return strip_controls(v)[:limit]
 
 
 def _str(d: dict[str, Any], key: str) -> str | None:

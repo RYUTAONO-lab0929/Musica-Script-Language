@@ -11,13 +11,21 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from musicascript.assets.scanner import strip_controls
+
 MAX_TEXT = 200
 MAX_MESSAGE = 500
 MAX_PARAMETERS = 20_000
 MAX_AUTOMATED = 1_000
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# absolute POSIX paths (two or more components) and home-relative paths
-_PATH_RE = re.compile(r"(?:~|(?<![\w.])/[^\s/'\"]+)(?:/[^\s'\"]*)+")
+# Anything that may start a path: a drive letter (C:\ or C:/), a UNC or URL prefix, ~ or
+# ~user followed by a separator, or a separator not inside a word (so "1/2", "dB/oct" stay).
+# From there to the next quote or the end of the message is treated as path: paths may
+# contain spaces, and a message never needs what follows to be useful.
+_PATH_START = (
+    r"(?:[A-Za-z]:[\\/]|[A-Za-z][\w+.-]*://|\\\\|~[\w.-]*(?=[\\/])"
+    r"|(?<![\w.])[\\/])"
+)
+_PATH_RE = re.compile(_PATH_START + r"[^'\"]*")
 MIDI_COUNTS = (
     "microtonal_notes",
     "overlapping_bent_notes",
@@ -30,8 +38,8 @@ HOST_INFO_KEYS: dict[str, tuple[type, ...]] = {"au_loaded_in_process": (bool, ty
 
 
 def text(v: Any, limit: int = MAX_TEXT) -> str:
-    """A string without control characters, at most `limit` characters."""
-    return _CONTROL_RE.sub("", str(v))[:limit]
+    """A string without control/format characters, at most `limit` characters."""
+    return strip_controls(str(v))[:limit]
 
 
 def message(v: Any) -> str:

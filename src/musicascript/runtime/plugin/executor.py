@@ -448,6 +448,8 @@ class SubprocessExecutor:
         return [tool, "-p", sandbox_profile(str(d)), *cmd]
 
     def run(self, job: Job, timeout: float) -> JobResult:
+        # never longer than PLUGIN_WORKER_MAX_S, so a live job dir is never "stale"
+        timeout = min(timeout, PLUGIN_WORKER_MAX_S)
         ref = self.backend_ref or BACKENDS[job.spec.format]
         remove_stale_job_dirs()
         d = Path(tempfile.mkdtemp(prefix=JOB_DIR_PREFIX))
@@ -504,10 +506,14 @@ class SubprocessExecutor:
                     raise ValueError("unexpected audio output")
                 audio = np.array(mm)  # copy only after the size is known to be right
                 del mm
-            return JobResult.from_meta(meta, audio)
+            res = JobResult.from_meta(meta, audio)
         except PluginError:
             raise
-        except (OSError, ValueError, KeyError, TypeError) as e:
+        except Exception as e:  # any failure on hostile input (e.g. Recursion/OverflowError)
             raise PluginUnavailableError(
                 f"{job.device}: malformed result from plugin host ({type(e).__name__})"
             ) from e
+        # only parameters this job automated can have been automated
+        curves = {c.target for c in job.curves}
+        res.automated = [k for k in res.automated if k in curves]
+        return res

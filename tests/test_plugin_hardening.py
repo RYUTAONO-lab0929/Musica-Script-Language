@@ -528,6 +528,97 @@ def test_injected_host_info_never_reaches_the_report(
     assert res.report["engine"] != "x"
 
 
+def _raw_result(tmp_path: Path, raw: str) -> Path:
+    d = tmp_path / "job"
+    d.mkdir()
+    (d / "result.json").write_text(raw)
+    np.save(d / "audio_out.npy", np.zeros((10, 2), dtype=np.float32))
+    return d
+
+
+HOSTILE_RESULTS = {
+    # float(10**400) -> OverflowError
+    "overflow": '{"status": "ok", "backend": "x", "parameters": [], "seconds": 1' + "0" * 400 + "}",
+    # json.loads -> RecursionError (~400 kB, below the result size cap)
+    "recursion": '{"status": "ok", "midi": ' + "[" * 200_000 + "]" * 200_000 + "}",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(HOSTILE_RESULTS))
+def test_hostile_result_is_unavailable_not_a_crash(tmp_path: Path, kind: str) -> None:
+    from musicascript.runtime.plugin import PluginUnavailableError
+
+    d = _raw_result(tmp_path, HOSTILE_RESULTS[kind])
+    with pytest.raises(PluginUnavailableError, match="malformed result"):
+        SubprocessExecutor(confine=False)._collect(d, _job(), 0)
+
+
+def test_hostile_result_still_falls_back(
+    registry: dict[str, str],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The point of blocker 1: plugin_fallback "standalone" must apply."""
+    payload = HOSTILE_RESULTS["recursion"]
+
+    class Tampered(SubprocessExecutor):
+        n = 0
+
+        def run(self, job: Job, timeout: float):  # type: ignore[no-untyped-def]
+            Tampered.n += 1
+            d = tmp_path / f"job{Tampered.n}"
+            d.mkdir()
+            (d / "result.json").write_text(payload)
+            return self._collect(d, job, 0)
+
+    ex = Tampered(confine=False)
+    res = render(_ir(registry["id"]), sr=22050, executor=ex, fallback="standalone")
+    assert [f["substitute"] for f in res.report["fallbacks"]] == ["synth.sine", "bypass"]  # type: ignore[index]
+    with pytest.raises(RenderError, match="malformed result"):
+        render(_ir(registry["id"]), sr=22050, executor=ex)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\Users\bob\x.vst3",
+        "C:/Users/bob/x.vst3",
+        r"\\server\share\x.vst3",
+        "/Users/bob/My Plugins/FM8.vst3",
+        "~bob/x",
+        "~/Music/y",
+        "file:///Users/bob/a",
+        "/Library/Audio/Plug-Ins/VST3/A B.vst3",
+    ],
+)
+def test_message_redacts_every_path_form(path: str) -> None:
+    from musicascript.runtime.plugin.untrusted import message
+
+    out = message(f"dev: cannot open {path} (code 3)")
+    assert out == "dev: cannot open <path>"
+    for part in ("Users", "bob", "Music", "Plug-Ins", "server", "FM8"):
+        assert part not in out
+    quoted = message(f'dev: "{path}" is missing')
+    assert quoted == 'dev: "<path>" is missing'
+
+
+def test_message_keeps_ordinary_text() -> None:
+    from musicascript.runtime.plugin.untrusted import message
+
+    s = "amp: ratio 1/2, slope 12 dB/oct; plugin did not finish within 60 s (see ADR-0005)"
+    assert message(s) == s
+
+
+def test_automated_keys_are_only_those_the_job_automated(tmp_path: Path) -> None:
+    import json
+
+    meta = {"status": "ok", "backend": "fake", "parameters": [], "automated": ["level", "/x/y"]}
+    d = _raw_result(tmp_path, json.dumps(meta))
+    job = _job()
+    assert SubprocessExecutor(confine=False)._collect(d, job, 0).automated == []
+    job.curves = [ControlCurve(target="level", points=[(0.0, 0.1), (1.0, 0.9)])]
+    assert SubprocessExecutor(confine=False)._collect(d, job, 0).automated == ["level"]
+
+
 def test_worker_error_message_is_cleaned(tmp_path: Path) -> None:
     from musicascript.runtime.plugin import PluginUnavailableError
 

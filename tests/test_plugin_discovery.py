@@ -200,6 +200,14 @@ def test_bundle_text_cannot_inject_terminal_escapes(
     assert "\x1b" not in out and "\x07" not in out and "\x9b" not in out
 
 
+def test_format_and_bidi_characters_are_dropped() -> None:
+    from musicascript.assets.scanner import clean_text
+
+    s = "Good\u202eevil\u2066x\u2069\u200b\u2028\u2029\ufeff\u00adEnd"
+    assert clean_text(s) == "GoodevilxEnd"
+    assert clean_text("Ünïcödé 日本語 – fine") == "Ünïcödé 日本語 – fine"
+
+
 def test_smoke_targets_are_opt_in_only() -> None:
     from test_plugin_smoke_local import parse_targets
 

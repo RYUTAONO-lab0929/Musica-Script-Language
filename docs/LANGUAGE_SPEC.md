@@ -434,8 +434,8 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 
 **Formatter (`musica fmt`).** Two-space indentation by `{ }` depth and canonical spacing around `, | -> =`. A
 statement continues over the following lines while a `(` or `[` is open, or while the next line starts with `|` (an
-effect chain). A statement longer than 100 columns is wrapped: an effect chain before each `|`; otherwise the longest
-top-level `( )`, `[ ]` or `{ }` group breaks after its opening bracket, with its items on one line if they fit,
+effect chain). A statement longer than 100 columns is wrapped: first after the `{` and before the `}` of every `{ }` written on its line (each item then becomes a statement in the block), then an effect chain before each `|`; otherwise the longest
+top-level `( )`, `[ ]` or (inside brackets) `{ }` group breaks after its opening bracket, with its items on one line if they fit,
 packed into lines if every item is flat, else one per line and wrapped the same way. Line breaks typed inside `( )` or
 `[ ]` are re-joined and re-wrapped, so they do not depend on how such a list was typed (lines inside a block `{ }`
 stay separate statements). A statement with a comment inside keeps its

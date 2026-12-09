@@ -205,26 +205,37 @@ def _wrap_statement(text: str, level: int) -> list[str]:
     if _fits(text, level) or _nesting(text) > MAX_WRAP_NESTING or _wrap_cost(text) > WRAP_BUDGET:
         return one
     try:
-        return _wrap(text, level)
+        return _wrap(text, level, level)
     except RecursionError:  # not reached below MAX_WRAP_NESTING; a last safety net
         return one
 
 
-def _wrap(text: str, level: int) -> list[str]:
+def _wrap(text: str, level: int, block: int | None) -> list[str]:
     """`text` (one normalised statement or a piece of one) as indented lines of at most WIDTH
     columns where a break is possible. Joining the lines with spaces and normalising gives
-    `text` back, up to spaces next to a broken `{`/`}` (whitespace the grammar ignores)."""
+    `text` back, up to spaces next to a broken `{`/`}` (whitespace the grammar ignores).
+
+    `block` is the `{ }` depth the lines of `text` have as statements of their own, or None
+    inside `( )` / `[ ]` (whose lines the next run joins again). Outside brackets, a broken `{`
+    ends a line the way a block opener does, so the next run reads each line after it as a
+    statement of its own. To produce exactly those statements, a too-long text outside brackets
+    first breaks at every top-level `{ ... }` with items (`_blocks`) and wraps each piece on its
+    own (#139 review)."""
     ind = INDENT * level
     if _fits(text, level):
         return [ind + text]
     groups = _scan(text)
     if groups is None:
         return [ind + text]
+    if block is not None:
+        braces = [(o, c) for o, c in groups if text[o] == "{" and _breakable(text[o + 1 : c])]
+        if braces:
+            return _blocks(text, braces, level, block)
     pipes = _split_top(text, "|")
     if len(pipes) > 1 and all(pipes):
-        out = _wrap(pipes[0], level)
+        out = _wrap(pipes[0], level, block)
         for p in pipes[1:]:
-            out += _wrap("| " + p, level + 1)
+            out += _wrap("| " + p, level + 1, block)
         return out
     best: tuple[int, int] | None = None
     best_len = 0
@@ -238,10 +249,29 @@ def _wrap(text: str, level: int) -> list[str]:
     o, c = best
     head, tail = text[: o + 1].rstrip(_WS), text[c:]
     items = _split_top(text[o + 1 : c], ",")
-    return _wrap(head, level) + _layout(items, level + 1) + _wrap(tail, level)
+    return _wrap(head, level, block) + _layout(items, level + 1, None) + _wrap(tail, level, block)
 
 
-def _layout(items: list[str], level: int) -> list[str]:
+def _breakable(inner: str) -> bool:
+    """A group body that can be broken: not empty, and no empty item between commas."""
+    return bool(inner.strip(_WS)) and all(_split_top(inner, ","))
+
+
+def _blocks(text: str, braces: list[tuple[int, int]], level: int, block: int) -> list[str]:
+    """`text` broken at each of its top-level `{ ... }` groups `braces`, as the next run will
+    read it: the text up to and including a `{` (at `level`, the first piece; at `block`, the
+    pieces that start with a `}`), the group's items as statements at `block + 1`, and the
+    text from the closing `}` on at `block`."""
+    out: list[str] = []
+    pos, lvl = 0, level
+    for o, c in braces:
+        out += _wrap(text[pos : o + 1].strip(_WS), lvl, block)
+        out += _layout(_split_top(text[o + 1 : c], ","), block + 1, block + 1)
+        pos, lvl = c, block
+    return out + _wrap(text[pos:].strip(_WS), lvl, block)
+
+
+def _layout(items: list[str], level: int, block: int | None) -> list[str]:
     ind = INDENT * level
     one = ", ".join(items)
     if _fits(one, level):
@@ -262,7 +292,7 @@ def _layout(items: list[str], level: int) -> list[str]:
         return lines
     out: list[str] = []
     for k, it in enumerate(items):
-        out += _wrap(it + ("," if k < last else ""), level)
+        out += _wrap(it + ("," if k < last else ""), level, block)
     return out
 
 

@@ -312,3 +312,75 @@ def test_wrap_budget_boundary_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> 
         assert twice == once, budget
         assert fmt._wrap_cost(" ".join(x.strip() for x in once.splitlines()[3:-2])) == cost
         assert _ir(once) == _ir(src)
+
+
+# #139 review (N2): a `{ ... }` body on the line of a statement that is wrapped. Its items are
+# statements of their own on the next run, so they must already sit at the block's depth.
+CHAIN = (
+    "fx.delay(time: 375ms, feedback: 0.55, mix: 0) | fx.reverb(size: 0.75, damp: 0.45, mix: 0.25)"
+)
+BODY = "delay.mix: curve(0s: 0, 4s: 0.4, 8s: 0.2) reverb.mix: curve(0s: 0.1, 4s: 0.3)"
+
+
+def test_effect_chain_with_a_one_line_body_is_idempotent() -> None:
+    src = (
+        f'piece "x" {{\n  instrument s = synth.sine()\n  bus b = {CHAIN} {{ {BODY} }}\n'
+        "  part p on s -> b {\n    at 0s: seq [C4:1s]\n  }\n}\n"
+    )
+    out = format_source(src)
+    assert (
+        "  bus b = fx.delay(time: 375ms, feedback: 0.55, mix: 0)\n"
+        "    | fx.reverb(size: 0.75, damp: 0.45, mix: 0.25) {\n"
+        f"    {BODY}\n"
+        "  }\n"
+    ) in out
+    assert format_source(out) == out
+    assert _ir(out) == _ir(src)
+
+
+ONE_LINE_BLOCKS = [
+    # a part body on the part's line
+    "part p2 on s -> b { at 0s: seq [C4:1s, D4:1s, E4:1s, F4:1s] pan: curve(0s: -1, 2s: 1, 4s: -1)"
+    " interp smooth gain: -3dB }",
+    # a section with a part block inside, on one line
+    "section A length 4b { p { at 0b: seq [C4:1b, D4:1b, E4:1b, F4:1b] at 2b: seq [G4:1b] }"
+    " q { at 0b: seq [C3:4b] } }",
+    # meta, and note parameters ending a long event
+    'meta { seed: 6, style: ["baroque", "classical"], key: "C major", range: [80, 1200], x: 1 }',
+    "part q2 on s { at 0s: chord [C4, E4, G4, B4, D5, F5, A5]:1b {articulation: staccato,"
+    ' dynamic: "mf", bright: 0.3} vel 0.5 }',
+    # an effect chain with a body, then more statements on the same line
+    f"bus c = {CHAIN} {{ {BODY} }} part r on s -> c {{ at 0s: seq [C4:1s] }}",
+]
+
+
+@pytest.mark.parametrize("width", [100, 60, 30, 8])
+@pytest.mark.parametrize("stmt", ONE_LINE_BLOCKS)
+def test_one_line_blocks_are_idempotent(
+    stmt: str, width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fmt, "WIDTH", width)
+    src = (
+        'piece "x" {\n  instrument s = synth.sine()\n'
+        f"  bus b = {CHAIN} {{ {BODY} }}\n"
+        "  part p on s -> b { at 0s: seq [C2:1s] }\n  part q on s { at 0s: seq [C2:1s] }\n"
+        f"  {stmt}\n}}\n"
+    )
+    out = format_source(src)
+    assert format_source(out) == out
+    assert _ir(out) == _ir(src)
+
+
+@pytest.mark.parametrize("width", [100, 60, 30, 8])
+def test_whole_sources_on_one_line_are_idempotent(
+    width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # every block of every program on one line (comments dropped): each `{ ... }` broken at
+    # statement level must come out as the statements the next run reads
+    monkeypatch.setattr(fmt, "WIDTH", width)
+    for path in SOURCES:
+        src = path.read_text(encoding="utf-8")
+        one = " ".join(fmt._split_code_comment(line)[0] for line in src.split("\n"))
+        out = format_source(one)
+        assert format_source(out) == out, path
+        assert _ir(out) == _ir(src), path

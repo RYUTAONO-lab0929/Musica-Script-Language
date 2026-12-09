@@ -200,3 +200,21 @@ def test_real_sandbox_exec_passes_the_engraver_probe() -> None:
         confine.probe_write_confinement("/usr/bin/sandbox-exec", confine.write_confined_profile)
         is None
     )
+
+
+def test_plugin_profile_unchanged_by_the_shared_deny_list() -> None:
+    """The cfprefsd deny list now has one source (`confine.CFPREFSD_SERVICES`) shared by the
+    engraver and plugin profiles. The plugin profile must be exactly what #186 generated
+    (captured from main c737555 before the change)."""
+    from musicascript import confine
+    from musicascript.runtime.plugin.executor import sandbox_profile
+
+    expected = (
+        '(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write* (subpath "'
+        '/nonexistent-189/job \\"q\\"") (literal "/dev/null"))\n'
+        "(deny network-outbound (remote ip))\n"
+        '(deny mach-lookup (global-name "com.apple.cfprefsd.daemon") '
+        '(global-name "com.apple.cfprefsd.agent"))\n'
+    )
+    assert sandbox_profile('/nonexistent-189/job "q"') == expected
+    assert f"(deny mach-lookup {confine.CFPREFSD_SERVICES})" in confine.write_confined_profile("/x")

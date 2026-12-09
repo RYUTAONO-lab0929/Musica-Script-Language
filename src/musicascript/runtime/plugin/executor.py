@@ -40,7 +40,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from musicascript.confine import private_env, probe_write_confinement
+from musicascript.confine import CFPREFSD_SERVICES, private_env, probe_write_confinement
 from musicascript.confine import sb_quote as _sb_quote
 from musicascript.ir.models import ControlCurve, ParamValue
 
@@ -66,9 +66,6 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 MAX_RESULT_JSON_BYTES = 16 * 1024 * 1024
 ENV_PASSTHROUGH = ("LANG", "LC_ALL", "LC_CTYPE")
 CONFINEMENT_PROBE_TIMEOUT_S = 10.0
-CFPREFSD_SERVICES = (
-    '(global-name "com.apple.cfprefsd.daemon") (global-name "com.apple.cfprefsd.agent")'
-)
 # Seconds the worker may outlive its job timeout before SIGALRM ends it (the parent normally
 # kills it at the timeout; this only matters when the parent is gone).
 WORKER_ALARM_GRACE_S = 30

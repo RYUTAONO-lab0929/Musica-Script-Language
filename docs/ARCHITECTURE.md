@@ -134,6 +134,17 @@ uv run musica export piece.ir.json -o out/piece          # 既定は全形式。
   `%%EOF`）な場合だけ PDF を保持して終了コードを警告に残す。通常のエラー終了は失敗。エラー出力中のホーム・一時
   ディレクトリ・絶対パス（空白を含むものも行末/区切り文字まで）は `<home>` / `<tmp>` / `<path>` に置換。
   テストは PATH 上の偽の engraver スクリプトだけを使う（実物は HOME 下に設定を書くため CI/テストでは起動しない）。
+- PDF の閉じ込め（#189）: MusicXML の題名・パート名・歌詞は LLM や他人の IR から来ることがあり、LilyPond は入力中の
+  Scheme を実行するので、engraver はプラグインワーカーと同じ部品（`musicascript.confine`）で閉じ込める。環境変数は
+  許可リストだけ（PATH、LANG、LC_*）で、HOME・TMPDIR・XDG_* は一時作業ディレクトリ内の新しいディレクトリ（API キー等は
+  渡さない。Linux では DISPLAY も渡さず `QT_QPA_PLATFORM=offscreen`）。macOS では各 engraver プロセスを `sandbox-exec`
+  で実行し、読み取りは許可（engraver は自分のインストールを読む）、作業ディレクトリ外への書き込み・外向きネットワーク・
+  設定デーモン（cfprefsd）を拒否する。最初の PDF の前にプローブで sandbox-exec が実際に外への書き込みを止めることを
+  確かめ、使えなければ engraver を起動せず PDF だけを `failed`（理由 "engraver confinement unavailable"）にする
+  （閉じ込め無しでは決して実行しない。他の形式はそのまま書く）。Linux は今のところ環境変数と一時 HOME だけ（書き込み・
+  ネットワークの閉じ込めは未実装、docs/SECURITY.md）。LilyPond には `lilypond -dhelp`（同じ閉じ込め下で実行）が
+  `safe` を挙げる版に限り `-dsafe` を付け、結果を `details.lilypond_safe_mode` に残す。新しい LilyPond には無いことが
+  あり、`-dsafe` は追加の一層で、それだけには頼らない。結果の `details.confinement` に実際の閉じ込めを書く。
 - 書き込み: 出力ディレクトリ内の一時ファイル + `os.replace`。既存のシンボリックリンクや通常ファイル以外は上書きせず、
   その形式を failed にする（リンク先を書き換えない）。`-o` が既存のファイル、または `-o` 自体がシンボリックリンクなら
   `ExportError`（CLI 終了コード 2。親ディレクトリ側のリンクは検査しない）。新しいファイルの権限は通常のファイル作成と

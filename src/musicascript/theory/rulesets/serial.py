@@ -66,7 +66,7 @@ def parse_row(value: object) -> tuple[int, ...]:
     (#130), so a bad one is reported with the `meta.row:` prefix."""
     items: list[object]
     if isinstance(value, list):
-        items = [_pc_token(x.strip()) if isinstance(x, str) else x for x in value]
+        items = [_pc_token(x) if isinstance(x, str) else x for x in value]
     elif isinstance(value, str):
         items = [_pc_token(tok) for tok in value.replace(",", " ").split()]
     else:
@@ -78,12 +78,13 @@ def parse_row(value: object) -> tuple[int, ...]:
 
 
 def _pc_token(tok: str) -> int:
-    """One pitch-class token: an integer, or t/a (10) and e/b (11), case-insensitive."""
-    low = tok.lower()
+    """One pitch-class token: an integer, or t/a (10) and e/b (11), case-insensitive;
+    surrounding whitespace is ignored, but a bad token is echoed as written."""
+    low = tok.strip().lower()
     if low in _PC_TOKENS:
         return _PC_TOKENS[low]
     try:
-        return int(tok)
+        return int(low)
     except ValueError:
         raise TheoryError(f"meta.row: bad pitch-class token {shorten(repr(tok))}") from None
 

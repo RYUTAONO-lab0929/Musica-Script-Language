@@ -155,6 +155,12 @@ def test_row_string_list_reaches_validate_row() -> None:
         parse_row(["0", "1"])  # too short: RowError, still prefixed
 
 
+def test_row_item_is_echoed_as_written() -> None:
+    with pytest.raises(TheoryError, match=r"^meta\.row: bad pitch-class token ' '$"):
+        parse_row([" "])
+    assert parse_row([f" {i} " for i in range(10)] + [" t", "E "]) == tuple(range(12))
+
+
 # ------------------------------------------------------------------ 4. echo sweep
 
 

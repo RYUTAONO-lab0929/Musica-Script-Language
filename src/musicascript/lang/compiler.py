@@ -426,15 +426,16 @@ def compile_piece(
                         "use built-in fx.* effects on multichannel pieces",
                     )
 
+    meta: dict[str, IR.MetaValue] = {}
+    for k, v in piece.meta.items():
+        mv = _meta_value(k, v, ctx)
+        if k != "seed" and mv is not None:
+            meta[k] = mv
+
     errors = [d for d in ctx.diags if d.severity == "error"]
     if errors:
         raise MusicaError(ctx.diags)
 
-    meta: dict[str, IR.ParamValue] = {}
-    for k, v in piece.meta.items():
-        pv = _plain(v)
-        if k != "seed" and pv is not None:
-            meta[k] = pv
     profile = meta.get("profile")
     ir = IR.MusicIR(
         title=piece.title,
@@ -560,6 +561,29 @@ def _plain(v: A.Value) -> IR.ParamValue | None:
         out = [float(x.value) for x in v.items if isinstance(x, A.Number | A.Quantity)]
         return out
     return None
+
+
+def _meta_value(key: str, v: A.Value, ctx: _Ctx) -> IR.MetaValue | None:
+    """A meta entry as IR data. A list keeps its numbers (`range: [40, 2000]`) or its
+    strings / names (`style: ["baroque", "serial"]`, IR 0.6.0); mixing both is MS214.
+    Other item kinds (notes, expressions) are left out, as before."""
+    if not isinstance(v, A.ListValue):
+        return _plain(v)
+    nums = [float(x.value) for x in v.items if isinstance(x, A.Number | A.Quantity)]
+    texts = [
+        x.value if isinstance(x, A.String) else x.name
+        for x in v.items
+        if isinstance(x, A.String | A.NameRef)
+    ]
+    if nums and texts:
+        ctx.err(
+            "MS214",
+            f"meta {shorten(key)}: a list must hold only numbers or only strings, not both",
+            v.span,
+            'write numbers as strings or split the entry, e.g. style: ["baroque", "serial"]',
+        )
+        return None
+    return texts if texts else nums
 
 
 def _device(dev_id: str, call: A.Call, ctx: _Ctx, instrument: bool) -> IR.DeviceDef | None:

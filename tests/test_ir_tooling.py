@@ -37,10 +37,11 @@ EXPECTED_FIXTURES = {
     "spatial_ring",
     "form_and_chance",
     "audio_material",
+    "meta_lists",
 }
 # frozen documents of an older schema: they must keep loading through the migration chain
 # schema 0.1.0: hello, tone_only, azimuth_8ch, ratio_tuning; 0.2.0: param_control;
-# 0.3.0: spatial_ring; 0.4.0: audio_material
+# 0.3.0: spatial_ring; 0.4.0: audio_material; 0.5.0: form_and_chance
 LEGACY_FIXTURES = {
     "hello",
     "tone_only",
@@ -49,6 +50,7 @@ LEGACY_FIXTURES = {
     "param_control",
     "spatial_ring",
     "audio_material",
+    "form_and_chance",
 }
 
 
@@ -119,7 +121,7 @@ def _hello() -> dict[str, Any]:
 
 
 def test_migrate_current_version_is_identity_and_copies() -> None:
-    data = json.loads((FIXTURE_DIR / "form_and_chance.json").read_text(encoding="utf-8"))
+    data = json.loads((FIXTURE_DIR / "meta_lists.json").read_text(encoding="utf-8"))
     assert data["schema_version"] == SCHEMA_VERSION
     out = migrate(data)
     assert out == data
@@ -142,7 +144,7 @@ def test_migrate_010_to_current_is_additive() -> None:
     assert ir.speakers is None
 
 
-@pytest.mark.parametrize("version", ["9.0.0", "0.5.1", "0.6.0", "1.0.0"])
+@pytest.mark.parametrize("version", ["9.0.0", "0.6.1", "0.7.0", "1.0.0"])
 def test_migrate_rejects_newer_versions(version: str) -> None:
     d = _hello()
     d["schema_version"] = version
@@ -280,6 +282,9 @@ def test_fixtures_cover_requested_features() -> None:
     fc = irs["form_and_chance"]  # 0.5.0: form and per-note parameters
     assert [s.name for s in fc.form] == ["A", "A", "B", "A", "coda"]
     assert any(e.kind == "note" and e.params for t in fc.tracks for e in t.events)
+    ml = irs["meta_lists"]  # 0.6.0: string lists in meta
+    assert ml.meta["style"] == ["baroque", "classical"]
+    assert ml.meta["tags"] == ["study", "two voices"] and ml.meta["range"] == [80.0, 1200.0]
 
 
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: p.stem)

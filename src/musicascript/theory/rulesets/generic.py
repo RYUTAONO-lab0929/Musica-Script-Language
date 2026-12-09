@@ -10,8 +10,8 @@
 
 from __future__ import annotations
 
-from musicascript.ir.models import ParamValue
-from musicascript.theory.core import Rule, Ruleset, TheoryError, Violation
+from musicascript.ir.models import MetaValue
+from musicascript.theory.core import Rule, Ruleset, TheoryError, Violation, is_range_pair
 from musicascript.theory.view import ScoreView
 
 NAME = "generic.ranges"
@@ -19,11 +19,11 @@ DEFAULT_RANGE = (20.0, 20000.0)
 MAX_LEAP_OCTAVES = 2.0
 
 
-def _range(meta: dict[str, ParamValue], track: str) -> tuple[float, float, str]:
+def _range(meta: dict[str, MetaValue], track: str) -> tuple[float, float, str]:
     for key in (f"range_{track}", "range"):
         if key in meta:
             v = meta[key]
-            if not (isinstance(v, list) and len(v) == 2 and 0 < v[0] < v[1]):
+            if not (is_range_pair(v) and 0 < v[0] < v[1]):
                 raise TheoryError(f"meta {key} must be [low, high] in Hz with 0 < low < high")
             return float(v[0]), float(v[1]), f"meta {key}"
     return DEFAULT_RANGE[0], DEFAULT_RANGE[1], "default audible band"

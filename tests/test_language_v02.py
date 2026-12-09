@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from musicascript.cli import main
-from musicascript.ir import MigrationError, load_ir, migrate
+from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, migrate
 from musicascript.ir.models import MusicIR, NoteEvent, SectionSpan, SynthEvent
 from musicascript.lang import ast as A
 from musicascript.lang import compiler as C
@@ -574,7 +574,7 @@ def test_migration_040_rejects_050_fields() -> None:
         for e in t["events"]:
             e.pop("params", None) if e["kind"] == "note" else None
     out = migrate(data)
-    assert out["schema_version"] == "0.5.0"
+    assert out["schema_version"] == SCHEMA_VERSION
     ir = MusicIR.model_validate(out)
     assert ir.form == [] and all(not n.params for n in notes(ir))
 

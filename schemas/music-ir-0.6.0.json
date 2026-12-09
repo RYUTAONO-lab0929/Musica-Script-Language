@@ -1,0 +1,949 @@
+{
+  "$defs": {
+    "AudioEvent": {
+      "additionalProperties": false,
+      "description": "Playback of an audio asset referenced by registry id (never a filesystem path).\n\nSource material (0.4.0): the region `[offset, offset + length)` of the asset (`length`\nnull = to the asset end), optionally narrowed to one `slice` of it, optionally reversed,\noptionally looped (with a crossfade of `loop_xfade` s at the loop point). It is then\nplayed with varispeed `rate` (tape-style: pitch and speed together), time-stretched by\n`stretch` (duration factor, pitch kept) and pitch-shifted by `pitch` cents (duration\nkept). The event sounds for at most `dur` seconds (less if the material runs out), with\n`fade_in` / `fade_out` at its edges and amplitude `velocity * 10**(gain_db / 20)`.",
+      "properties": {
+        "asset": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "dur": {
+          "exclusiveMinimum": 0.0,
+          "title": "Dur",
+          "type": "number"
+        },
+        "fade_in": {
+          "default": 0.002,
+          "minimum": 0.0,
+          "title": "Fade In",
+          "type": "number"
+        },
+        "fade_out": {
+          "default": 0.002,
+          "minimum": 0.0,
+          "title": "Fade Out",
+          "type": "number"
+        },
+        "fade_shape": {
+          "default": "equal_power",
+          "enum": [
+            "equal_power",
+            "linear"
+          ],
+          "title": "Fade Shape",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": -120.0,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "kind": {
+          "const": "audio",
+          "default": "audio",
+          "title": "Kind",
+          "type": "string"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length"
+        },
+        "loop": {
+          "default": false,
+          "title": "Loop",
+          "type": "boolean"
+        },
+        "loop_xfade": {
+          "default": 0.01,
+          "maximum": 10.0,
+          "minimum": 0.0,
+          "title": "Loop Xfade",
+          "type": "number"
+        },
+        "offset": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Offset",
+          "type": "number"
+        },
+        "pitch": {
+          "default": 0.0,
+          "maximum": 4800.0,
+          "minimum": -4800.0,
+          "title": "Pitch",
+          "type": "number"
+        },
+        "rate": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Rate",
+          "type": "number"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        },
+        "slice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AudioSlice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef",
+          "default": {
+            "beat": null,
+            "line": 0
+          }
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "number"
+        },
+        "stretch": {
+          "default": 1.0,
+          "maximum": 16.0,
+          "minimum": 0.0625,
+          "title": "Stretch",
+          "type": "number"
+        },
+        "velocity": {
+          "default": 0.8,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Velocity",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "dur",
+        "asset"
+      ],
+      "title": "AudioEvent",
+      "type": "object"
+    },
+    "AudioSlice": {
+      "additionalProperties": false,
+      "description": "Which part of an audio event's source region to play (0.4.0).\n\n`by` = `onsets`: slice `index` starts at the index-th onset the runtime detects in the\nregion and ends at the next onset (or the region end). `count`: the region is cut into\n`count` equal slices. `times`: the region is cut at `times` (seconds from the region\nstart, ascending), giving `len(times) + 1` slices.",
+      "properties": {
+        "by": {
+          "enum": [
+            "onsets",
+            "count",
+            "times"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "maximum": 4096,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "index": {
+          "exclusiveMaximum": 4096,
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "times": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4095,
+          "title": "Times",
+          "type": "array"
+        }
+      },
+      "required": [
+        "by",
+        "index"
+      ],
+      "title": "AudioSlice",
+      "type": "object"
+    },
+    "Bus": {
+      "additionalProperties": false,
+      "properties": {
+        "controls": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ControlCurve"
+          },
+          "title": "Controls",
+          "type": "array"
+        },
+        "effects": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DeviceDef"
+          },
+          "title": "Effects",
+          "type": "array"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Bus",
+      "type": "object"
+    },
+    "ControlCurve": {
+      "additionalProperties": false,
+      "description": "A continuous control signal over absolute time.\n\nOn a `Track`: `target` is `gain` (dB), `pan` (-1..1), one of the spatial targets\n`azimuth` (deg), `elevation` (deg, 0.3.0) and `distance` (m, 0.3.0), or a parameter of\nthe track's instrument; `device` is null. On a `Bus` (since 0.2.0): `target` is a\nparameter of the effect whose `DeviceDef.id` is `device` (required, must be in that bus).",
+      "properties": {
+        "device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Device"
+        },
+        "interp": {
+          "default": "linear",
+          "enum": [
+            "linear",
+            "exp",
+            "step",
+            "smooth"
+          ],
+          "title": "Interp",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "target",
+        "points"
+      ],
+      "title": "ControlCurve",
+      "type": "object"
+    },
+    "DeviceDef": {
+      "additionalProperties": false,
+      "description": "An instrument or effect. `kind` is a namespaced id such as `synth.fm` or `fx.reverb`.\n\nPlugin-backed devices use `plugin.<registry-id>`; their params are only valid if the\nregistry has reported those parameter names from the real plugin.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "title": "DeviceDef",
+      "type": "object"
+    },
+    "NoteEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "dur": {
+          "exclusiveMinimum": 0.0,
+          "title": "Dur",
+          "type": "number"
+        },
+        "freq": {
+          "exclusiveMaximum": 24000.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Freq",
+          "type": "number"
+        },
+        "kind": {
+          "const": "note",
+          "default": "note",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef",
+          "default": {
+            "beat": null,
+            "line": 0
+          }
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "number"
+        },
+        "velocity": {
+          "default": 0.8,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Velocity",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "dur",
+        "freq"
+      ],
+      "title": "NoteEvent",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "compiler": {
+          "title": "Compiler",
+          "type": "string"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile"
+        },
+        "source_sha256": {
+          "title": "Source Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "compiler",
+        "source_sha256"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SectionSpan": {
+      "additionalProperties": false,
+      "description": "One played instance of a source `section`, in form order (0.5.0).\n\n`start`/`end` are absolute seconds; `occurrence` counts the instances of the same\nsection name so far (1-based), so `form [A, B, A]` gives A#1, B#1, A#2.",
+      "properties": {
+        "end": {
+          "exclusiveMinimum": 0.0,
+          "title": "End",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "occurrence": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Occurrence",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "start",
+        "end"
+      ],
+      "title": "SectionSpan",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Beat"
+        },
+        "line": {
+          "default": 0,
+          "title": "Line",
+          "type": "integer"
+        }
+      },
+      "title": "SourceRef",
+      "type": "object"
+    },
+    "Speaker": {
+      "additionalProperties": false,
+      "description": "One loudspeaker. Its position in `SpeakerLayout.speakers` is its output channel.\n\n`azimuth` is in degrees on the horizontal plane: 0 = front, positive = counter-clockwise\nseen from above (towards the listener's left), as in Pulkki (1997).",
+      "properties": {
+        "azimuth": {
+          "maximum": 360.0,
+          "minimum": -360.0,
+          "title": "Azimuth",
+          "type": "number"
+        }
+      },
+      "required": [
+        "azimuth"
+      ],
+      "title": "Speaker",
+      "type": "object"
+    },
+    "SpeakerLayout": {
+      "additionalProperties": false,
+      "description": "A horizontal (2-D) loudspeaker layout; `speakers[i]` feeds output channel `i`.\n\nElevated speakers (domes) are not part of schema 0.3.0.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "speakers": {
+          "items": {
+            "$ref": "#/$defs/Speaker"
+          },
+          "maxItems": 16,
+          "minItems": 2,
+          "title": "Speakers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "speakers"
+      ],
+      "title": "SpeakerLayout",
+      "type": "object"
+    },
+    "SynthEvent": {
+      "additionalProperties": false,
+      "description": "A sound gesture without discrete pitch semantics (noise, texture, drone...).",
+      "properties": {
+        "dur": {
+          "exclusiveMinimum": 0.0,
+          "title": "Dur",
+          "type": "number"
+        },
+        "freq": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 24000.0,
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freq"
+        },
+        "kind": {
+          "const": "synth",
+          "default": "synth",
+          "title": "Kind",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef",
+          "default": {
+            "beat": null,
+            "line": 0
+          }
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "number"
+        },
+        "velocity": {
+          "default": 0.8,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Velocity",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "dur"
+      ],
+      "title": "SynthEvent",
+      "type": "object"
+    },
+    "TempoSegment": {
+      "additionalProperties": false,
+      "properties": {
+        "bpm": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1000.0,
+          "title": "Bpm",
+          "type": "number"
+        },
+        "bpm_end": {
+          "exclusiveMinimum": 0.0,
+          "maximum": 1000.0,
+          "title": "Bpm End",
+          "type": "number"
+        },
+        "end_beat": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Beat"
+        },
+        "start_beat": {
+          "title": "Start Beat",
+          "type": "number"
+        },
+        "start_time": {
+          "title": "Start Time",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_beat",
+        "start_time",
+        "bpm",
+        "bpm_end"
+      ],
+      "title": "TempoSegment",
+      "type": "object"
+    },
+    "Track": {
+      "additionalProperties": false,
+      "properties": {
+        "bus": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bus"
+        },
+        "controls": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ControlCurve"
+          },
+          "title": "Controls",
+          "type": "array"
+        },
+        "events": {
+          "default": [],
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "audio": "#/$defs/AudioEvent",
+                "note": "#/$defs/NoteEvent",
+                "synth": "#/$defs/SynthEvent"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/NoteEvent"
+              },
+              {
+                "$ref": "#/$defs/SynthEvent"
+              },
+              {
+                "$ref": "#/$defs/AudioEvent"
+              }
+            ]
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "instrument"
+      ],
+      "title": "Track",
+      "type": "object"
+    },
+    "Tuning": {
+      "additionalProperties": false,
+      "properties": {
+        "divisions": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Divisions"
+        },
+        "kind": {
+          "enum": [
+            "edo",
+            "ratios",
+            "cents"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "reference_hz": {
+          "exclusiveMinimum": 0.0,
+          "title": "Reference Hz",
+          "type": "number"
+        },
+        "reference_label": {
+          "default": "A4",
+          "title": "Reference Label",
+          "type": "string"
+        },
+        "steps": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "tonic_hz": {
+          "default": 261.6255653005986,
+          "exclusiveMinimum": 0.0,
+          "title": "Tonic Hz",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "reference_hz"
+      ],
+      "title": "Tuning",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "buses": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Bus"
+      },
+      "title": "Buses",
+      "type": "array"
+    },
+    "channels": {
+      "default": 2,
+      "maximum": 16,
+      "minimum": 1,
+      "title": "Channels",
+      "type": "integer"
+    },
+    "duration": {
+      "exclusiveMinimum": 0.0,
+      "maximum": 3600.0,
+      "title": "Duration",
+      "type": "number"
+    },
+    "form": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SectionSpan"
+      },
+      "title": "Form",
+      "type": "array"
+    },
+    "instruments": {
+      "items": {
+        "$ref": "#/$defs/DeviceDef"
+      },
+      "title": "Instruments",
+      "type": "array"
+    },
+    "meta": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "default": {},
+      "title": "Meta",
+      "type": "object"
+    },
+    "meter": {
+      "anyOf": [
+        {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Meter"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "schema_version": {
+      "default": "0.6.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "seed": {
+      "default": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "speakers": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SpeakerLayout"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "tempo": {
+      "items": {
+        "$ref": "#/$defs/TempoSegment"
+      },
+      "title": "Tempo",
+      "type": "array"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/Track"
+      },
+      "title": "Tracks",
+      "type": "array"
+    },
+    "tuning": {
+      "$ref": "#/$defs/Tuning"
+    }
+  },
+  "required": [
+    "title",
+    "duration",
+    "tempo",
+    "tuning",
+    "instruments",
+    "tracks",
+    "provenance"
+  ],
+  "title": "MusicIR",
+  "type": "object",
+  "x-schema-version": "0.6.0"
+}

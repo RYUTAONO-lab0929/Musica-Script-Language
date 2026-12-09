@@ -40,8 +40,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from musicascript.ir.models import ParamValue
-from musicascript.theory.core import Rule, RuleKind, Ruleset, TheoryError, Violation
+from musicascript.ir.models import MetaValue
+from musicascript.theory.core import Rule, RuleKind, Ruleset, TheoryError, Violation, is_range_pair
 from musicascript.theory.harmony import (
     COMMON_PRACTICE_STYLES,
     HarmonyLabel,
@@ -246,11 +246,11 @@ def _leading_tone(view: ScoreView) -> list[Violation]:
     return out
 
 
-def _range_for(meta: dict[str, ParamValue], track: str) -> tuple[float, float, str] | None:
+def _range_for(meta: dict[str, MetaValue], track: str) -> tuple[float, float, str] | None:
     key = f"range_{track}"
     if key in meta:
         v = meta[key]
-        if not (isinstance(v, list) and len(v) == 2 and 0 < v[0] < v[1]):
+        if not (is_range_pair(v) and 0 < v[0] < v[1]):
             raise TheoryError(f"meta {key} must be [low, high] in Hz with 0 < low < high")
         return float(v[0]), float(v[1]), f"meta {key}"
     role = meta.get(f"voice_{track}", track)

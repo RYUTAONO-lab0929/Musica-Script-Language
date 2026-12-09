@@ -1,0 +1,158 @@
+{
+  "schema_version": "0.6.0",
+  "title": "Meta lists",
+  "seed": 6,
+  "duration": 4.5,
+  "channels": 2,
+  "meter": [
+    3,
+    4
+  ],
+  "tempo": [
+    {
+      "start_beat": 0.0,
+      "start_time": 0.0,
+      "bpm": 72.0,
+      "bpm_end": 72.0,
+      "end_beat": null
+    }
+  ],
+  "tuning": {
+    "kind": "edo",
+    "reference_hz": 440.0,
+    "reference_label": "A4",
+    "divisions": 12,
+    "steps": [],
+    "tonic_hz": 261.6255653005986
+  },
+  "instruments": [
+    {
+      "id": "s",
+      "kind": "synth.sine",
+      "params": {
+        "attack": 0.01,
+        "release": 0.3
+      }
+    }
+  ],
+  "buses": [],
+  "tracks": [
+    {
+      "id": "up",
+      "instrument": "s",
+      "bus": null,
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.8333333333333334,
+          "freq": 659.2551138257398,
+          "label": "E5",
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 9,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.8333333333333334,
+          "dur": 0.8333333333333334,
+          "freq": 587.3295358348151,
+          "label": "D5",
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 9,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.6666666666666667,
+          "dur": 0.8333333333333333,
+          "freq": 523.2511306011972,
+          "label": "C5",
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 9,
+            "beat": 2.0
+          }
+        }
+      ],
+      "controls": []
+    },
+    {
+      "id": "lo",
+      "instrument": "s",
+      "bus": null,
+      "events": [
+        {
+          "kind": "note",
+          "start": 0.0,
+          "dur": 0.8333333333333334,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 10,
+            "beat": 0.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 0.8333333333333334,
+          "dur": 0.8333333333333334,
+          "freq": 195.99771799087463,
+          "label": "G3",
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 10,
+            "beat": 1.0
+          }
+        },
+        {
+          "kind": "note",
+          "start": 1.6666666666666667,
+          "dur": 0.8333333333333333,
+          "freq": 261.6255653005986,
+          "label": "C4",
+          "velocity": 0.8,
+          "params": {},
+          "source": {
+            "line": 10,
+            "beat": 2.0
+          }
+        }
+      ],
+      "controls": []
+    }
+  ],
+  "speakers": null,
+  "form": [],
+  "meta": {
+    "style": [
+      "baroque",
+      "classical"
+    ],
+    "tags": [
+      "study",
+      "two voices"
+    ],
+    "range": [
+      80.0,
+      1200.0
+    ],
+    "key": "C major"
+  },
+  "provenance": {
+    "compiler": "musicascript-compiler/0.2.0",
+    "source_sha256": "33f014d603f4b37daf2fafa0ff91085838ecfe89711e0bb65fc31458cde2f32e",
+    "profile": null,
+    "notes": []
+  }
+}

@@ -5,7 +5,7 @@ Typed standard library: [`src/musicascript/lang/stdlib.py`](../src/musicascript/
 Condensed guide used by AI agents: [`src/musicascript/agent/language_guide.md`](../src/musicascript/agent/language_guide.md).
 
 v0.2 adds sections and form, seeded `choose`, pure `def` functions with arithmetic and conditionals, and per-note
-parameter maps (§3, §4); it emits Music IR schema 0.5.0. Every v0.1 program is a v0.2 program with the same
+parameter maps (§3, §4); it emits Music IR schema 0.6.0. Every v0.1 program is a v0.2 program with the same
 music (the v0.1 test-suite and examples compile unchanged; only the IR version and new empty fields differ).
 
 ## 1. Design goals
@@ -45,6 +45,7 @@ Influences studied (design ideas only, no code reused): SuperCollider (separatio
 ```
 piece "<title>" {
   meta { key: value, ... }        // seed: int makes stochastic devices reproducible
+                                  // a list holds only numbers or only strings/names (MS214)
   tempo <bpm> [-> <bpm> over <beats>b]
   meter <n>/<d>
   tuning edo(n, a4: <hz>) | ratios([...], a4:, tonic:) | cents([...], a4:, tonic:)
@@ -386,6 +387,7 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 | MS210–211 | tuning / tempo errors |
 | MS212 | seed is not an integer in 0..2^53−1 |
 | MS213 | per-note parameter name longer than 64 characters |
+| MS214 | `meta` list mixes numbers and strings (e.g. `style: ["baroque", 3]`); a list of strings or names is kept as strings (Music IR 0.6.0), a list of numbers as numbers |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |
 | MS232 | event would start before 0s (`at`, `repeat ... from`/`every`, also via a section), or a position / curve-point time that is not a finite time |

@@ -15,7 +15,7 @@
 |---|---|---|
 | 1 | Formal grammar spec exists | done (v0.2 grammar + LANGUAGE_SPEC; PR #70, #89) |
 | 2 | Working parser and compiler | done (v0.2 with sections/form/choose/def and resource limits; PR #70) |
-| 3 | Music IR implemented | done (schema 0.5.0 with migrations from 0.1.0; PR #38, #64, #70) |
+| 3 | Music IR implemented | done (schema 0.6.0 with migrations from 0.1.0; PR #38, #64, #70) |
 | 4 | Notes and continuous sound in one language | done (`seq`/`chord` + `tone` + curves) |
 | 5 | WAV generation without MIDI | done (standalone runtime, test_no_midi_sound_art_granular) |
 | 6 | Theory validation works | done (common-practice, post-tonal, canon/fugue, rāg/tāl checkers with style/tuning scopes; PR #37, #50, #55, #79, #84) |

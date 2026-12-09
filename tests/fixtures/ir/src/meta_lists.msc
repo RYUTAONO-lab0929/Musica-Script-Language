@@ -1,0 +1,11 @@
+// Fixture: meta lists of strings (IR 0.6.0) next to a numeric meta list
+piece "Meta lists" {
+  meta { seed: 6, style: ["baroque", "classical"], tags: [study, "two voices"], range: [80, 1200], key: "C major" }
+  tempo 72
+  meter 3/4
+
+  instrument s = synth.sine()
+
+  part up on s { at 0b: seq [E5:1b, D5:1b, C5:1b] }
+  part lo on s { at 0b: seq [C4:1b, G3:1b, C4:1b] }
+}

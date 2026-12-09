@@ -201,13 +201,13 @@ def check_scope(style: object = "baroque", tuning: str = "edo12") -> None:
         )
 
 
-def _style_meta(style: object) -> dict[str, str]:
-    """`meta.style` of a generated piece. IR meta holds one string, so several declared tags
-    (all common-practice tags, `check_scope` ensures it) are written as `common_practice`."""
+def _style_meta(style: object) -> dict[str, str | list[str]]:
+    """`meta.style` of a generated piece: one tag as a string, several (all common-practice
+    tags, `check_scope` ensures it) as a sorted list of tags (IR 0.6.0)."""
     tags = style_tags(style)
     if not tags:
         return {}
-    return {"style": next(iter(tags)) if len(tags) == 1 else "common_practice"}
+    return {"style": next(iter(tags)) if len(tags) == 1 else sorted(tags)}
 
 
 def _key(key: str | Key) -> Key:

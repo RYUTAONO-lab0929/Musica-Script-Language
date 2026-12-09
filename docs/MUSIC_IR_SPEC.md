@@ -1,9 +1,9 @@
-# Music IR Specification — schema 0.5.0
+# Music IR Specification — schema 0.6.0
 
 Implementation: [`src/musicascript/ir/models.py`](../src/musicascript/ir/models.py) (Pydantic v2, `extra="forbid"`, frozen).
-JSON Schema: [`schemas/music-ir-0.5.0.json`](../schemas/music-ir-0.5.0.json), generated from `MusicIR.model_json_schema()` by
+JSON Schema: [`schemas/music-ir-0.6.0.json`](../schemas/music-ir-0.6.0.json), generated from `MusicIR.model_json_schema()` by
 [`ir/schema.py`](../src/musicascript/ir/schema.py) (sorted keys, 2-space indent, plus `$schema` = JSON Schema 2020-12 and
-`x-schema-version`). Regenerate with `uv run musica schema -o schemas/music-ir-0.5.0.json`; `musica schema` without `-o`
+`x-schema-version`). Regenerate with `uv run musica schema -o schemas/music-ir-0.6.0.json`; `musica schema` without `-o`
 prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file differs from the generated schema.
 
 ## Principles
@@ -22,7 +22,7 @@ prints it. `tests/test_ir_tooling.py` and a CI step fail if the committed file d
 | Field | Type | Notes |
 |---|---|---|
 | `schema_version` | str | semver of this schema |
-| `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself |
+| `title`, `seed`, `meta` | | `seed` drives every stochastic device; it is the seed the compiler used for `choose(...)` (source `meta { seed }` or the `--seed` option), so the IR records how to reproduce itself. `meta` maps a key to a number, a string, a list of numbers or (0.6.0) a list of strings, e.g. `style: ["baroque", "classical"]`; a list never mixes numbers and strings |
 | `duration` | float s | 0 < d ≤ 3600 |
 | `channels` | int 1–16 | output channel count |
 | `speakers` | `SpeakerLayout` \| null | 0.3.0: loudspeaker layout, one speaker per output channel (see Spatial) |
@@ -266,12 +266,15 @@ the name; the schema itself does not cap `name`, so IR from other producers is n
   runtime played the asset of an audio event — the standalone renderer sounded the track instrument at
   220 Hz instead; from 0.4.0 the asset plays), `0.4.0 → 0.5.0` (additive: `MusicIR.form` and
   `NoteEvent.params` are new optional fields with empty defaults, so only the version string changes; any older
-  document that already has `form` or a note with `params` is rejected) and the terminal `0.5.0` identity. Versions newer than the build,
+  document that already has `form` or a note with `params` is rejected), `0.5.0 → 0.6.0` (`MusicIR.meta` values may
+  also be lists of strings; every 0.5.0 document is valid, so only the version string changes; any older document whose
+  meta already holds a list with a string item is rejected) and the terminal `0.6.0` identity. Versions newer than the build,
   unknown versions, missing/non-string `schema_version`, non-object input and broken or cyclic chains raise
   `MigrationError`.
 - Fixtures: [`tests/fixtures/ir/`](../tests/fixtures/ir/) stores frozen 0.1.0 documents (`hello`, `tone_only`,
   `azimuth_8ch`, `ratio_tuning`), 0.2.0 `param_control`, 0.3.0 `spatial_ring`, 0.4.0 `audio_material`
-  (placeholder asset ids; the render test supplies synthetic material for them) and 0.5.0 `form_and_chance` (sources and regeneration commands in its
+  (placeholder asset ids; the render test supplies synthetic material for them), 0.5.0 `form_and_chance` and 0.6.0
+  `meta_lists` (sources and regeneration commands in its
   README). Tests load every fixture through `load_ir`, check round-trip equality (for older-version files: equality with the migrated
   document), check that no string looks like a filesystem path, and render each with the
   standalone runtime at 22050 Hz, requiring non-silent output within -1 dBFS. On a schema change keep the old fixtures
@@ -279,6 +282,8 @@ the name; the schema itself does not cap `name`, so IR from other producers is n
 
 ## Version history
 
+- 0.6.0: `MusicIR.meta` values may be lists of strings (issue #111: the compiler used to drop the strings of a
+  meta list, so `style: ["baroque"]` arrived as `[]`). `schemas/music-ir-0.5.0.json` is kept.
 - 0.5.0: `MusicIR.form` (`SectionSpan`) and `NoteEvent.params` (language v0.2). `schemas/music-ir-0.4.0.json` is kept.
 - 0.4.0: audio material: `AudioEvent.length`, `slice` (`AudioSlice`), `reverse`, `loop`, `loop_xfade`,
   `stretch`, `pitch`, `gain_db`, `fade_in`, `fade_out`, `fade_shape`; `asset` restricted to id characters.

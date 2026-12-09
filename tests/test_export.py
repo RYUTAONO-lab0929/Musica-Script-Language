@@ -998,7 +998,9 @@ def test_mei_exports_notes_below_c0_and_above_octave_9(
     assert check_mei(data) == []
     # one IR note (possibly written as tied pieces), all in that octave
     assert {n.get("oct") for n in ET.fromstring(data).iter(f"{{{MEI_NS}}}note")} == {octave}
-    # the self-check only reads the output: the bytes are the pre-#107 writer's
+    # the self-check only reads the output: the bytes are the pre-#107 writer's (which wrote
+    # Music IR 0.5.0 into the header comment; later schema bumps change only that string)
+    data = data.replace(f"Music IR {ir.schema_version};".encode(), b"Music IR 0.5.0;")
     assert hashlib.sha256(data).hexdigest() == base_sha
 
 

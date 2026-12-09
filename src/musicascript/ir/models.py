@@ -10,6 +10,7 @@ Design rules (see docs/MUSIC_IR_SPEC.md):
   reverse, crossfaded looping, varispeed, time-stretch, pitch-shift, gain and fades.
 - Form is recorded next to time: `MusicIR.form` lists the played section instances (0.5.0),
   and a note may carry an open map of named per-note parameters (`NoteEvent.params`, 0.5.0).
+- `MusicIR.meta` values may also be lists of strings (0.6.0), e.g. several style tags.
 """
 
 from __future__ import annotations
@@ -20,9 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..echo import shorten
 
-SCHEMA_VERSION = "0.5.0"
+SCHEMA_VERSION = "0.6.0"
 
 ParamValue = float | str | list[float]
+# 0.6.0: a meta value may also be a list of strings (e.g. `style: ["baroque", "serial"]`).
+# Device and note parameters keep `ParamValue`; only `MusicIR.meta` widens.
+MetaValue = float | str | list[float] | list[str]
 
 
 class _Strict(BaseModel):
@@ -350,7 +354,7 @@ class MusicIR(_Strict):
     tracks: list[Track]
     speakers: SpeakerLayout | None = None  # 0.3.0: null = legacy pan / equal-ring panning
     form: list[SectionSpan] = []  # 0.5.0: section instances in time order (empty = no form)
-    meta: dict[str, ParamValue] = {}
+    meta: dict[str, MetaValue] = {}  # 0.6.0: also list[str]
     provenance: Provenance
 
     @model_validator(mode="after")

@@ -121,12 +121,29 @@ def _v040_to_v050(data: RawIR) -> RawIR:
     return data
 
 
+def _v050_to_v060(data: RawIR) -> RawIR:
+    """0.5.0 -> 0.6.0 widens `MusicIR.meta` values to also allow lists of strings (e.g.
+    `style: ["baroque", "serial"]`; before, the compiler dropped the strings of a meta list).
+    Every 0.5.0 document is a valid 0.6.0 document, so only the version string changes.
+    Every older document passes through this step too, so one whose meta already holds a
+    list with a string item is rejected here."""
+    meta = data.get("meta")
+    for k, v in meta.items() if isinstance(meta, dict) else []:
+        if isinstance(v, list) and any(isinstance(x, str) for x in v):
+            raise MigrationError(
+                f"schemas before 0.6.0 have no string lists in MusicIR.meta "
+                f"(key {shorten(repr(k))})"
+            )
+    return data
+
+
 MIGRATIONS: dict[str, Migration] = {
     "0.1.0": Migration("0.2.0", _v010_to_v020),
     "0.2.0": Migration("0.3.0", _v020_to_v030),
     "0.3.0": Migration("0.4.0", _v030_to_v040),
     "0.4.0": Migration("0.5.0", _v040_to_v050),
-    "0.5.0": Migration("0.5.0", _identity),
+    "0.5.0": Migration("0.6.0", _v050_to_v060),
+    "0.6.0": Migration("0.6.0", _identity),
 }
 
 

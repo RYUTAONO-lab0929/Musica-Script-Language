@@ -1,0 +1,187 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "MusicaScript",
+  "scopeName": "source.musicascript",
+  "fileTypes": ["msc"],
+  "comment": "MusicaScript v0.2. Keyword, unit and built-in lists follow src/musicascript/lang/grammar.lark, lang/stdlib.py, lang/compiler.py and ir/models.py; tests/test_textmate_grammar.py fails when they drift apart.",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#speaker-layout" },
+    { "include": "#interpolation" },
+    { "include": "#pitch" },
+    { "include": "#quantity" },
+    { "include": "#number" },
+    { "include": "#keyword" },
+    { "include": "#device" },
+    { "include": "#builtin" },
+    { "include": "#control" },
+    { "include": "#reference" },
+    { "include": "#key" },
+    { "include": "#operator" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "(//).*$",
+      "name": "comment.line.double-slash.musicascript",
+      "captures": { "1": { "name": "punctuation.definition.comment.musicascript" } }
+    },
+    "string": {
+      "comment": "JSON strings, as decoded by lang/parser.py _decode_string; a string never spans lines",
+      "begin": "\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.musicascript" } },
+      "end": "(\")|$",
+      "endCaptures": { "1": { "name": "punctuation.definition.string.end.musicascript" } },
+      "name": "string.quoted.double.musicascript",
+      "patterns": [
+        {
+          "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})",
+          "name": "constant.character.escape.musicascript"
+        },
+        {
+          "comment": "any other escape is MS003",
+          "match": "\\\\.?",
+          "name": "invalid.illegal.escape.musicascript"
+        }
+      ]
+    },
+    "speaker-layout": {
+      "comment": "ir/models.py SPEAKER_PRESETS",
+      "match": "(?<![A-Za-z0-9_.])(speakers)\\s+(stereo|ring8)(?![A-Za-z0-9_.])",
+      "captures": {
+        "1": { "name": "keyword.other.declaration.musicascript" },
+        "2": { "name": "support.constant.speaker-layout.musicascript" }
+      }
+    },
+    "interpolation": {
+      "comment": "curve interpolations accepted by lang/compiler.py (MS281 otherwise)",
+      "match": "(?<![A-Za-z0-9_.])(interp)\\s+(linear|exp|step|smooth)(?![A-Za-z0-9_.])",
+      "captures": {
+        "1": { "name": "keyword.other.musicascript" },
+        "2": { "name": "support.constant.interpolation.musicascript" }
+      }
+    },
+    "pitch": {
+      "patterns": [
+        {
+          "comment": "grammar.lark NOTE_NAME with an optional CENTS offset (microtonal), e.g. C4, F#3, Bb-1, Cx4, A4+31c, E4 -14c",
+          "match": "(?<![A-Za-z0-9_.])([A-G](?:bb|x|#|b)?-?[0-9])(?:\\s*([+-][0-9]+(?:\\.[0-9]+)?c)\\b)?",
+          "captures": {
+            "1": { "name": "constant.other.pitch.note.musicascript" },
+            "2": { "name": "constant.other.pitch.cents.musicascript" }
+          }
+        },
+        {
+          "comment": "scale degree of the active tuning with optional cents, e.g. ^0, ^-1, ^4+50c",
+          "match": "(\\^)\\s*([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+))(?:\\s*([+-][0-9]+(?:\\.[0-9]+)?c)\\b)?",
+          "captures": {
+            "1": { "name": "keyword.operator.degree.musicascript" },
+            "2": { "name": "constant.other.pitch.degree.musicascript" },
+            "3": { "name": "constant.other.pitch.cents.musicascript" }
+          }
+        }
+      ]
+    },
+    "quantity": {
+      "comment": "grammar.lark NUM directly followed by a UNIT, e.g. 1b, 250ms, 440hz, 2kHz, -3dB, 7st, -14c, 50%",
+      "match": "(?<![A-Za-z0-9_.])([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+))(ms|kHz|hz|Hz|dB|db|st|s|b|c|%)(?![A-Za-z0-9_])",
+      "captures": {
+        "1": { "name": "constant.numeric.musicascript" },
+        "2": { "name": "keyword.other.unit.musicascript" }
+      }
+    },
+    "number": {
+      "match": "(?<![A-Za-z0-9_.])[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?![A-Za-z0-9_])",
+      "name": "constant.numeric.musicascript"
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_.])(?:if|then|else|repeat|every|from|at|over)(?![A-Za-z0-9_.])",
+          "name": "keyword.control.musicascript"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])(?:piece|meta|tempo|meter|tuning|length|channels|speakers|let|instrument|bus|part|on|def|section|form)(?![A-Za-z0-9_.])",
+          "name": "keyword.other.declaration.musicascript"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_.])(?:seq|chord|rest|tone|curve|interp|vel)(?![A-Za-z0-9_.])",
+          "name": "keyword.other.musicascript"
+        }
+      ]
+    },
+    "device": {
+      "patterns": [
+        {
+          "comment": "lang/stdlib.py DEVICES",
+          "match": "(?<![A-Za-z0-9_.])(?:synth\\.(?:sine|additive|subtractive|fm|noise|granular|pluck)|sampler|fx\\.(?:reverb|delay|gain|lowpass|highpass|saturate))(?![A-Za-z0-9_.])",
+          "name": "support.function.device.musicascript"
+        },
+        {
+          "comment": "plugin devices, typed by the local Asset Registry",
+          "match": "(?<![A-Za-z0-9_.])plugin(?:\\.[A-Za-z_][A-Za-z0-9_]*)+",
+          "name": "support.function.plugin.musicascript"
+        }
+      ]
+    },
+    "builtin": {
+      "patterns": [
+        {
+          "comment": "lang/compiler.py BUILTIN_FUNCTIONS (stdlib.py FUNCTIONS, choose, audio)",
+          "match": "(?<![A-Za-z0-9_.])(?:transpose|retrograde|invert|augment|concat|loop|choose|audio)(?=\\s*\\()",
+          "name": "support.function.builtin.musicascript"
+        },
+        {
+          "comment": "tunings accepted by lang/compiler.py _tuning",
+          "match": "(?<![A-Za-z0-9_.])(?:edo|ratios|cents)(?=\\s*\\()",
+          "name": "support.function.tuning.musicascript"
+        }
+      ]
+    },
+    "control": {
+      "comment": "lang/stdlib.py TRACK_CONTROLS, in a part's control statement",
+      "match": "(?<![A-Za-z0-9_.])(?:gain|pan|azimuth|elevation|distance)(?=\\s*:)",
+      "name": "support.variable.control.musicascript"
+    },
+    "reference": {
+      "comment": "@name: the expression bound by let, used as a value",
+      "match": "(@)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.operator.reference.musicascript" },
+        "2": { "name": "variable.other.reference.musicascript" }
+      }
+    },
+    "key": {
+      "patterns": [
+        {
+          "comment": "<effect>.<param> or <instrument>.<param> control target",
+          "match": "(?<![A-Za-z0-9_.])[a-z_][a-z0-9_]*(?:\\.[a-z_][a-z0-9_]*)+(?=\\s*:)",
+          "name": "variable.other.property.musicascript"
+        },
+        {
+          "comment": "a named argument, meta key, per-note parameter or control name",
+          "match": "(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?=\\s*:)",
+          "name": "variable.parameter.musicascript"
+        }
+      ]
+    },
+    "operator": {
+      "patterns": [
+        { "match": "->", "name": "keyword.operator.arrow.musicascript" },
+        { "match": "<=|>=|==|!=|<|>", "name": "keyword.operator.comparison.musicascript" },
+        { "match": "=", "name": "keyword.operator.assignment.musicascript" },
+        { "match": "\\|", "name": "keyword.operator.chain.musicascript" },
+        { "match": "[-+*/]", "name": "keyword.operator.arithmetic.musicascript" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        { "match": "[()\\[\\]{}]", "name": "punctuation.section.bracket.musicascript" },
+        { "match": ",", "name": "punctuation.separator.comma.musicascript" },
+        { "match": ";", "name": "punctuation.separator.semicolon.musicascript" },
+        { "match": ":", "name": "punctuation.separator.colon.musicascript" }
+      ]
+    }
+  }
+}

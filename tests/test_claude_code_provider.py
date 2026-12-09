@@ -52,8 +52,12 @@ def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/usr/bin:/bin")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("LANG", "en_US.UTF-8")
+    monkeypatch.setenv("USER", "tester")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-oauth-token")
-    # server-side values the CLI must not see
+    # server-side values the CLI must not see; the API credentials would switch the CLI to
+    # paid API billing instead of the user's Claude plan
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-fake-api-key")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "fake-bearer-token")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-fake-openai")
     monkeypatch.setenv("MUSICASCRIPT_HOME", str(tmp_path / "msc"))
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
@@ -84,8 +88,13 @@ def test_environment_is_allow_listed(fake_claude: Path, tmp_path: Path) -> None:
     assert env["HOME"] == str(tmp_path / "home")
     assert env["LANG"] == "en_US.UTF-8"
     assert env["PATH"].startswith(str(tmp_path / "bin"))
+    assert env["USER"] == "tester"
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "fake-oauth-token"
+    assert "ANTHROPIC_API_KEY" not in CLAUDE_CLI_ENV
+    assert "ANTHROPIC_AUTH_TOKEN" not in CLAUDE_CLI_ENV
     for dropped in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
         "OPENAI_API_KEY",
         "MUSICASCRIPT_HOME",
         "CLAUDE_CODE_ENTRYPOINT",

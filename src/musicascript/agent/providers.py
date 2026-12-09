@@ -34,12 +34,16 @@ class Provider(Protocol):
 # CLAUDE_CODE_* variables) is dropped.
 # - PATH: the CLI is a Node script that starts `node` from PATH.
 # - HOME: where the CLI finds its login and config (~/.claude.json, ~/.claude/).
+# - USER: the account name; the CLI's macOS Keychain lookup of its login may use it.
 # - LANG: text encoding of stdin/stdout.
-# - ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / CLAUDE_CODE_OAUTH_TOKEN: the CLI's documented
-#   non-interactive authentication methods; without them a user who authenticates that way
-#   (CI, a `claude setup-token` token) could not use the provider at all.
+# - CLAUDE_CODE_OAUTH_TOKEN: the subscription login token (`claude setup-token`) for machines
+#   without an interactive login.
 # - CLAUDE_CONFIG_DIR: a relocated config/credentials directory, the same role as HOME.
-# Not passed: proxy and CA variables (HTTPS_PROXY, NODE_EXTRA_CA_CERTS) and cloud-provider
+# Deliberately not passed: ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN. In `-p` mode the CLI
+# uses an API key from the environment whenever one is set, so a key in the server's env
+# would silently switch claude-code to paid API billing instead of the user's Claude plan.
+# Paid API use has its own explicit opt-in: `musica serve --allow-provider anthropic`.
+# Also not passed: proxy and CA variables (HTTPS_PROXY, NODE_EXTRA_CA_CERTS) and cloud-provider
 # switches (CLAUDE_CODE_USE_BEDROCK / _VERTEX and their credentials); those setups are not
 # supported by this provider. Limitations: the CLI still reads its user-level files under HOME
 # (it needs the login there), managed (enterprise policy) settings cannot be skipped, and
@@ -47,9 +51,8 @@ class Provider(Protocol):
 CLAUDE_CLI_ENV = (
     "PATH",
     "HOME",
+    "USER",
     "LANG",
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CONFIG_DIR",
 )

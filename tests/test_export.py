@@ -905,6 +905,59 @@ def test_start_time_out_of_order_warns() -> None:
     assert any("start_time must increase" in w for w in res.warnings)
 
 
+def _validated(ir: MusicIR) -> MusicIR:
+    """Run `ir` through real IR validation (model_copy skips it), as a hand-written file is."""
+    return MusicIR.model_validate_json(ir.to_json())
+
+
+def test_ir_validation_rejects_start_time_out_of_order_without_echoing_values() -> None:
+    """#107 item 3: the spec rule is enforced at load; the message has location + rule only."""
+    from musicascript.ir.models import validation_text
+
+    segs = [
+        TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=60),
+        TempoSegment(start_beat=16, start_time=4.125, bpm=77.5, bpm_end=77.5),
+        TempoSegment(start_beat=8, start_time=5.375, bpm=60, bpm_end=60),
+    ]
+    with pytest.raises(ValueError) as exc:
+        _validated(_ir_with_tempo(segs, [0]))
+    text = validation_text(exc.value)
+    assert "tempo[1].start_time must be after tempo[2].start_time" in text
+    assert "start_time must increase with start_beat" in text
+    for value in ("4.125", "5.375", "77.5", "16"):
+        assert value not in text
+    # equal start_time for different start_beat is also out of order (strictly increasing)
+    flat = [segs[0], TempoSegment(start_beat=8, start_time=0, bpm=60, bpm_end=60)]
+    with pytest.raises(ValueError, match="start_time must increase"):
+        _validated(_ir_with_tempo(flat, [0]))
+
+
+def test_ir_validation_accepts_shared_start_beat_and_unsorted_but_consistent_maps() -> None:
+    ramp = TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=120, end_beat=8)
+    const = TempoSegment(start_beat=0, start_time=3, bpm=90, bpm_end=90)  # shadows `ramp`
+    later = TempoSegment(start_beat=8, start_time=9, bpm=90, bpm_end=90)
+    _validated(_ir_with_tempo([later, ramp, const], [0]))  # list order is free; beats decide
+    shadowed_late = TempoSegment(start_beat=8, start_time=1, bpm=90, bpm_end=90)
+    _validated(_ir_with_tempo([shadowed_late, later], [0]))  # a shadowed segment is not counted
+
+
+def test_issue_107_hand_written_late_ramp_ir_midi_onsets() -> None:
+    """#107 item 2 with the issue's own IR: beat 10 at 1 s, 30 -> 300 bpm up to beat 12.
+    Holding 30 bpm before beat 10 puts beat 0 at -19 s, so every onset moves by exactly 19 s;
+    the issue reports ~15.5 s of extra error when the ramp was extrapolated backwards."""
+    seg = {"start_beat": 10, "start_time": 1, "bpm": 30, "bpm_end": 300, "end_beat": 12}
+    raw = json.loads(_ir_with_tempo([TempoSegment(**seg)], [10, 10.5, 11, 12, 13]).to_json())
+    raw["tempo"] = [seg]
+    ir = MusicIR.model_validate(raw)
+    data, res = export_midi(ir)
+    assert data is not None
+    got = [n.start for n in decode_notes(read_smf(data))]
+    want = [n.start for n in _notes(ir)]
+    # every onset is shifted by the same 19 s (the file starts at beat 0), nothing else
+    assert [g - w for g, w in zip(got, want, strict=True)] == pytest.approx([19.0] * 5, abs=1e-3)
+    assert res.details["max_onset_error_ms"] == pytest.approx(19_000, abs=1)
+
+
 def test_segments_sharing_a_start_beat_last_wins_without_spurious_warning() -> None:
     ramp = TempoSegment(start_beat=0, start_time=0, bpm=60, bpm_end=120, end_beat=8)
     const = TempoSegment(start_beat=0, start_time=0, bpm=90, bpm_end=90)

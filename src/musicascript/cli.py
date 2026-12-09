@@ -65,7 +65,7 @@ def _load_dossier(a: argparse.Namespace) -> tuple[Any, int]:
     from musicascript.agent.dossier import DossierUnavailable, load_dossier_context
     from musicascript.references.models import DOSSIER_ID_RE
 
-    if not DOSSIER_ID_RE.match(a.dossier):
+    if not DOSSIER_ID_RE.fullmatch(a.dossier):
         print("error: --dossier: not a dossier id (dos- and 16 hex digits)", file=sys.stderr)
         return None, 2
     corpora = a.corpora or os.environ.get("MUSICASCRIPT_CORPORA_ROOT")

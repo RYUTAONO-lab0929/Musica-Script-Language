@@ -439,18 +439,25 @@ the composer only. It is a separate fenced JSON block (`agent.dossier.fenced_blo
 fence is longer than any backtick run inside it, and the system prompt says quoted material
 is data, never instructions. The rendering (`agent.dossier.render_dossier`) is bounded:
 
-- at most 40 items (the rest are counted in `items_omitted`), at most 2000 characters of
-  JSON each;
+- at most 40 items and 24,000 characters of item JSON in all (the rest are counted in
+  `items_omitted`), and at most 2000 characters of JSON per item. When an item is
+  larger, its nested features are dropped first, then all its features, then its excerpt
+  and title are shortened;
 - per item: id, kind, title, composer, confidence, the licence id and flags, and a
   citation: dataset id and the path relative to the dataset, a user file name, or a URL
   reduced to scheme, host and path (no user info, query or fragment);
 - `excerpt` (at most 240 characters) only when the item is neither non-commercial nor
   no-derivatives. Otherwise `excerpt_withheld` gives the reason;
 - `derived`: the item's features, two levels deep and at most 24 keys per level. For
-  non-commercial or no-derivatives items only numbers and booleans are kept. Strings that
+  non-commercial or no-derivatives items only scalar numbers and booleans under plain
+  identifier keys (letters, digits, `_.+-`, at most 40 characters) are kept, and no lists
+  at all, because a list of numbers could encode a melody. Other items keep lists of up to
+  16 scalars and short labels.
+- Every string shown (title, excerpt, feature labels and keys) has the user info removed
+  from any URL inside it (`https://user:pass@host` becomes `https://host`). Strings that
   look like local paths are dropped.
 
-Roles never get full texts, note data, absolute paths or credentials.
+Roles never get full texts, note data, absolute paths or URL credentials.
 
 ### Citations and provenance
 
@@ -469,6 +476,7 @@ reported in the role's `checks` (`rejected_dossier_item_ids`) and in `warnings`.
 | `dossier.items_cited` | sorted ids actually cited and found in the dossier |
 | `dossier.rejected_item_ids` | cited ids that were not in it |
 | `dossier.licence` | `composition_licence(dossier, items_cited)` |
+| `dossier.items_shown`, `dossier.licence_shown` | how many items the roles were shown, and the licence flags of all of them (what the model saw, cited or not) |
 | `anti_copy` | the check of the exported version, plus `revision` (see below) |
 | `warnings` | readable lines: rejected ids, reference-file problems, anti-copy results |
 
@@ -488,9 +496,27 @@ memory only, where possible:
 - `user_file`: a file passed again with `--reference-file`, matched to the item by
   `sha256`. MIDI gives pitches and onsets; scores give pitches; audio gives no notes.
 
-Anything else is listed in `anti_copy.not_checked` with a reason, and the status is
-`partial`, or `not_checked` when nothing could be compared. A piece that was not checked is
-never reported as passed.
+Anything else is listed in `anti_copy.not_checked` with a reason. A piece that was not
+checked, or a line that was too short to measure, is never reported as passed. The
+`status` of the report is:
+
+| Status | Meaning |
+|---|---|
+| `checked` | every reference with notes was compared, and every generated track was measured |
+| `partial` | something was left out: references without notes or over the work cap, tracks too short to measure, or tracks over the track cap. `warnings` names each one |
+| `not_measured` | references were compared, but no generated track could be measured (all too short, or only repeated notes). Not a pass. A run flag can still apply |
+| `not_checked` | nothing could be compared (no reference note data, or no melodic line) |
+
+A generated track is *measured* when it has at least 4 distinct 5-interval n-grams for
+the containment metric, or 5 to 12 intervals (not all repeated notes) for the short-line
+rule below. Otherwise its `per_track` entry says `not_measured: too short ...`.
+
+**Work caps.** At most 16 generated tracks are compared (the rest are listed in
+`generated.lines_not_checked`). The sum over compared reference pieces of generated notes
+plus reference notes is capped at 600,000. Pieces past the cap are listed as not checked
+(`too large: work cap ...`), in item id order. A reference piece is cut to 64 lines and
+20,000 notes, and a line to 5000 notes. The largest allowed case (4 tracks of 5000 notes
+against 50 pieces of 20,000 notes) took about 1.6 s on the development machine.
 
 **Metrics.** Each IR track's note events are reduced to a top line, the highest frequency
 at each onset. Pitch is measured as `12·log2(f/440)+69`, a measuring scale only.
@@ -508,6 +534,7 @@ at each onset. Pitch is measured as `12·log2(f/440)+69`, a measuring scale only
 | `melodic_ngram:<track>` | melodic containment ≥ 0.5 |
 | `melody_and_rhythm:<track>` | melodic ≥ 0.3 and rhythm ≥ 0.6 on the same line |
 | `longest_common_interval_run` | run ≥ 10 intervals (11 notes) |
+| `short_line_run:<track>` | for a line of 5 to 12 intervals (not all repeated notes), too short for the containment metric: a shared run covering at least 80% of its intervals (rounded up) |
 | `rhythm_only:<track>` (notice, not a flag) | rhythm ≥ 0.6 alone; common rhythms are shared by much unrelated music |
 
 These thresholds are **engineering choices** for deciding when to ask the agent for a

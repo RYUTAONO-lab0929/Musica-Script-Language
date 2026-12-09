@@ -16,6 +16,7 @@ Nothing here calls an LLM.
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -38,8 +39,11 @@ MAX_ITEMS_SHOWN = 40
 MAX_EXCERPT_SHOWN = 240
 MAX_FEATURE_KEYS = 24
 MAX_FEATURE_DEPTH = 2
+MAX_LIST = 16  # scalars kept per list (open-licence items only)
 MAX_STRING = 80
-MAX_ITEM_JSON = 2000  # characters of JSON per rendered item; larger features are dropped
+MAX_CITATION = 200  # characters of a dataset path or URL
+MAX_ITEM_JSON = 2000  # characters of JSON per rendered item (enforced, see render_item)
+MAX_VIEW_JSON = 24_000  # characters of JSON for all rendered items together
 
 DOSSIER_ROLES = frozenset({"historian", "composer"})
 
@@ -48,6 +52,11 @@ DATA_NOTE = (
     "references inform principles (style, proportions, statistics); never copy melodies, "
     "rhythms or text from them."
 )
+
+# user info in any URL-like token (`scheme://user:pass@host`)
+_USERINFO_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@?#]*@")
+# feature keys kept for non-commercial / no-derivatives items: short, plain identifiers
+_SAFE_KEY_RE = re.compile(r"[A-Za-z0-9_.+-]{1,40}")
 
 
 class DossierUnavailable(ValueError):
@@ -65,6 +74,15 @@ def _no_excerpt(it: ReferenceItem) -> str | None:
     return None
 
 
+def scrub(text: str) -> str:
+    """`text` without user info (credentials) in any URL inside it."""
+    return _USERINFO_RE.sub(r"\1", text)
+
+
+def _cut(s: str, n: int) -> str:
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
 def _safe_url(url: str) -> str:
     """Scheme, host (without user info) and path only: no credentials, query or fragment."""
     u = urllib.parse.urlsplit(url)
@@ -79,23 +97,33 @@ def citation(it: ReferenceItem) -> dict[str, Any]:
     if isinstance(src, DatasetSource):
         d: dict[str, Any] = {"dataset": src.dataset}
         if src.path is not None:
-            d["path"] = src.path  # relative to the dataset root (validated by the model)
+            # relative to the dataset root (validated by the model)
+            d["path"] = _cut(src.path, MAX_CITATION)
         return d
     if isinstance(src, UrlSource):
-        return {"url": _safe_url(src.url), "retrieved_at": it.retrieved_at.date().isoformat()}
+        return {
+            "url": _cut(_safe_url(src.url), MAX_CITATION),
+            "retrieved_at": it.retrieved_at.date().isoformat(),
+        }
     assert isinstance(src, UserSource)
     return {"user_file": src.filename}
 
 
-def _short(s: str) -> str | None:
+def _short(s: str, n: int = MAX_STRING) -> str | None:
+    s = scrub(s)
     if looks_like_local_path(s):
         return None
-    return s if len(s) <= MAX_STRING else s[: MAX_STRING - 1] + "…"
+    return _cut(s, n)
 
 
 def bounded_features(value: Any, numbers_only: bool, depth: int = 0) -> Any:
     """Derived numbers (and, unless `numbers_only`, short labels), at most two levels deep
-    and `MAX_FEATURE_KEYS` keys per level. Lists keep scalars only (at most 16)."""
+    and `MAX_FEATURE_KEYS` keys per level.
+
+    `numbers_only` (non-commercial / no-derivatives items) keeps scalar summary values
+    only: numbers and booleans under plain identifier keys, and no lists at all (a list of
+    numbers could encode a melody). Otherwise lists keep up to `MAX_LIST` scalars and
+    strings are shortened, with URL credentials and local paths removed."""
     if isinstance(value, bool) or isinstance(value, int | float):
         return value
     if isinstance(value, str):
@@ -105,25 +133,35 @@ def bounded_features(value: Any, numbers_only: bool, depth: int = 0) -> Any:
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k in list(value)[:MAX_FEATURE_KEYS]:
-            key = _short(str(k))
+            key = str(k) if _SAFE_KEY_RE.fullmatch(str(k)) else None
+            if key is None and not numbers_only:
+                key = _short(str(k), 40)
+            if key is None:
+                continue
             v = bounded_features(value[k], numbers_only, depth + 1)
-            if key is not None and v not in (None, {}, []):
+            if v not in (None, {}, []):
                 out[key] = v
         return out
-    if isinstance(value, list):
-        vals = [bounded_features(v, numbers_only, depth + 1) for v in value[:16]]
+    if isinstance(value, list) and not numbers_only:
+        vals = [bounded_features(v, numbers_only, depth + 1) for v in value[:MAX_LIST]]
         return [v for v in vals if v is not None and not isinstance(v, dict | list)]
     return None
 
 
+def _size(d: dict[str, Any]) -> int:
+    return len(json.dumps(d, ensure_ascii=False, sort_keys=True))
+
+
 def render_item(it: ReferenceItem) -> dict[str, Any]:
+    """One item's view, at most `MAX_ITEM_JSON` characters of JSON: when it is larger,
+    nested features, then all features are dropped, then the texts are shortened."""
     withheld = _no_excerpt(it)
     d: dict[str, Any] = {
         "id": it.id,
         "kind": it.kind,
         "citation": citation(it),
         "licence": {
-            "id": it.license.id,
+            "id": _cut(it.license.id, MAX_STRING),
             "non_commercial": it.license.non_commercial,
             "share_alike": it.license.share_alike,
             "no_derivatives": it.license.no_derivatives,
@@ -137,31 +175,45 @@ def render_item(it: ReferenceItem) -> dict[str, Any]:
             if s is not None:
                 d[k] = s
     if it.excerpt:
-        if withheld is None and not looks_like_local_path(it.excerpt):
-            ex = it.excerpt
-            d["excerpt"] = ex if len(ex) <= MAX_EXCERPT_SHOWN else ex[: MAX_EXCERPT_SHOWN - 1] + "…"
+        ex = _short(it.excerpt, MAX_EXCERPT_SHOWN) if withheld is None else None
+        if ex is not None:
+            d["excerpt"] = ex
         else:
             d["excerpt_withheld"] = withheld or "excerpt not shown"
     feats = bounded_features(it.features, numbers_only=withheld is not None)
     if feats:
         d["derived"] = feats
-        if len(json.dumps(d, ensure_ascii=False)) > MAX_ITEM_JSON:
-            # keep only top-level numbers when nested features make the item too large
-            d["derived"] = {k: v for k, v in feats.items() if not isinstance(v, dict | list)}
-            d["derived_truncated"] = True
+    if _size(d) > MAX_ITEM_JSON and "derived" in d:
+        d["derived"] = {k: v for k, v in d["derived"].items() if not isinstance(v, dict | list)}
+        d["derived_truncated"] = True
+    if _size(d) > MAX_ITEM_JSON:
+        d.pop("derived", None)
+    if _size(d) > MAX_ITEM_JSON:
+        for k, n in (("excerpt", 120), ("title", 40), ("composer", 40)):
+            if k in d:
+                d[k] = _cut(d[k], n)
     return d
 
 
 def render_dossier(dossier: Dossier) -> dict[str, Any]:
-    """The bounded, data-only view of a dossier that roles receive."""
+    """The bounded, data-only view of a dossier that roles receive: at most
+    `MAX_ITEMS_SHOWN` items and `MAX_VIEW_JSON` characters of item JSON."""
     items = list(dossier.items)
-    shown = items[:MAX_ITEMS_SHOWN]
+    shown: list[dict[str, Any]] = []
+    total = 0
+    for it in items[:MAX_ITEMS_SHOWN]:
+        r = render_item(it)
+        size = _size(r)
+        if total + size > MAX_VIEW_JSON:
+            break
+        shown.append(r)
+        total += size
     return {
         "dossier_id": dossier.id,
         "content_hash": dossier.content_hash,
         "request": dossier.request.model_dump(mode="json", exclude_none=True),
         "note": DATA_NOTE,
-        "items": [render_item(it) for it in shown],
+        "items": shown,
         "items_total": len(items),
         "items_omitted": len(items) - len(shown),
     }
@@ -184,6 +236,7 @@ class DossierContext:
     references: list[anticopy.ReferencePiece] = field(default_factory=list)
     not_checked: list[dict[str, str]] = field(default_factory=list)
     file_problems: list[str] = field(default_factory=list)
+    _rendering: dict[str, Any] | None = field(default=None, repr=False)
 
     @property
     def id(self) -> str:
@@ -194,7 +247,13 @@ class DossierContext:
         return {it.id for it in self.dossier.items}
 
     def rendering(self) -> dict[str, Any]:
-        return render_dossier(self.dossier)
+        if self._rendering is None:
+            self._rendering = render_dossier(self.dossier)
+        return self._rendering
+
+    @property
+    def shown_ids(self) -> list[str]:
+        return [str(r["id"]) for r in self.rendering()["items"]]
 
     def prompt_block(self) -> str:
         return fenced_block(self.rendering())
@@ -204,14 +263,17 @@ class DossierContext:
 
     def provenance(self, cited: Iterable[str]) -> dict[str, Any]:
         ids = sorted(set(cited) & self.item_ids)
+        shown = self.shown_ids
         return {
             "dossier_id": self.dossier.id,
             "content_hash": self.dossier.content_hash,
             "content_hash_method": "references.models.dossier_content_hash (docs/REFERENCES.md)",
             "items_total": len(self.dossier.items),
-            "items_shown": min(len(self.dossier.items), MAX_ITEMS_SHOWN),
+            "items_shown": len(shown),
             "items_cited": ids,
+            # flags of the cited items, and of everything the model was shown
             "licence": composition_licence(self.dossier, ids).model_dump(mode="json"),
+            "licence_shown": composition_licence(self.dossier, shown).model_dump(mode="json"),
         }
 
 
@@ -235,7 +297,7 @@ def load_dossier_context(
     from musicascript.references.notes import reference_pieces
     from musicascript.references.store import DossierError, ReferenceStore
 
-    if not isinstance(dossier_id, str) or not DOSSIER_ID_RE.match(dossier_id):
+    if not isinstance(dossier_id, str) or not DOSSIER_ID_RE.fullmatch(dossier_id):
         raise DossierUnavailable("not a dossier id (expected dos- and 16 hex digits)")
     store = ReferenceStore(store_root)
     try:

@@ -22,6 +22,9 @@ What is compared (docs/REFERENCES.md, "Anti-copy check"):
   generated music and the reference share (a contiguous common subsequence; a
   non-contiguous one grows with length for any two melodies over a small interval alphabet,
   so it says little about copying). Runs made only of repeated notes are ignored.
+- **Short lines.** A line too short for the containment metric (5 to 12 intervals) is
+  flagged when a shared run covers at least `SHORT_RUN_SHARE` of it. A line that neither
+  metric can measure is reported as *not measured*, never as passed.
 
 The thresholds are engineering choices for asking the agent to revise, **not legal
 guarantees**: passing does not mean a piece is free of infringement, and a flag does not
@@ -47,11 +50,16 @@ RUN_FLAG = 10  # longest common interval run (intervals, i.e. 11 notes) that fla
 COMBINED_RHYTHM = 0.6  # rhythm containment that, together with ...
 COMBINED_MELODIC = 0.3  # ... this melodic containment on the same line, flags
 RHYTHM_NOTICE = 0.6  # rhythm containment reported as a notice (never a flag on its own)
+SHORT_LINE_MIN = 5  # a line needs at least this many intervals (not all repeats) ...
+SHORT_LINE_MAX = 12  # ... and at most this many for the length-relative run rule
+SHORT_RUN_SHARE = 0.8  # a shared run covering this share of a short line flags it
 
 MAX_LINE_NOTES = 5000  # notes per line (generated or reference); longer lines are cut
 MAX_REF_LINES = 64  # lines per reference piece
 MAX_REF_NOTES = 20_000  # notes per reference piece, all lines together
 ONSET_DECIMALS = 4  # onsets closer than 0.1 ms count as one onset
+MAX_GEN_LINES = 16  # generated tracks compared; further tracks are reported as not checked
+MAX_WORK = 600_000  # sum over compared pieces of (generated + reference notes)
 
 THRESHOLDS: dict[str, Any] = {
     "melodic_ngram_n": MELODIC_N,
@@ -62,6 +70,8 @@ THRESHOLDS: dict[str, Any] = {
     "combined_rhythm_containment": COMBINED_RHYTHM,
     "combined_melodic_containment": COMBINED_MELODIC,
     "rhythm_only_notice": RHYTHM_NOTICE,
+    "short_line_intervals": [SHORT_LINE_MIN, SHORT_LINE_MAX],
+    "short_line_run_share_flag": SHORT_RUN_SHARE,
     "interval_quantum_semitones": 0.5,
     "ioi_ratio_quantum_log2": 0.25,
     "note": "engineering choices for requesting a revision, not legal guarantees",
@@ -247,13 +257,27 @@ def _compare(gen: list[tuple[str, NoteLine]], ref: ReferencePiece) -> dict[str, 
         if rhythm_available:
             g_rh = ioi_ratios(line)
             rh = containment(_ngrams(g_rh, RHYTHM_N), ref_rh_set) if g_rh is not None else None
-        per_line.append(
-            {
-                "track": track,
-                "melodic_ngram_containment": _round(mel),
-                "rhythm_ngram_containment": _round(rh),
-            }
-        )
+        d: dict[str, Any] = {
+            "track": track,
+            "intervals": len(iv),
+            "melodic_ngram_containment": _round(mel),
+            "rhythm_ngram_containment": _round(rh),
+        }
+        short = SHORT_LINE_MIN <= len(iv) <= SHORT_LINE_MAX and any(iv)
+        if short:
+            # length-relative rule for lines too short for n-gram containment
+            srun = longest_common_run([iv], ref_iv)
+            d["short_line_run"] = srun
+            if srun >= math.ceil(SHORT_RUN_SHARE * len(iv)):
+                flags.append(f"short_line_run:{track}")
+        d["measured"] = mel is not None or short
+        if not d["measured"]:
+            d["not_measured"] = (
+                "too short: fewer than "
+                f"{MIN_NGRAMS} distinct {MELODIC_N}-interval n-grams and fewer than "
+                f"{SHORT_LINE_MIN} intervals that are not all repeated notes"
+            )
+        per_line.append(d)
         if mel is not None and mel >= MELODIC_FLAG:
             flags.append(f"melodic_ngram:{track}")
         elif (
@@ -270,9 +294,11 @@ def _compare(gen: list[tuple[str, NoteLine]], ref: ReferencePiece) -> dict[str, 
         vals = [d[key] for d in per_line if d[key] is not None]
         return max(vals) if vals else None
 
+    measured = [d["track"] for d in per_line if d["measured"]]
     return {
         "item_id": ref.item_id,
-        "status": "checked",
+        # "not_measured": no generated track could be measured (a run flag may still apply)
+        "status": "checked" if measured else "not_measured",
         "reference_lines": len(kept),
         "reference_notes": sum(len(ln.pitches) for ln in kept),
         "rhythm_available": rhythm_available,
@@ -292,26 +318,48 @@ def check_lines(
     not_checked: Sequence[dict[str, str]] = (),
 ) -> dict[str, Any]:
     """Compare generated lines against each reference piece. `not_checked` lists dossier
-    items that are pieces but had no note data (carried into the report unchanged)."""
+    items that are pieces but had no note data (carried into the report unchanged).
+
+    Status: `checked` only when every reference with notes was compared and every generated
+    track was measured; `partial` when something was left out (pieces without notes, the
+    work cap, unmeasurable tracks); `not_measured` when no generated track could be
+    measured; `not_checked` when nothing could be compared at all."""
     refs = sorted(references, key=lambda r: r.item_id)
-    results = [_compare(gen, r) for r in refs if r.lines] if gen else []
-    empty = [
-        {"item_id": r.item_id, "reason": "no note lines in the reference"}
-        for r in refs
-        if not r.lines
-    ]
-    skipped = sorted(
-        [*({"item_id": d["item_id"], "reason": d["reason"]} for d in not_checked), *empty],
-        key=lambda d: d["item_id"],
-    )
-    if not gen:
+    lines = gen[:MAX_GEN_LINES]
+    gen_notes = sum(len(line.pitches) for _, line in lines)
+    results: list[dict[str, Any]] = []
+    skipped = [{"item_id": d["item_id"], "reason": d["reason"]} for d in not_checked]
+    work = 0
+    for r in refs:
+        if not r.lines:
+            skipped.append({"item_id": r.item_id, "reason": "no note lines in the reference"})
+            continue
+        if not lines:
+            continue
+        cost = gen_notes + min(MAX_REF_NOTES, sum(len(ln.pitches) for ln in r.lines))
+        if work + cost > MAX_WORK:
+            skipped.append(
+                {"item_id": r.item_id, "reason": f"too large: work cap of {MAX_WORK} notes reached"}
+            )
+            continue
+        work += cost
+        results.append(_compare(lines, r))
+    skipped.sort(key=lambda d: d["item_id"])
+    unmeasured = sorted({d["track"] for r in results for d in r["per_track"] if not d["measured"]})
+    flagged = [r["item_id"] for r in results if r["flagged"]]
+    reason: str | None = None
+    if not lines:
         status = "not_checked"
-        reason: str | None = "the generated piece has no melodic line (fewer than 2 note onsets)"
+        reason = "the generated piece has no melodic line (fewer than 2 note onsets)"
     elif not results:
         status, reason = "not_checked", "no reference note data available"
+    elif len(unmeasured) == len(lines):
+        status = "not_measured"
+        reason = "every generated line is too short to measure"
+    elif skipped or unmeasured or len(gen) > len(lines):
+        status = "partial"
     else:
-        status, reason = ("partial" if skipped else "checked"), None
-    flagged = [r["item_id"] for r in results if r["flagged"]]
+        status = "checked"
     report: dict[str, Any] = {
         "method": METHOD,
         "status": status,
@@ -319,8 +367,10 @@ def check_lines(
         "flagged_items": flagged,
         "thresholds": THRESHOLDS,
         "generated": {
-            "lines": len(gen),
-            "notes": sum(len(line.pitches) for _, line in gen),
+            "lines": len(lines),
+            "notes": gen_notes,
+            "lines_not_checked": [t for t, _ in gen[MAX_GEN_LINES:]],
+            "lines_not_measured": unmeasured if results else [],
         },
         "references": results,
         "not_checked": skipped,
@@ -349,12 +399,24 @@ def warnings(report: dict[str, Any]) -> list[str]:
             out.append(
                 f"anti-copy: {r['item_id']}: {n.replace(':', ' on track ', 1)} (notice only)"
             )
-    if report.get("status") == "not_checked":
+    status = report.get("status")
+    if status == "not_checked":
         out.append(f"anti-copy: not checked ({report.get('reason', 'no reference note data')})")
-    elif report.get("status") == "partial":
+    elif status == "not_measured":
+        out.append(f"anti-copy: not measured ({report.get('reason')}); not a pass")
+    if status in ("partial", "not_measured"):
+        for d in report.get("not_checked", []):
+            out.append(f"anti-copy: {d['item_id']} not checked ({d['reason']})")
+    gen = report.get("generated", {})
+    if status == "partial" and gen.get("lines_not_measured"):
         out.append(
-            f"anti-copy: {len(report['not_checked'])} reference piece(s) not checked "
-            "(no note data available)"
+            "anti-copy: track(s) too short to measure, not a pass: "
+            + ", ".join(gen["lines_not_measured"])
+        )
+    if gen.get("lines_not_checked"):
+        out.append(
+            f"anti-copy: only the first {MAX_GEN_LINES} tracks were checked; not checked: "
+            + ", ".join(gen["lines_not_checked"])
         )
     return out
 

@@ -425,7 +425,7 @@ def test_compose_with_dossier_revises_a_copy_once(tmp_path: Path) -> None:
     assert res["dossier"]["items_cited"] == sorted([kinds["user_file"], kinds["web_fact"]])
     assert res["dossier"]["rejected_item_ids"] == [unknown]
     assert any("cited unknown item id" in w for w in res["warnings"])
-    assert any("1 reference piece(s) not checked" in w for w in res["warnings"])
+    assert any("not checked (no corpora root given" in w for w in res["warnings"])
     text = (tmp_path / "out" / "report.json").read_text(encoding="utf-8")
     assert str(tmp_path) not in text
 
@@ -518,6 +518,7 @@ def test_cli_dossier_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     assert main(["compose", "x", "-o", out, "--dossier", "nope"]) == 2
     assert main(["compose-team", "x", "-o", out, "--dossier", "dos-" + "0" * 16]) == 1
     assert main(["compose", "x", "-o", out, "--reference-file", "a.mid"]) == 2
+    assert main(["compose", "x", "-o", out, "--dossier", "dos-" + "0" * 16 + "\n"]) == 2
     err = capsys.readouterr().err
     assert "no dossier" in err and str(tmp_path) not in err
 
@@ -561,3 +562,105 @@ def test_api_compose_dossier_field(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         assert r.status_code == 422
         r = c.post("/compose", json={"prompt": "x", "dossier": "dos-" + "0" * 16})
         assert r.status_code == 404 and str(tmp_path) not in r.text
+        r = c.post("/compose", json={"prompt": "x", "dossier": "dos-" + "0" * 16 + "\n"})
+        assert r.status_code == 422
+
+
+# ------------------------------------------------------------- review fixes (PR #197)
+SHORT = [67, 67, 67, 63, 65, 65, 65, 62]
+
+
+def test_short_copied_line_is_flagged_by_the_relative_run_rule() -> None:
+    ir, _ = compile_source(program(SHORT))
+    rep = check(ir, [ref(SHORT + [60, 62, 64, 65, 67, 69, 71, 72])])
+    r = rep["references"][0]
+    assert r["melodic_ngram_containment"] is None  # too few n-grams for containment
+    assert r["per_track"][0]["short_line_run"] == 7
+    assert r["flags"] == ["short_line_run:a"] and rep["flagged"]
+    assert rep["status"] == "checked"
+
+
+def test_unmeasurable_lines_are_never_reported_as_checked() -> None:
+    from musicascript.references.anticopy import warnings
+
+    ir, _ = compile_source(program([60] * 8))
+    rep = check(ir, [ref(MELODY)])
+    assert rep["status"] == "not_measured" and not rep["flagged"]
+    assert rep["references"][0]["status"] == "not_measured"
+    assert "too short" in rep["references"][0]["per_track"][0]["not_measured"]
+    assert any("not measured" in w and "not a pass" in w for w in warnings(rep))
+    # one measurable and one unmeasurable track -> partial, with a warning naming the track
+    both = check_lines([("a", line(UNRELATED)), ("b", line([60, 60, 62]))], [ref(MELODY)])
+    assert both["status"] == "partial"
+    assert both["generated"]["lines_not_measured"] == ["b"]
+    assert any("too short to measure" in w and "b" in w for w in warnings(both))
+
+
+def test_work_caps_report_partial() -> None:
+    from musicascript.references import anticopy as ac
+
+    big = [ReferencePiece(f"ref-{i:024x}", (line(UNRELATED * 1100),)) for i in range(40)]
+    rep = check_lines([("a", line(MELODY))], big)
+    assert rep["status"] == "partial"
+    assert any("work cap" in d["reason"] for d in rep["not_checked"])
+    gen = [(f"t{i}", line(UNRELATED)) for i in range(ac.MAX_GEN_LINES + 2)]
+    rep = check_lines(gen, [ref(MELODY)])
+    assert rep["status"] == "partial" and len(rep["generated"]["lines_not_checked"]) == 2
+
+
+def test_rendering_scrubs_credentials_and_caps_sizes() -> None:
+    from musicascript.agent.dossier import MAX_ITEM_JSON, MAX_VIEW_JSON
+
+    leaky = ReferenceItem.create(
+        kind="web_fact",
+        source={"type": "url", "url": "https://example.org/x"},
+        license=OPEN,
+        retrieved_at=T0,
+        excerpt="see https://bob:hunter2@example.org/a",
+        features={"link": "ftp://u:p@host.example/f", "notes": ["x" * 300] * 16},
+        confidence="low",
+    )
+    nc = ReferenceItem.create(
+        kind="corpus_stat",
+        source={"type": "dataset", "dataset": "fake"},
+        license=NC,
+        retrieved_at=T0,
+        features={
+            "melody": list(range(16)),
+            "weird key with spaces": 3,
+            "stats": {"mean": 1.5, "label": "text"},
+            **{f"k{i}": "y" * 70 for i in range(20)},
+        },
+        confidence="low",
+    )
+    d = Dossier.build(RequestDescriptor(composer="X"), [leaky, nc], created_at=T0)
+    view = render_dossier(d)
+    text = json.dumps(view)
+    assert "hunter2" not in text and "u:p@" not in text and "bob" not in text
+    by = {it["kind"]: it for it in view["items"]}
+    assert by["corpus_stat"]["derived"] == {"stats": {"mean": 1.5}}  # no lists, safe keys
+    for it in view["items"]:
+        assert len(json.dumps(it, ensure_ascii=False, sort_keys=True)) <= MAX_ITEM_JSON
+    many = [
+        ReferenceItem.create(
+            kind="corpus_stat",
+            source={"type": "dataset", "dataset": f"d{i}"},
+            license=OPEN,
+            retrieved_at=T0,
+            title="t" * 200,
+            features={f"f{j}": "v" * 70 for j in range(12)},
+            confidence="low",
+        )
+        for i in range(40)
+    ]
+    big = render_dossier(Dossier.build(RequestDescriptor(composer="X"), many, created_at=T0))
+    sizes = [len(json.dumps(i, ensure_ascii=False, sort_keys=True)) for i in big["items"]]
+    assert sum(sizes) <= MAX_VIEW_JSON
+    assert big["items_omitted"] == 40 - len(big["items"]) > 0
+
+
+def test_provenance_records_licence_of_shown_items(tmp_path: Path) -> None:
+    d = saved_dossier(tmp_path)
+    prov = DossierContext(d).provenance([])
+    assert prov["items_cited"] == [] and prov["licence"]["non_commercial"] is False
+    assert prov["items_shown"] == 3 and prov["licence_shown"]["non_commercial"] is True

@@ -18,6 +18,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..echo import shorten
+
 SCHEMA_VERSION = "0.5.0"
 
 ParamValue = float | str | list[float]
@@ -193,6 +195,11 @@ class DeviceDef(_Strict):
     params: dict[str, ParamValue] = {}
 
 
+def _shown(name: str | None) -> str:
+    """An optional IR name as echoed in a validation message: shortened and quoted."""
+    return "None" if name is None else f"'{shorten(name)}'"
+
+
 class Bus(_Strict):
     id: str
     effects: list[DeviceDef] = []
@@ -204,12 +211,12 @@ class Bus(_Strict):
         fx_ids = {e.id for e in self.effects}
         keys = [(c.device, c.target) for c in self.controls]
         if len(keys) != len(set(keys)):
-            raise ValueError(f"bus {self.id}: duplicate (device, target) controls")
+            raise ValueError(f"bus {shorten(self.id)}: duplicate (device, target) controls")
         for c in self.controls:
             if c.device is None or c.device not in fx_ids:
                 raise ValueError(
-                    f"bus {self.id}: control '{c.target}' must name one of its effects "
-                    f"in 'device' (got {c.device!r})"
+                    f"bus {shorten(self.id)}: control '{shorten(c.target)}' must name one of "
+                    f"its effects in 'device' (got {_shown(c.device)})"
                 )
         return self
 
@@ -257,7 +264,7 @@ class SpeakerLayout(_Strict):
     def _distinct(self) -> SpeakerLayout:
         dirs = [round(s.azimuth % 360.0, 9) for s in self.speakers]
         if len(set(dirs)) != len(dirs):
-            raise ValueError(f"speaker layout {self.name}: two speakers share a direction")
+            raise ValueError(f"speaker layout {shorten(self.name)}: two speakers share a direction")
         return self
 
 
@@ -272,7 +279,9 @@ SPEAKER_PRESETS: dict[str, tuple[float, ...]] = {
 def speaker_layout(name: str) -> SpeakerLayout:
     """A named preset layout (`stereo`, `ring8`)."""
     if name not in SPEAKER_PRESETS:
-        raise ValueError(f"unknown speaker layout {name!r} (known: {', '.join(SPEAKER_PRESETS)})")
+        raise ValueError(
+            f"unknown speaker layout '{shorten(name)}' (known: {', '.join(SPEAKER_PRESETS)})"
+        )
     return SpeakerLayout(name=name, speakers=[Speaker(azimuth=a) for a in SPEAKER_PRESETS[name]])
 
 
@@ -291,7 +300,7 @@ class SectionSpan(_Strict):
     @model_validator(mode="after")
     def _ordered(self) -> SectionSpan:
         if self.end <= self.start:
-            raise ValueError(f"section {self.name}: end must be after start")
+            raise ValueError(f"section {shorten(self.name)}: end must be after start")
         return self
 
 
@@ -350,24 +359,29 @@ class MusicIR(_Strict):
         buses = {b.id for b in self.buses}
         for t in self.tracks:
             if t.instrument not in inst:
-                raise ValueError(f"track {t.id}: unknown instrument {t.instrument}")
+                raise ValueError(
+                    f"track {shorten(t.id)}: unknown instrument {shorten(t.instrument)}"
+                )
             if t.bus is not None and t.bus not in buses:
-                raise ValueError(f"track {t.id}: unknown bus {t.bus}")
+                raise ValueError(f"track {shorten(t.id)}: unknown bus {shorten(t.bus)}")
             if len({control_key(c) for c in t.controls}) != len(t.controls):
-                raise ValueError(f"track {t.id}: duplicate control targets")
+                raise ValueError(f"track {shorten(t.id)}: duplicate control targets")
             for c in t.controls:
                 if c.device is not None and c.device != t.instrument:
                     raise ValueError(
-                        f"track {t.id}: control '{c.target}' device must be null or "
-                        f"the track's instrument '{t.instrument}'"
+                        f"track {shorten(t.id)}: control '{shorten(c.target)}' device must be "
+                        f"null or the track's instrument '{shorten(t.instrument)}'"
                     )
             self._check_spatial(t)
         for prev, cur in zip(self.form, self.form[1:], strict=False):
             if cur.start < prev.end - 1e-9:
-                raise ValueError(f"form: section {cur.name} starts before section {prev.name} ends")
+                raise ValueError(
+                    f"form: section {shorten(cur.name)} starts before section "
+                    f"{shorten(prev.name)} ends"
+                )
         if self.speakers is not None and len(self.speakers.speakers) != self.channels:
             raise ValueError(
-                f"speaker layout {self.speakers.name} has {len(self.speakers.speakers)} "
+                f"speaker layout {shorten(self.speakers.name)} has {len(self.speakers.speakers)} "
                 f"speakers but channels is {self.channels}"
             )
         return self
@@ -376,13 +390,17 @@ class MusicIR(_Strict):
         ctrl = {c.target: c for c in t.controls if c.device is None}
         if self.speakers is None:
             for target in sorted(LAYOUT_TARGETS & set(ctrl)):
-                raise ValueError(f"track {t.id}: '{target}' needs a speaker layout")
+                raise ValueError(f"track {shorten(t.id)}: '{target}' needs a speaker layout")
         elif "pan" in ctrl:
-            raise ValueError(f"track {t.id}: 'pan' is not used with a speaker layout; use azimuth")
+            raise ValueError(
+                f"track {shorten(t.id)}: 'pan' is not used with a speaker layout; use azimuth"
+            )
         for target, lo, hi in (("elevation", -90.0, 90.0), ("distance", 0.0, MAX_DISTANCE_M)):
             c = ctrl.get(target)
             if c is not None and not all(lo <= v <= hi for _, v in c.points):
-                raise ValueError(f"track {t.id}: {target} values must be in [{lo:g}, {hi:g}]")
+                raise ValueError(
+                    f"track {shorten(t.id)}: {target} values must be in [{lo:g}, {hi:g}]"
+                )
 
     def to_json(self) -> str:
         return self.model_dump_json(indent=2)

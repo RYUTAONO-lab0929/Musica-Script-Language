@@ -17,6 +17,7 @@ import json
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
+from ..echo import shorten
 from .models import AUDIO_FIELDS_040, LAYOUT_TARGETS, SCHEMA_VERSION, MusicIR
 
 RawIR = dict[str, Any]
@@ -45,7 +46,9 @@ def _v010_to_v020(data: RawIR) -> RawIR:
     buses = data.get("buses")
     for b in buses if isinstance(buses, list) else []:
         if isinstance(b, dict) and "controls" in b:
-            raise MigrationError(f"schema 0.1.0 has no Bus.controls (bus {b.get('id')!r})")
+            raise MigrationError(
+                f"schema 0.1.0 has no Bus.controls (bus {shorten(repr(b.get('id')))})"
+            )
     tracks = data.get("tracks")
     for t in tracks if isinstance(tracks, list) else []:
         controls = t.get("controls") if isinstance(t, dict) else None
@@ -149,13 +152,13 @@ def migrate(data: RawIR) -> RawIR:
     parsed, current = _semver(version), _semver(SCHEMA_VERSION)
     if parsed is not None and current is not None and parsed > current:
         raise MigrationError(
-            f"Music IR schema_version {version} is newer than this build supports "
+            f"Music IR schema_version {shorten(version)} is newer than this build supports "
             f"({SCHEMA_VERSION}); upgrade musicascript"
         )
     if version not in MIGRATIONS:
         known = ", ".join(sorted(MIGRATIONS))
         raise MigrationError(
-            f"unknown Music IR schema_version {version!r} (known: {known}; current: "
+            f"unknown Music IR schema_version '{shorten(version)}' (known: {known}; current: "
             f"{SCHEMA_VERSION})"
         )
     out = copy.deepcopy(data)

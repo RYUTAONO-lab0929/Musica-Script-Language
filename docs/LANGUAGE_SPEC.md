@@ -21,7 +21,12 @@ Influences studied (design ideas only, no code reused): SuperCollider (separatio
 ## 2. Lexical structure
 
 - Comments: `// …` to end of line. Whitespace is insignificant.
-- Strings: double-quoted, JSON escapes.
+- Strings: double-quoted, JSON escapes: `\"` `\\` `\/` `\b` `\f` `\n` `\r` `\t` and `\uXXXX` (four hex
+  digits; a UTF-16 surrogate pair such as `\ud834\udd1e` gives one character). Any other escape (`\x41`, `\q`, `\0`,
+  ...) and an unpaired surrogate are errors (MS003). Every other character, non-ASCII text included (`"é"`,
+  `"武満"`), is kept exactly as written and counts as itself, e.g. towards the UTF-8 byte limit of a per-note string
+  (#108; earlier parsers decoded the UTF-8 bytes of non-ASCII text a second time, so `"é"` became `"Ã©"`).
+  The `piece` title is kept as written between its quotes, escapes undecoded.
 - Numbers: `12`, `-3.5`, `.25`.
 - Quantities: number immediately followed by a unit: `s ms b hz Hz kHz dB db st c %`. No whitespace is allowed
   between them: `1b` is a quantity, `1 b` is the number `1` followed by the name `b` (so `meta { seed: 7 s: 1 }`
@@ -280,7 +285,8 @@ part a on bell { at 0b: ladder(seq [C4:1b], 4, 2st)  at 8b: hit(choose([C4, E4])
 A note or chord may carry a parameter map: `C4:1b {articulation: staccato, dynamic: "mf", bright: 0.3}`,
 `chord [C4, E4]:2b {roll: 1}`. Values are numbers, strings, bare words (stored as strings) or lists of numbers,
 computed with the usual expressions (a `def` parameter works). Quantities with units, duplicate names and more than 32
-entries are errors (MS272). The map is copied to every note of a chord and survives `transpose`, `invert`,
+entries are errors (MS272), and so is a parameter name longer than 64 characters (MS213: the name is a key of the
+`params` of every event that carries it). The map is copied to every note of a chord and survives `transpose`, `invert`,
 `retrograde`, `augment`, `loop` and `concat`.
 
 Parameters are carried into Music IR `NoteEvent.params` (or `SynthEvent.params` on an unpitched instrument) as data.
@@ -338,6 +344,7 @@ artefacts: MUSIC_IR_SPEC "Audio material".
 | `def` parameters | 16 |
 | `choose` candidates | 256 |
 | Per-note parameters per note | 32 (MS272) |
+| Per-note parameter name length | 64 characters (MS213; the name is copied into the `params` of every event that carries it, so it is capped like a section name, MS209) |
 | Per-note parameter value size | lists ≤ 256 numbers, strings/words ≤ 256 UTF-8 bytes (MS272) |
 | Per-note parameter size in the whole IR | 200 000 units (numbers + list elements + text/16 bytes) (MS272) |
 | Pitches per chord | 64 (MS908) |
@@ -360,7 +367,7 @@ section played many times by `form`, or a `repeat`, would otherwise repeat every
 An `audio()` call that has failed is not checked again for the same part, so its errors appear once and the
 compiler does not redo the work for every repetition (#78).
 
-A diagnostic that repeats a user-written name (or other user text, such as an asset id or an unexpected token) escapes its control characters (C0/C1 controls and DEL as `\n`, `\r`, `\t` or `\xNN`, U+2028/U+2029 as `\u2028`/`\u2029`), so text such as a string literal holding a newline can never start a line of its own in the output. A name whose escaped form has up to 64 characters is shown in full, a longer one as its first 40 characters followed by `... (<n> chars)`, e.g. `form names unknown section 'nnnn... (100000 chars)'`. Hints that list names (`sections: ...`, `declared instruments: ...`) show at most 16, then `... (<k> more)`. Messages therefore stay short however long a name is (#103).
+A diagnostic that repeats a user-written name (or other user text, such as an asset id or an unexpected token) escapes its control characters (C0/C1 controls and DEL as `\n`, `\r`, `\t` or `\xNN`, U+2028/U+2029 as `\u2028`/`\u2029`), so text such as a string literal holding a newline can never start a line of its own in the output. A name whose escaped form has up to 64 characters is shown in full, a longer one as its first 40 characters followed by `... (<n> chars)`, e.g. `form names unknown section 'nnnn... (100000 chars)'`. Hints that list names (`sections: ...`, `declared instruments: ...`) show at most 16, then `... (<k> more)`. Messages therefore stay short however long a name is (#103). The Music IR validators, which also check externally loaded IR JSON, echo track, instrument, bus, control target, device, section, speaker layout and `schema_version` names the same way, lone surrogates escaped as `\uNNNN` (#108).
 
 ## 6. Diagnostics
 
@@ -368,6 +375,7 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 |---|---|
 | MS001 | source too large |
 | MS002 | number literal too large (overflows a 64-bit float) |
+| MS003 | string literal with an escape that is not a JSON escape, or an unpaired `\uD800`–`\uDFFF` surrogate |
 | MS100 | syntax error (with expected tokens; names the fix for a space between a number and its unit) |
 | MS201–204 | duplicate / unknown declarations, bad channel count |
 | MS205 | unknown speaker layout, or `channels` differs from its speaker count |
@@ -377,6 +385,7 @@ A diagnostic that repeats a user-written name (or other user text, such as an as
 | MS209 | section or part name longer than 64 characters |
 | MS210–211 | tuning / tempo errors |
 | MS212 | seed is not an integer in 0..2^53−1 |
+| MS213 | per-note parameter name longer than 64 characters |
 | MS220–226 | device kind / parameter / type / range errors |
 | MS230–231 | time unit errors |
 | MS232 | event would start before 0s (`at`, `repeat ... from`/`every`, also via a section), or a position / curve-point time that is not a finite time |

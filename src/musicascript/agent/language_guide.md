@@ -1,6 +1,7 @@
 # MusicaScript v0.2 — concise guide for code generation
 
 A program is one `piece "Title" { ... }`. Comments start with `//`.
+Strings: JSON escapes only (`\"` `\\` `\n` `\t` `\uXXXX`); other escapes such as `\'` or `\x41` are errors (MS003).
 
 ## Declarations (inside piece)
 - `meta { seed: 7, profile: "bach" }` — metadata; `seed` makes randomness reproducible.

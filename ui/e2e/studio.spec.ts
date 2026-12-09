@@ -93,9 +93,13 @@ test('compose → listen → edit → re-render', async ({ page, request }) => {
   await expect(editor).toHaveValue(/tempo 90/)
   await expect(page.getByTestId('timeline-counts')).toContainText(/[1-9]\d* notes/)
 
-  // history lists both jobs
-  await expect(page.getByRole('button', { name: /^Open render job/ })).toHaveCount(1)
-  await expect(page.getByRole('button', { name: /^Open compose job/ })).toHaveCount(1)
+  // history lists both jobs of this test (other specs may have created jobs before it)
+  const jobId = (url: string) => /\/jobs\/([0-9a-f]{32})\//.exec(url)![1]!.slice(0, 8)
+  const openCompose = page.getByRole('button', { name: new RegExp(`^Open compose job ${jobId(first.src)},`) })
+  const openRender = page.getByRole('button', { name: new RegExp(`^Open render job ${jobId(second.src)},`) })
+  const anyRender = page.getByRole('button', { name: /^Open render job/ })
+  await expect(openRender).toHaveCount(1)
+  await expect(openCompose).toHaveCount(1)
   await page.screenshot({ path: `${SHOTS}/03-rerendered.png`, fullPage: true })
 
   // ---- #81: Ctrl/⌘+Enter inside the /check debounce must not submit broken source
@@ -105,10 +109,10 @@ test('compose → listen → edit → re-render', async ({ page, request }) => {
   await expect(page.getByText('fix the errors in the editor before rendering')).toBeVisible()
   await expect(page.getByTestId('check-announcement')).toHaveText(/^\d+ errors?$/)
   await page.getByRole('button', { name: 'Refresh' }).click()
-  await expect(page.getByRole('button', { name: /^Open render job/ })).toHaveCount(1)
+  // no new render job: the newest one is still the render above
+  await expect(anyRender.first()).toHaveAccessibleName(new RegExp(`^Open render job ${jobId(second.src)},`))
 
   // ---- #81: opening a history item asks before discarding unsaved edits
-  const openCompose = page.getByRole('button', { name: /^Open compose job/ })
   // the confirmation comes after the job is fetched: wait for each dialog explicitly
   let dialog = page.waitForEvent('dialog')
   await openCompose.click()
@@ -127,7 +131,7 @@ test('compose → listen → edit → re-render', async ({ page, request }) => {
     void d.dismiss()
   }
   page.on('dialog', onDialog)
-  await page.getByRole('button', { name: /^Open render job/ }).click()
+  await openRender.click()
   await expect(editor).toHaveValue(/tempo 90\n/)
   page.off('dialog', onDialog)
   expect(unexpected).toEqual([])

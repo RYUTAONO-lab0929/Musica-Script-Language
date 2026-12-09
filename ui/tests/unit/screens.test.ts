@@ -3,7 +3,7 @@ import { analyzableFiles, composeSteps, metricGroups, metricLabel } from '~/lib/
 import { createApi, queryString } from '~/lib/api'
 import { formatBytes, formatDuration, formatValue } from '~/lib/format'
 import { historyQuery, pageInfo, PAGE_SIZE } from '~/lib/history'
-import { axisTicks, buildTimeline, claimsByDimension, flattenData, profileMatches, profileTags, yearToX } from '~/lib/library'
+import { axisTicks, buildTimeline, periodText, claimsByDimension, flattenData, profileMatches, profileTags, yearToX } from '~/lib/library'
 import { createLoader } from '~/lib/loader'
 import { parseHash, toHash, VIEWS } from '~/lib/navigation'
 import type { ProfileSummary } from '~/lib/types-library'
@@ -132,7 +132,8 @@ describe('library', () => {
       ['composer.bach.fugue', 1],
       ['composer.late', 0],
     ])
-    expect(t.rows.at(-1)).toMatchObject({ start: 2017, end: 2017 })
+    expect(t.rows.at(-1)).toMatchObject({ start: 2017, end: 2017, text: 'from 2017' })
+    expect(t.rows[0]!.text).toBe('1300–1377')
     expect(t.undated.map(p => p.id)).toEqual(['culture.x.raga'])
     expect(t.domain).toEqual([1300, 2050])
     expect(yearToX(1300, t.domain, 1000)).toBe(0)
@@ -144,6 +145,14 @@ describe('library', () => {
     const steps = new Set(ticks.slice(1).map((y, i) => y - ticks[i]!))
     expect(steps.size).toBe(1)
     expect(buildTimeline([]).rows).toEqual([])
+  })
+
+  it('states one-sided periods as from / until', () => {
+    expect(periodText({ start: 1950, end: null })).toBe('from 1950')
+    expect(periodText({ start: null, end: 1950 })).toBe('until 1950')
+    expect(periodText({ start: 1685, end: 1750 })).toBe('1685–1750')
+    expect(periodText({ start: null, end: null })).toBe('')
+    expect(periodText(null)).toBe('')
   })
 
   it('filters by kind and style/culture tag', () => {

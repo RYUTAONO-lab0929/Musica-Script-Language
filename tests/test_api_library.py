@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -166,6 +167,40 @@ def test_read_derived_refuses_symlinks_oversize_and_non_objects(tmp_path: Path) 
     with big.open("wb") as f:
         f.truncate(4 * 1024**2 + 1)
     assert "exceeds" in str(_read_derived(pack, "big.json"))
+
+
+def test_read_derived_refuses_a_symlinked_derived_dir(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "ok.json").write_text('{"stats": {"secret": 1}}')
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    os.symlink(outside, pack / "derived")  # pack/derived -> a directory outside the pack
+    err = _read_derived(pack, "ok.json")
+    assert isinstance(err, str) and "not in the profile's pack" in err
+    assert str(tmp_path) not in err
+
+
+def test_committed_evidence_reports_hold_no_absolute_paths() -> None:
+    bad = re.compile(r"/Users/|/home/|[A-Za-z]:\\|/private/var/|/tmp/")
+    files = sorted((ROOT / "docs" / "evidence").glob("*.md"))
+    assert files
+    for f in files:
+        m = bad.search(f.read_text("utf-8"))
+        assert m is None, f"{f.name} contains an absolute path near {m.group(0) if m else ''!r}"
+
+
+def test_evidence_text_redacts_repo_root_and_home(tmp_path: Path, home: Path) -> None:
+    ev = tmp_path / "ev"
+    ev.mkdir()
+    (ev / "5-paths.md").write_text(
+        f"# Evidence: paths\n\nran in {ROOT}/ui and wrote {Path.home()}/out/x.wav\n"
+        "see https://example.org/a/b and docs/evidence/\n"
+    )
+    with _client(tmp_path, evidence_dir=ev) as c:  # the client hook also rejects any leak
+        text = c.get("/evidence/5-paths").json()["text"]
+    assert "ran in <repo>/ui" in text and "wrote ~/out/x.wav" in text
+    assert "https://example.org/a/b" in text and "docs/evidence/" in text
 
 
 # ---------------------------------------------------------------- evidence reports

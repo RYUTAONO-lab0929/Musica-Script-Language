@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { claimsByDimension, flattenData } from '~/lib/library'
+import { claimsByDimension, flattenData, periodText } from '~/lib/library'
 import { formatValue } from '~/lib/format'
 import { toHash } from '~/lib/navigation'
 import type { EvidenceReportInfo, ProfileDetail } from '~/lib/types-library'
@@ -51,7 +51,7 @@ function showSource(sourceId: string) {
         <div v-if="period">
           <dt>Period</dt>
           <dd>
-            <span class="num">{{ period.start ?? '?' }}–{{ period.end ?? '?' }}</span>
+            <span class="num">{{ periodText(period) }}</span>
             <span
               v-if="period.label"
               class="muted"

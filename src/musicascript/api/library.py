@@ -88,6 +88,38 @@ class Library:
             v = v.replace(str(pack.path), f"<{pack.kind}:{pack.name}>")
         return str(self._redact(v))
 
+    def _content_prefixes(self) -> list[tuple[str, str]]:
+        """Local directories that committed content might quote: the packs, the source
+        checkout (repository root) and the home directory, longest first."""
+        pairs: dict[str, str] = {}
+        for pack in self.catalog().packs:
+            for p in (pack.path, pack.path.resolve()):
+                pairs[str(p)] = f"<{pack.kind}:{pack.name}>"
+        pairs[str(Path(__file__).resolve().parents[3])] = "<repo>"  # source checkout root
+        home = Path.home()
+        pairs[str(home)] = "~"
+        pairs[str(home.resolve())] = "~"
+        return sorted(pairs.items(), key=lambda kv: -len(kv[0]))
+
+    def _content(self, v: Any) -> Any:
+        """Redaction for committed content (evidence reports, derived data) where URLs and
+        "a/b" strings are text, not paths: the server's known prefixes (`generic=False`),
+        then the packs, the repository root and the home directory."""
+        prefixes = self._content_prefixes()
+
+        def walk(x: Any) -> Any:
+            if isinstance(x, str):
+                for prefix, repl in prefixes:
+                    x = x.replace(prefix, repl)
+                return x
+            if isinstance(x, dict):
+                return {(walk(k) if isinstance(k, str) else k): walk(e) for k, e in x.items()}
+            if isinstance(x, list | tuple):
+                return [walk(e) for e in x]
+            return x
+
+        return walk(self._redact(v, generic=False))
+
     def _file_label(self, lp: LoadedProfile) -> str:
         try:
             rel = lp.file.relative_to(lp.origin.path).as_posix()
@@ -223,7 +255,7 @@ class Library:
                 item["input"] = doc.get("input")
                 stats = doc.get("stats")
                 item["method"] = stats.get("method") if isinstance(stats, dict) else None
-            out.append(self._redact(item, generic=False))
+            out.append(self._content(item))
         return out
 
     def report_list(self) -> dict[str, Any]:
@@ -253,7 +285,7 @@ class Library:
                     "title": r.title,
                     "issue": r.issue,
                     "bytes": r.bytes,
-                    "text": self._redact(r.text, generic=False),
+                    "text": self._content(r.text),
                 }
         return None
 
@@ -271,10 +303,12 @@ def _derived_locators(p: Profile) -> list[tuple[str, str, re.Match[str]]]:
 
 
 def _read_derived(pack: Path, name: str) -> dict[str, Any] | str:
-    base = (pack / "derived").resolve()
-    target = base / name
-    st = safe_lstat(base, target)
-    if st is None or not target.is_file() or not target.resolve().is_relative_to(base):
+    # Every component below the pack root is lstat-checked, `derived/` itself included: a
+    # symlinked `derived` directory (or file) must not lead outside the pack.
+    root = pack.resolve()
+    target = root / "derived" / name
+    st = safe_lstat(root, target)
+    if st is None or not target.is_file() or not target.resolve().is_relative_to(root):
         return f"derived/{name} is not in the profile's pack"
     if st.st_size > MAX_DERIVED_BYTES:
         return f"derived/{name} exceeds {MAX_DERIVED_BYTES} bytes"

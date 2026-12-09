@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
 // One test per screen added in #30, against the real backend started by global-setup.ts.
-// The file runs after studio.spec.ts (files run in name order with one worker), whose job
-// counts it must not disturb. Screenshots go to E2E_SCREENSHOT_DIR when set.
+// The tests do not depend on which spec ran first; within this file they run in order (the
+// history test opens the render the analysis test made). Screenshots: E2E_SCREENSHOT_DIR.
 const SHOTS = process.env.E2E_SCREENSHOT_DIR ?? 'test-results'
 const HOME = process.env.E2E_HOME ?? ''
 

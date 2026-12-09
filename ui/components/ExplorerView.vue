@@ -148,11 +148,11 @@ onMounted(() => void list.load())
               <a
                 class="pick row"
                 :href="toHash({ view: 'library', param: r.id })"
-                :aria-label="`${r.name}, ${r.kind}, ${r.start} to ${r.end}${r.label ? `, ${r.label}` : ''}`"
+                :aria-label="`${r.name}, ${r.kind}, ${r.text}${r.label ? `, ${r.label}` : ''}`"
               >
                 <span class="label">
                   <span class="name">{{ r.name }}</span>
-                  <span class="muted small num">{{ r.start }}–{{ r.end }}</span>
+                  <span class="muted small num">{{ r.text }}</span>
                 </span>
                 <svg
                   :viewBox="`0 0 ${W} 12`"

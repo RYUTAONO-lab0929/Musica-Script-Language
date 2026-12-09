@@ -60,6 +60,14 @@ export function profileTags(ps: ProfileSummary[]): string[] {
   return [...new Set(ps.flatMap(p => [...p.scope.styles, ...p.scope.cultures]))].sort()
 }
 
+/** A stated period as text; a missing bound is said, not filled in. */
+export function periodText(p: { start: number | null, end: number | null } | null | undefined): string {
+  if (!p || (p.start === null && p.end === null)) return ''
+  if (p.end === null) return `from ${p.start}`
+  if (p.start === null) return `until ${p.end}`
+  return `${p.start}–${p.end}`
+}
+
 export interface TimelineRow {
   id: string
   name: string
@@ -67,6 +75,8 @@ export interface TimelineRow {
   start: number
   end: number
   label: string | null
+  /** the period as stated: `1685–1750`, `from 1950` or `until 1950` */
+  text: string
   /** 1 when listed under its parent profile */
   depth: number
 }
@@ -95,7 +105,8 @@ export function buildTimeline(ps: ProfileSummary[]): Timeline {
     }
     const start = (s ?? e) as number
     const end = (e ?? s) as number
-    dated.push({ id: p.id, name: p.name, kind: p.kind, start, end, label: p.scope.period?.label ?? null, depth: 0 })
+    const text = periodText({ start: s, end: e })
+    dated.push({ id: p.id, name: p.name, kind: p.kind, start, end, label: p.scope.period?.label ?? null, text, depth: 0 })
   }
   const byStart = (a: TimelineRow, b: TimelineRow) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id)
   const ids = new Set(dated.map(r => r.id))

@@ -477,18 +477,24 @@ def test_pdf_timeout_kills_engraver_process_group(
 ) -> None:
     pidfile = tmp_path / "child.pid"
     _fake_engraver(tmp_path, monkeypatch, f"sleep 30 &\necho $! > '{pidfile}'\nwait\n")
-    monkeypatch.setattr(pdf_mod, "TIMEOUT_S", 1.0)
+    # #129: the timeout must outlast the fake engraver's start-up (fork sh, fork sleep, write
+    # the pid file) also on a loaded machine; with 1 s the pid file was sometimes not written
+    # yet when the group was killed. The engraver itself sleeps 30 s, so it still times out.
+    monkeypatch.setattr(pdf_mod, "TIMEOUT_S", 5.0)
     (r,) = export_ir(_fixture("hello"), tmp_path / "out", ["pdf"]).results
     assert r.status == "failed" and "TimeoutExpired" in (r.reason or "")
     pid = int(pidfile.read_text())
-    for _ in range(50):  # the killed child may take a moment to be reaped
+    # the killed child is re-parented and reaped by init/launchd, which may take a while
+    # under load: wait up to 10 s (it would otherwise live for 30 s)
+    deadline = time.monotonic() + 10.0
+    while True:
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             break
+        if time.monotonic() > deadline:
+            pytest.fail("the engraver's child process survived the timeout")
         time.sleep(0.05)
-    else:
-        pytest.fail("the engraver's child process survived the timeout")
 
 
 def test_pdf_stderr_redacts_paths_with_spaces(
@@ -1163,3 +1169,98 @@ def test_report_markdown_single_line_fields_cannot_add_lines() -> None:
     ]
     assert "| midi | skipped |  | r / a / b / |" in md
     assert "- warning: w # z" in md and "- k k: " in md
+
+
+# ---------------------------------------------------------------- #129: MIDI text, crashes
+def _midi_meta_texts(data: bytes) -> list[bytes]:
+    """Track-name (0x03) meta event payloads, conductor track first."""
+    return [ev[2:] for tr in read_smf(data).tracks for _, ev in tr if ev[:2] == b"\xff\x03"]
+
+
+def test_midi_lone_surrogate_in_title_and_track_id_is_replaced_and_warned(
+    tmp_path: Path,
+) -> None:
+    ir = _with_text("A\udc80B", "p\ud800")
+    out = export_ir(ir, tmp_path, ["midi", "report"], source_name="bad.json")
+    midi, rep = out.results
+    assert midi.status == "written" and rep.status == "written"
+    data = (tmp_path / "bad.mid").read_bytes()
+    assert _midi_meta_texts(data) == ["A\ufffdB".encode(), "p\ufffd".encode()]
+    (w,) = [w for w in midi.warnings if "lone surrogate" in w]
+    assert w.startswith("2 lone surrogate(s) in MIDI text meta events")
+    assert '(first in "A\\udc80B")' in w  # the echoed text is escaped, not raw
+    assert "\udc80" not in w
+    # the notes are unaffected
+    assert len(decode_notes(read_smf(data))) == len(_notes(ir))
+
+
+def test_midi_meta_text_without_surrogates_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Text without lone surrogates (non-ASCII, controls, U+FFFE included) is written byte for
+    byte as a plain UTF-8 encode, and no warning is added."""
+    from musicascript.export import midi as midi_mod
+
+    title, part = "Für\tdich\n日本 \u0001\ufffe", "Stimme ü"
+    ir = _with_text(title, part)
+    data, res = export_midi(ir)
+    assert data is not None
+    assert _midi_meta_texts(data) == [title.encode(), part.encode()]
+    assert not any("surrogate" in w for w in res.warnings)
+    monkeypatch.setattr(midi_mod._MetaText, "encode", lambda self, text: text.encode())
+    assert export_midi(ir)[0] == data
+
+
+def test_export_ir_turns_an_unexpected_exporter_error_into_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.export as export_pkg
+
+    def boom(ir: MusicIR) -> None:
+        raise RuntimeError("bug with user text \n" + "x" * 500)
+
+    monkeypatch.setattr(export_pkg, "export_midi", boom)
+    out = export_ir(  # a 12-TET piece, so MEI is written too
+        _with_text("ok", "a"), tmp_path, ["midi", "musicxml", "mei", "report"], source_name="h.json"
+    )
+    by = {r.format: r for r in out.results}
+    assert by["midi"].status == "failed" and by["midi"].files == []
+    reason = by["midi"].reason or ""
+    assert reason.startswith("unexpected error in the MIDI exporter: RuntimeError: bug with")
+    assert "\n" not in reason and "(" in reason and len(reason) < 200
+    assert not out.ok
+    for fmt in ("musicxml", "mei", "report"):
+        assert by[fmt].status == "written", (fmt, by[fmt].reason)
+    assert (tmp_path / "h.musicxml").is_file() and (tmp_path / "h.mei").is_file()
+    assert not (tmp_path / "h.mid").exists()
+    rep = json.loads((tmp_path / "h.export-report.json").read_text(encoding="utf-8"))
+    assert rep["exports"][0]["status"] == "failed"
+
+
+def test_export_ir_musicxml_crash_fails_musicxml_and_pdf_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import musicascript.export as export_pkg
+
+    def boom(ir: MusicIR, score: object = None) -> None:
+        raise ValueError()
+
+    _fake_engraver(tmp_path, monkeypatch, _WRITE_PDF)
+    monkeypatch.setattr(export_pkg, "export_musicxml", boom)
+    out = export_ir(_fixture("hello"), tmp_path / "out", ["musicxml", "pdf", "midi"])
+    by = {r.format: r for r in out.results}
+    assert by["musicxml"].status == "failed" and by["pdf"].status == "failed"
+    assert by["musicxml"].reason == "unexpected error in the MusicXML exporter: ValueError"
+    assert by["midi"].status == "written"
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
+def test_export_ir_does_not_swallow_interrupts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exc: type[BaseException]
+) -> None:
+    import musicascript.export as export_pkg
+
+    def stop(ir: MusicIR) -> None:
+        raise exc()
+
+    monkeypatch.setattr(export_pkg, "export_midi", stop)
+    with pytest.raises(exc):
+        export_ir(_fixture("hello"), tmp_path, ["midi", "musicxml"])

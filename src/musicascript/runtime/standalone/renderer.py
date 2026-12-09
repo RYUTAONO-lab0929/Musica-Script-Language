@@ -40,6 +40,7 @@ from musicascript.ir.models import (
     DeviceDef,
     MusicIR,
     Track,
+    is_reserved_name,
     is_trajectory,
 )
 
@@ -703,6 +704,7 @@ def stem_paths(names: Iterable[str], stems_dir: Path) -> dict[str, Path]:
     `RenderResult` can come from any runtime, so this checks again: each name must be a
     NAME, the file must sit directly in `stems_dir` (also not through a symlink), and no two
     names may differ only in case (they would be one file on a case-insensitive filesystem).
+    #198: a Windows reserved name (`CON`, `nul`, `COM1`, ...) is refused as well.
     """
     root = stems_dir.resolve()
     seen: dict[str, str] = {}
@@ -710,6 +712,8 @@ def stem_paths(names: Iterable[str], stems_dir: Path) -> dict[str, Path]:
     for name in names:
         if not isinstance(name, str) or re.fullmatch(NAME_ID_PATTERN, name) is None:
             raise RenderError(f"stem name {shorten(str(name))!r} is not a valid track id")
+        if is_reserved_name(name):  # #198: `CON.wav`, `nul.wav`, ... are devices on Windows
+            raise RenderError(f"stem name {name!r} is a reserved file name on Windows")
         key = name.casefold()
         if key in seen:
             raise RenderError(

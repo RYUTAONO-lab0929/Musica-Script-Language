@@ -38,6 +38,7 @@ from musicascript.analysis import AnalysisCancelled, analyze, spectrogram_file
 from musicascript.assets.registry import PUBLIC_SCHEMA
 from musicascript.assets.scanner import safe_lstat
 from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, music_ir_schema
+from musicascript.ir.models import validation_text
 from musicascript.lang import compiler
 from musicascript.lang.compiler import check_source, compile_source
 from musicascript.lang.diagnostics import MusicaError
@@ -427,7 +428,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             try:
                 load_ir(ir_json)
             except (ValidationError, MigrationError, ValueError) as e:
-                raise HTTPException(422, f"invalid Music IR: {str(e)[:1000]}") from e
+                # #198: `field: reason` items only (never pydantic's `input_value`), with
+                # local paths redacted like every other error
+                detail = redact.text(validation_text(e))
+                raise HTTPException(422, f"invalid Music IR: {detail[:1000]}") from e
             payload["ir_json"] = ir_json
         return submit("render", payload)
 

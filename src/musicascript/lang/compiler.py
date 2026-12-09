@@ -14,8 +14,6 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from pydantic import ValidationError
-
 from musicascript import tuning as T
 from musicascript.ir import models as IR
 
@@ -376,6 +374,8 @@ def compile_piece(
             continue
         if part.route in too_long_buses or _ir_name(part.name) != part.name:
             continue  # MS209, already reported: not an IR id
+        if IR.is_reserved_name(part.name):
+            continue  # MS217, already reported: not a track id
         if part.name not in valid:
             valid[part.name] = (part, inst_dev)
 
@@ -487,7 +487,10 @@ def _check_names(piece: A.Piece, ctx: _Ctx) -> None:
     """MS209: section and part names are copied into the IR (a section name into every
     `form` instance), so their length is capped. Instrument and bus names are capped too
     (#187): they become IR ids, which the schema limits to 64 characters like a track id.
-    The message does not repeat the name."""
+    The MS209 message does not repeat the name. A part name (a track id, its stem's file
+    name) must not be a Windows reserved file name (MS217, #198; at most 4 characters, so it
+    is quoted whole), and a part, instrument or bus name must not differ only in case from
+    another of its kind (MS216, #198)."""
     decls: list[tuple[str, A.PartDecl | A.SectionDecl | A.InstrumentDecl | A.BusDecl]] = [
         ("part", p) for p in piece.parts
     ]
@@ -502,6 +505,28 @@ def _check_names(piece: A.Piece, ctx: _Ctx) -> None:
                 decl.span,
                 "use a shorter name",
             )
+        elif kind == "part" and IR.is_reserved_name(decl.name):
+            ctx.err(
+                "MS217",
+                f"{kind} name '{decl.name}' is a reserved file name on Windows",
+                decl.span,
+                "rename it (CON, PRN, AUX, NUL, COM0-9 and LPT0-9 cannot name a stem file)",
+            )
+    # #198: part, instrument and bus names become IR ids, unique within their kind even
+    # after casefolding (a part's stem `<name>.wav` is one file on a case-insensitive
+    # filesystem). Exact repeats are MS201.
+    first: dict[tuple[str, str], str] = {}
+    for kind, decl in decls:
+        if kind == "section":
+            continue
+        prev = first.setdefault((kind, decl.name.casefold()), decl.name)
+        if prev != decl.name:
+            ctx.err(
+                "MS216",
+                f"{kind} names '{shorten(prev)}' and '{shorten(decl.name)}' differ only in case",
+                decl.span,
+                "rename one of them: IR ids of a kind must differ in more than case",
+            )
 
 
 def _ir_name(name: str) -> str:
@@ -512,14 +537,8 @@ def _ir_name(name: str) -> str:
 
 
 def _validation_text(e: ValueError) -> str:
-    """A diagnostic message for `e`: pydantic's `ValidationError` text (a multi-line report
-    with the model name, input values and a documentation URL) is reduced to `field: reason`
-    items; any other `ValueError` keeps its own message."""
-    if isinstance(e, ValidationError):
-        return "; ".join(
-            f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors()
-        )
-    return str(e)
+    """A diagnostic message for `e` (`IR.validation_text`: `field: reason` items)."""
+    return IR.validation_text(e)
 
 
 def _reference_hz_error(what: str, hz: float) -> str | None:

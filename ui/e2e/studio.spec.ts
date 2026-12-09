@@ -251,3 +251,40 @@ test('#170: a superseded /analyze of the shown job is retried, not reported', as
   await expect(page.getByText(/superseded/)).toHaveCount(0)
   expect(violations).toEqual([])
 })
+
+test('#181: Retry by keyboard after a failed /analyze keeps focus on the heading and shows the spectrogram', async ({ page }) => {
+  const violations = cspViolations(page)
+  // the first /analyze fails with 500; the retry reaches the real backend
+  let failed = 0
+  await page.route('**/analyze', async (route) => {
+    if (route.request().method() !== 'POST' || failed > 0) return route.fallback()
+    failed++
+    const origin = await route.request().headerValue('origin')
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      headers: origin ? { 'access-control-allow-origin': origin } : {},
+      body: JSON.stringify({ detail: 'analysis exploded' }),
+    })
+  })
+  await page.goto('/')
+  await expect(page.getByTestId('backend-status')).toContainText('API')
+  await expect(page.getByTestId('check-status')).toContainText('no errors')
+  await page.getByLabel('Render rate (Hz)').selectOption('22050')
+  await page.getByTestId('render-button').click()
+  await expect(page.getByTestId('job-state')).toHaveText('completed', { timeout: 120_000 })
+
+  await expect(page.getByTestId('spectrogram-error')).toContainText('analysis exploded')
+  expect(failed).toBe(1)
+  const retry = page.getByTestId('spectrogram-retry')
+  await retry.focus()
+  await expect(retry).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(page.getByTestId('spectrogram')).toBeVisible()
+  await expect(page.locator('#spectrogram-heading')).toBeFocused()
+  await expect(retry).toHaveCount(0)
+  await expect(page.getByTestId('spectrogram-status')).toHaveText('')
+  await expect(page.locator('section[aria-labelledby="spectrogram-heading"]')).not.toHaveAttribute('aria-busy', 'true')
+  expect(violations).toEqual([])
+})

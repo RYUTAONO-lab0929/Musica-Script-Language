@@ -43,6 +43,7 @@ watch(spec, async (s) => {
   <section
     class="panel"
     aria-labelledby="spectrogram-heading"
+    :aria-busy="retrying ? 'true' : undefined"
   >
     <div class="panel-head">
       <h2
@@ -57,11 +58,22 @@ watch(spec, async (s) => {
         class="muted small"
       >{{ spec.db.length }} × {{ spec.band_edges_hz.length - 1 }} log bands · top {{ RANGE_DB }} dB</span>
     </div>
+    <!-- always rendered, so assistive technology is already watching it when "Retrying…" appears -->
+    <p
+      class="status-line muted"
+      role="status"
+      data-testid="spectrogram-status"
+    >
+      {{ retrying ? 'Retrying…' : '' }}
+    </p>
     <div
       v-if="state.output?.spectrogramError"
       class="error-row"
     >
+      <!-- left out while retrying: a failed retry inserts it again, so role=alert is announced
+           even when the text equals the previous error (#181) -->
       <p
+        v-if="!retrying"
         class="error-text"
         role="alert"
         data-testid="spectrogram-error"
@@ -121,6 +133,8 @@ watch(spec, async (s) => {
 
 <style scoped>
 .small { font-size: 11px; }
+.status-line { margin: 0; }
+.status-line:not(:empty) { margin: 0 0 6px; }
 .error-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .error-row p { margin: 0; }
 .figure { margin: 0; }

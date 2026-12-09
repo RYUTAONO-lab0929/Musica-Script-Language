@@ -927,8 +927,10 @@ describe('a superseded /analyze (#170)', () => {
       const s = await failed(analyze)
       await s.retrySpectrogram()
       expect(analyze).toHaveBeenCalledTimes(2)
-      expect(s.state.output?.spectrogramError).toBe('boom')
+      expect(s.state.output?.spectrogramError).toBe('Retry failed: boom')
       expect(s.state.retryingFor).toBeNull()
+      await s.retrySpectrogram() // failing again keeps the prefix, without stacking it
+      expect(s.state.output?.spectrogramError).toBe('Retry failed: boom')
     })
 
     it('runs one request at a time', async () => {
@@ -997,6 +999,40 @@ describe('a superseded /analyze (#170)', () => {
       await oldRetry
       expect(s.state.retryingFor).toBeNull()
       expect(s.state.output?.jobId).toBe(OTHER)
+    })
+
+    it('ABA: A -> B -> A\' while the retry of A runs keeps A\' separate (#181)', async () => {
+      const B = 'c'.repeat(32)
+      const oldPending = deferred<Answer>()
+      const newPending = deferred<Answer>()
+      let aCalls = 0
+      const analyze = vi.fn((id: string) => {
+        if (id === B) return Promise.resolve(answer(id))
+        const n = ++aCalls
+        if (n === 1 || n === 3) return Promise.reject(new ApiError('boom', 500)) // A and A' first tries
+        return n === 2 ? oldPending.promise : newPending.promise // A's retry, then A''s retry
+      })
+      const s = await failed(analyze)
+      const outputA = s.state.output
+      const retryA = s.retrySpectrogram()
+      expect(s.state.retryingFor).toBe(outputA)
+      await s.loadJob(withMix(B), false)
+      await s.loadJob(withMix(ID), false) // A': same job id, a new output that failed again
+      const outputA2 = s.state.output
+      expect(outputA2).not.toBe(outputA)
+      expect(outputA2?.spectrogramError).toBe('boom')
+      expect(s.state.retryingFor).not.toBe(outputA2) // A's retry does not count for A'
+      const retryA2 = s.retrySpectrogram()
+      expect(s.state.retryingFor).toBe(outputA2)
+      oldPending.resolve(answer(ID)) // the stale answer of A must not land on A'
+      await retryA
+      expect(s.state.output?.spectrogram).toBeNull()
+      expect(s.state.retryingFor).toBe(outputA2) // nor clear A''s own retry
+      newPending.resolve(answer(ID))
+      await retryA2
+      expect(s.state.output?.spectrogram).toEqual(SPEC)
+      expect(s.state.output?.spectrogramError).toBeNull()
+      expect(s.state.retryingFor).toBeNull()
     })
   })
 })

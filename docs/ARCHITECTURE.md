@@ -190,12 +190,12 @@ uv run python -m musicascript.api.openapi   # schemas/openapi.json を再生成�
 | `POST /compile` `{source}` | Music IR と警告。エラー時は `ok:false` と診断 |
 | `POST /format` `{source}` | 整形結果と `changed` |
 | `POST /render` `{source}` または `{ir}`, `sample_rate` | 202 + ジョブ。完了後 `result.render` / `result.analysis` と `files.mix` / `files.stems` / `files.ir` の URL |
-| `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6 |
+| `POST /compose` `{prompt, provider, max_iters, sample_rate}` | 202 + ジョブ（`agent.loop.compose`）。provider 既定は `rule-based`。`claude-code` / `anthropic` / `openai` はサーバ起動時に `--allow-provider` で有効化されたものだけ（リクエストだけでは有料 API を起動できない。未有効化は 403）。`auto` は受け付けない。`max_iters` ≤ 6。結果の `render` は書き出した版のレンダラ報告（render ジョブと同じ形。`render.warnings` もここ, #161） |
 | `GET /jobs?status=&kind=&created_after=&created_before=&limit=&offset=` | 履歴一覧（以前のサーバ実行分も含む、新しい順）。`status` / `kind` は繰り返し指定可、時刻は Unix 秒（after は含む・before は含まない）、`limit` ≤ 100（既定 20）。各要素は id・種別・状態・時刻・`source_hash`・provider・反復回数・解析サマリ・ファイル名（ジョブ相対）・バイト数・エラー要約。結果本体は `GET /jobs/{id}` |
 | `GET /jobs/{id}` | 状態 `queued/running/completed/failed/cancelled/timed_out/interrupted/expired`、進捗（compose は反復回数）、結果、ファイル URL、履歴項目（`source_hash` など）。再起動後の過去 id も可 |
 | `POST /jobs/{id}/cancel` | ワーカープロセス群を SIGTERM→SIGKILL で停止 |
 | `GET /jobs/{id}/files/{path}` | 許可リストのみ: `mix.wav` `piece.wav` `stems/*.wav` `piece.msc` `iterN.msc` `piece.ir.json`（JSON はパス伏せ字処理して返す）。`result.json` 等の内部ファイルは配信しない |
-| `POST /analyze` `{job_id, file?, max_frames, n_bands}` | UI 用スペクトログラム（`analysis.spectrogram_file`: 必要な窓だけ読むのでファイル長に依らず追加メモリ約 12 MB、≤1024 列 × ≤256 対数帯域, dB）と解析値。mix の解析値はジョブ自身が計算したものを再利用。stem などは 2^21 サンプル以下のときだけサーバ内で `analyze`（それ以上は `analysis: null` と理由）。同時実行 1 |
+| `POST /analyze` `{job_id, file?, max_frames, n_bands}` | UI 用スペクトログラム（`analysis.spectrogram_file`: 必要な窓だけ読むのでファイル長に依らず追加メモリ約 12 MB、≤1024 列 × ≤256 対数帯域, dB）と解析値。mix の解析値はジョブ自身が計算したものを再利用。stem などは 2^21 サンプル以下のときだけサーバ内で `analyze`（それ以上は `analysis: null` と理由）。同時実行 1。別ジョブへの新しい要求が来ると、待機中・実行中の古い要求は 409（superseded）で打ち切る（#161, `api/analyze_gate.py`）。同じジョブへの要求は従来どおり最大 30 秒待ち、空かなければ 429 |
 | `GET /assets?q=&kind=&limit=` / `GET /assets/{id}` | ローカルレジストリ検索。`assets.to_public` の公開ビュー（安定 ID、パスなし） |
 | `GET /diagnostics/system` | 実際に検出したもの: 依存パッケージ（core / optional extra）の版、プラグインホスト（pedalboard / AVFoundation）、外部ツール（`claude`、PDF 用 engraver の種類）、資産レジストリの種類別件数、知識プロファイルの検証結果、ジョブ保存量と空きディスク。名前・件数・バイト数のみ（パス・環境変数値なし） |
 | `GET /profiles?q=&kind=` / `GET /profiles/{id}` | 知識プロファイル（`api/library.py`、`knowledge.load_catalog` をサーバ実行中キャッシュ）。詳細は主張・引用された出典（ソースレジストリの項目そのもの: 題名・ライセンス・取得日など、架空の出典は作らない）・主張が `derived/<file>.json: <key>` で引用した実測データ（同じパック内のみ、4 MiB 上限、シンボリックリンク不可）・検証 issue。パックは `builtin:musicascript` のような名前、ファイルはパック内相対パスで示す |

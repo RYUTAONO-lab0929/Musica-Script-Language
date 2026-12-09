@@ -195,3 +195,42 @@ def test_team_no_improvement_exports_lowest_deficit_version(tmp_path: Path) -> N
     assert deficits[0] < deficits[-1]
     assert rep["final"]["version"] == 1
     assert "vel 0.003" in (tmp_path / "piece.msc").read_text()
+
+
+def _prog_alias(vel: float) -> str:
+    """A4 plus a 20 kHz voice, which the Nyquist guard drops (and reports) at 22.05 kHz."""
+    return (
+        '```\npiece "x" { instrument s = synth.sine() part p on s { at 0s: seq [A4:1s] vel '
+        f"{vel} at 0s: seq [20000hz:1s] }} }}\n```"
+    )
+
+
+ALIAS_WARNING = (
+    "1 voice(s) of synth.sine at or above the Nyquist frequency (11025 Hz at 22050 Hz) were "
+    "not synthesised (they would alias to a wrong pitch)"
+)
+
+
+def test_compose_result_carries_the_render_report_and_its_warnings(tmp_path: Path) -> None:
+    """#161: the renderer's warnings were dropped; now `result.render` is the exported
+    version's render report, where a render job keeps it."""
+    res = compose("x", tmp_path, provider=_Seq([_prog_alias(0.5)]), max_iters=1, sr=SR)
+    assert res["final_iteration"] == 1
+    assert res["render"]["sample_rate"] == SR and res["render"]["engine"]
+    assert res["render"]["warnings"] == [ALIAS_WARNING]
+    rep = json.loads((tmp_path / "report.json").read_text())
+    assert rep["render"]["warnings"] == [ALIAS_WARNING]
+
+
+def test_compose_render_report_is_the_exported_versions(tmp_path: Path) -> None:
+    """The report belongs to the version that was exported (lowest deficit), not the last."""
+    prov = _Seq([_prog(0.003), _prog_alias(0.001)])  # the second one is quieter: worse
+    res = compose("x", tmp_path, provider=prov, max_iters=2, sr=SR)
+    assert res["iterations"] == 2 and res["final_iteration"] == 1
+    assert res["history"][1]["audio_problems"]  # the aliasing version did render
+    assert "warnings" not in res["render"]  # like a render job's report without warnings
+
+
+def test_compose_without_a_rendered_version_has_no_render_report(tmp_path: Path) -> None:
+    res = compose("x", tmp_path, provider=_Seq(["```\nnot a program\n```"]), max_iters=1, sr=SR)
+    assert res["ok"] is False and "render" not in res

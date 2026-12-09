@@ -185,6 +185,9 @@ def compose(
         export(b_res, out_dir / "piece.wav", out_dir / "stems")
         result["ok"] = not b_problems
         result["final_iteration"] = b_it
+        # The renderer's report of the exported version, in the same place as a render job's
+        # (`result.render`), so its `warnings` (e.g. the Nyquist guard, #137) reach clients (#161).
+        result["render"] = b_res.report
         result["files"] = sorted(
             str(p.relative_to(out_dir)) for p in out_dir.rglob("*") if p.is_file()
         )

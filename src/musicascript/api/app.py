@@ -17,7 +17,6 @@ import platform
 import re
 import shutil
 import sys
-import threading
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -34,7 +33,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from musicascript import assets
 from musicascript.agent import providers as prov
 from musicascript.agent.loop import MAX_ITERS_HARD
-from musicascript.analysis import analyze, spectrogram_file
+from musicascript.analysis import AnalysisCancelled, analyze, spectrogram_file
 from musicascript.assets.registry import PUBLIC_SCHEMA
 from musicascript.assets.scanner import safe_lstat
 from musicascript.ir import SCHEMA_VERSION, MigrationError, load_ir, music_ir_schema
@@ -45,6 +44,7 @@ from musicascript.lang.formatter import format_source
 from musicascript.lang.parser import MAX_SOURCE_BYTES
 from musicascript.runtime.standalone import renderer
 
+from .analyze_gate import AnalyzeBusy, AnalyzeGate, AnalyzeSuperseded
 from .jobs import (
     FINAL,
     JOB_KINDS,
@@ -91,7 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     redact = Redactor(cfg)
     jobs = JobManager(cfg, redact)
     library = Library(cfg.evidence_dir, redact)
-    analyze_slot = threading.Semaphore(1)
+    analyze_gate = AnalyzeGate()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -500,28 +500,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not rel.endswith(".wav"):
             raise HTTPException(404, "no such file")
         path = resolve_job_file(job, rel)
-        if not analyze_slot.acquire(timeout=30):
-            raise HTTPException(429, "another analysis is running; retry later")
         try:
-            note = None
-            if rel == mix and job.result is not None:
-                analysis = mix_analysis(job.result)  # computed by the job itself
-            else:
-                analysis = None
-            if analysis is None:
-                info = sf.info(str(path))
-                if info.frames * info.channels <= cfg.max_sync_analyze_samples:
-                    x, sr = sf.read(str(path), always_2d=True)
-                    analysis = analyze(x, sr)
-                    del x
+            # a request for another job supersedes this one (#161): see analyze_gate
+            with analyze_gate.enter(job.id) as ticket:
+                note = None
+                if rel == mix and job.result is not None:
+                    analysis = mix_analysis(job.result)  # computed by the job itself
                 else:
-                    note = (
-                        f"file has more than {cfg.max_sync_analyze_samples} samples; "
-                        "full analysis is only kept for the mix (computed by the job)"
-                    )
-            spec = spectrogram_file(str(path), max_frames=body.max_frames, n_bands=body.n_bands)
-        finally:
-            analyze_slot.release()
+                    analysis = None
+                if analysis is None:
+                    info = sf.info(str(path))
+                    if info.frames * info.channels <= cfg.max_sync_analyze_samples:
+                        x, sr = sf.read(str(path), always_2d=True)
+                        analysis = analyze(x, sr)
+                        del x
+                        ticket.check()
+                    else:
+                        note = (
+                            f"file has more than {cfg.max_sync_analyze_samples} samples; "
+                            "full analysis is only kept for the mix (computed by the job)"
+                        )
+                spec = spectrogram_file(
+                    str(path),
+                    max_frames=body.max_frames,
+                    n_bands=body.n_bands,
+                    should_stop=ticket.should_stop,
+                )
+        except AnalyzeBusy:
+            raise HTTPException(429, "another analysis is running; retry later") from None
+        except (AnalyzeSuperseded, AnalysisCancelled):
+            raise HTTPException(
+                409, "superseded by a newer analysis request for another job"
+            ) from None
         return {
             "job_id": job.id,
             "file": rel,

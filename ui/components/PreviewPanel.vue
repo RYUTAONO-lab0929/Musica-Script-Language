@@ -60,6 +60,10 @@ function onError() {
       >
         {{ out.kind }} {{ out.jobId.slice(0, 8) }}
         <template v-if="out.aiGenerated === false"> · not AI-generated</template>
+        · <a
+          :href="`#/analysis/${out.jobId}`"
+          data-testid="preview-analysis-link"
+        >full analysis</a>
       </span>
     </div>
     <p

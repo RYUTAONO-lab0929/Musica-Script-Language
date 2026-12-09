@@ -12,6 +12,17 @@ import type {
   MusicIR,
   SampleRate,
 } from './types'
+import type {
+  AssetList,
+  EvidenceList,
+  EvidenceReport,
+  HistoryPage,
+  HistoryQuery,
+  ProfileDetail,
+  ProfileList,
+  PublicAsset,
+  SystemDiagnostics,
+} from './types-library'
 import { FINAL_STATUSES } from './types'
 
 export class ApiError extends Error {
@@ -46,6 +57,20 @@ function detailMessage(detail: unknown, status: number): string {
       .join('; ')
   }
   return `HTTP ${status}`
+}
+
+type QueryValue = string | number | readonly (string | number)[] | null | undefined
+
+/** `?a=1&b=x&b=y` from the set values (arrays repeat the key); '' when nothing is set. */
+export function queryString(params: Record<string, QueryValue>): string {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '') continue
+    if (Array.isArray(v)) v.forEach(x => q.append(k, String(x)))
+    else q.append(k, String(v))
+  }
+  const s = q.toString()
+  return s ? `?${s}` : ''
 }
 
 export function createApi(base: string, fetchImpl: FetchLike = (i, o) => fetch(i, o)) {
@@ -98,6 +123,27 @@ export function createApi(base: string, fetchImpl: FetchLike = (i, o) => fetch(i
     ir: (path: string) => request<MusicIR>(path),
     analyze: (jobId: string, maxFrames = 512, nBands = 128) =>
       post<AnalyzeResponse>('/analyze', { job_id: jobId, max_frames: maxFrames, n_bands: nBands }),
+    /** `/analyze` of one file of a job (`file`: e.g. `stems/a.wav`; null: the mix). */
+    analyzeFile: (jobId: string, file: string | null, maxFrames = 256, nBands = 64) =>
+      post<AnalyzeResponse>('/analyze', {
+        job_id: jobId,
+        max_frames: maxFrames,
+        n_bands: nBands,
+        ...(file ? { file } : {}),
+      }),
+    jobs: (q: HistoryQuery = {}) =>
+      request<HistoryPage>(
+        `/jobs${queryString({ status: q.status, kind: q.kind, limit: q.limit, offset: q.offset })}`,
+      ),
+    systemDiagnostics: () => request<SystemDiagnostics>('/diagnostics/system'),
+    profiles: (q = '', kind: string | null = null) =>
+      request<ProfileList>(`/profiles${queryString({ q, kind })}`),
+    profile: (id: string) => request<ProfileDetail>(`/profiles/${encodeURIComponent(id)}`),
+    evidenceList: () => request<EvidenceList>('/evidence'),
+    evidence: (id: string) => request<EvidenceReport>(`/evidence/${encodeURIComponent(id)}`),
+    assets: (q = '', kind: string | null = null, limit = 200) =>
+      request<AssetList>(`/assets${queryString({ q, kind, limit })}`),
+    asset: (id: string) => request<PublicAsset>(`/assets/${encodeURIComponent(id)}`),
   }
 }
 

@@ -31,7 +31,24 @@ Open the UI on `127.0.0.1` (talks to `127.0.0.1:8765`) or on `localhost` (talks 
 | Audio preview + mix measurements + stems | `files.mix`, `analysis_summary`, `files.stems` |
 | Timeline of the Music IR: notes (log-frequency per track), synth gestures, audio events, track and bus control curves (same interpolation as the standalone renderer); clicking an event selects its source line | `files.ir` (`piece.ir.json`) |
 | Spectrogram (log bands, dBFS) | `POST /analyze` |
-| Project history | `GET /jobs` |
+| Project history (sidebar: latest 20) | `GET /jobs` |
+
+Further screens are selected from the navigation bar and addressed by the URL hash
+(`#/library/composer.bach`), so the page stays one client-rendered document under the same CSP.
+The Studio stays mounted while another screen is shown.
+
+| Screen | Backend |
+|---|---|
+| Composer library: each profile's claims by dimension, every cited source (title, authors, licence / terms, access date, stored-in-repo), the committed measured data its claims cite (`derived/*.json`, with generator, input corpus and method limits), and evidence reports (`docs/evidence/*.md`, plain text) | `GET /profiles`, `GET /profiles/{id}`, `GET /evidence`, `GET /evidence/{id}` |
+| Music history explorer: profiles on a time axis from their own `scope.period` (nothing inferred; undated work groups are listed separately), filter by kind and style/culture tag | `GET /profiles` |
+| Audio asset browser: search the local registry; stable ids and public metadata only, never paths | `GET /assets`, `GET /assets/{id}`, `GET /diagnostics/system` (kinds) |
+| Composition analysis: measurements of a finished job's mix or a stem, the render report, and each compose-loop iteration | `GET /jobs`, `GET /jobs/{id}`, `POST /analyze` |
+| Rendering settings: render / compose sample rate (shared with the Studio) and the limits the server enforces | `GET /diagnostics` |
+| Project history: all jobs with status / kind filters and paging; open in the Studio or in Analysis | `GET /jobs` |
+| System diagnostics: versions, runtimes, plugin hosts, tools (PDF engraver, `claude`), dependencies, asset registry, profile validation, job storage and free disk | `GET /diagnostics`, `GET /diagnostics/system` |
+
+Evidence reports are read from `docs/evidence/` only when the API runs from a source checkout
+(they are not part of the installed package).
 
 Only parameters the API accepts are offered. Composer profile, era, meter, tuning, tempo and
 instrumentation have no separate API fields; they go into the instruction text or the source.
@@ -48,6 +65,9 @@ pnpm e2e                                   # nuxt build + Playwright (CI job `ui
 The E2E test starts a real `musica serve` on a temporary `MUSICASCRIPT_HOME` (deleted afterwards)
 with LLM key variables removed, composes with the offline rule-based provider, checks that the
 `<audio>` element loads the WAV, edits the source (an error shows a located diagnostic and blocks
-rendering), re-renders and verifies the new job used the edited source. Set
+rendering), re-renders and verifies the new job used the edited source. `e2e/views.spec.ts` has
+one test per further screen; global setup scans two generated sine WAVs into the temporary home's
+asset registry for the asset browser, and the tests check that no page shows the home path. Every
+test fails on a Content-Security-Policy violation. Set
 `E2E_SCREENSHOT_DIR` to keep screenshots outside the repository; ports via `E2E_API_PORT`
 (8766) and `E2E_UI_PORT` (3123).

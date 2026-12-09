@@ -102,6 +102,7 @@ export interface Diagnostics {
   versions: Record<string, string | null>
   providers: ProviderInfo[]
   default_provider: string
+  runtimes?: { name: string, available: boolean }[]
   limits: {
     max_prompt_chars: number
     max_compose_iters: number

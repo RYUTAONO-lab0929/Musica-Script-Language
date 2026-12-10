@@ -42,7 +42,8 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - **Released v1.0.0 (2026-12-10).** Tag at 302a62a (PR #263); release notes = CHANGELOG `[1.0.0]`, known limitations first. The user approved releasing with DoD 13 and 15 as known limitations. Evidence: docs/evidence/30-github-release.md.
 - **DoD 29 done** (PR #262, docs/evidence/29-final-review.md). Merged since update 27: #252, #253, #254, #257, #258, #260, #262, #263.
 - **Incident (2026-12-09).** An unsandboxed `auval -a` most likely rewrote about 20 NI effect preference plists in the real `~/Library/Preferences`. Rule: never load plugins outside `sandbox-exec` with a temp HOME, not even to list them.
-- **DoD status.** All rows done except 13 and 15 (both need the user). Open bugs: only #211 (P2). State: NEEDS_USER_ACTION.
+- **After the release (2026-12-10).** PR #265: Starlette 1.10.0 / FastAPI 0.141.1 clear the four #202 advisories (issue #202 closed); PR #266: stale comments. PR #267: DoD 13 done by user decision (FM8 VST3; licensed vs demo mode unknown; no AU instrument rendered, #211).
+- **DoD status.** All rows done except 15 (Ableton, needs the user). Open bugs: only #211 (P2). State: NEEDS_USER_ACTION.
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -68,7 +69,7 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-Waiting on the user: DoD 13 (FM8 VST3 or another route) and DoD 15 (an empty Live 12 Set). Optional P2 work: #48, #202 task 3 (starlette 1.x), #211. Optional nit: the `BUILTIN_RECORD_ONLY_ESTABLISHED = 19` constant is repeated in three test files. When 13 or 15 lands, add a CHANGELOG entry and consider v1.0.1/v1.1.0.
+Waiting on the user: DoD 15 (an empty Live 12 Set, #24/#25). Optional P2 work: #48, #211. Optional nit: the `BUILTIN_RECORD_ONLY_ESTABLISHED = 19` constant is repeated in three test files. [Unreleased] in the CHANGELOG holds the starlette upgrade and DoD 13; consider a v1.0.1 release.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

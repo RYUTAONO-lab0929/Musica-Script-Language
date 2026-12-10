@@ -1,8 +1,8 @@
 {
   "project": "MusicaScript",
   "status": "NEEDS_USER_ACTION",
-  "updated_at": "2026-12-10T12:00:00+00:00",
-  "current_milestone": "M8 released (v1.0.0); DoD 13/15 open",
+  "updated_at": "2026-12-10T15:00:00+00:00",
+  "current_milestone": "v1.0.0 released; only DoD 15 open",
   "loop": {
     "cadence": "5m (session cron)",
     "max_parallel_agents": 4,
@@ -120,7 +120,10 @@
       "#259 (PR #260)",
       "#261 (PR #262)",
       "#33 release prep (PR #263)",
-      "#250 release packaging (PR #257)"
+      "#250 release packaging (PR #257)",
+      "#202 task 3 starlette 1.10 (PR #265)",
+      "PR #265 comment nits (PR #266)",
+      "DoD 13 by user decision (PR #267)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -182,7 +185,6 @@
     "Host disk ~17 GiB free (2026-12-09)"
   ],
   "needs_user": [
-    "DoD 13: approve FM8 VST3 (or another route) for an owned commercial instrument render",
     "DoD 15: open Ableton Live 12 with a new empty Set reserved for MusicaScript tests (#24, #25)"
   ]
 }

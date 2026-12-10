@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from musicascript.agent.context import knowledge_input
 from musicascript.agent.fake import CANNED_PROGRAM, ScriptedRoleProvider, canned
 from musicascript.agent.providers import ProviderError, get_provider
 from musicascript.agent.roles import ROLE_NAMES, Critique, parse_output, role_of, role_spec
@@ -91,6 +92,7 @@ def test_full_pipeline_handoffs_and_report(tmp_path: Path) -> None:
         for c in claims
         for s in c["sources"]
     )
+    assert all(isinstance(s["consulted_at_locator"], bool) for c in claims for s in c["sources"])
     assert "secret" not in json.dumps(rep)
     # composer receives every plan; arranger receives the compiled draft and its reports
     assert {"historian", "theory_plan", "orchestration", "sound_design", "performance"} <= set(
@@ -410,3 +412,28 @@ def test_assumed_output_counts_in_token_precheck(tmp_path: Path) -> None:
 def test_compose_team_default_provider_is_not_a_real_llm(tmp_path: Path) -> None:
     rep = compose_team("x", tmp_path, asset_search=None, sr=SR)
     assert rep["provider"] == "scripted-fake" and rep["ai_generated"] is False
+
+
+def test_partial_sources_carry_read_parts_and_per_citation_status() -> None:
+    """#259: a `partial` source is never handed to the model without the parts read, and every
+    citation says whether the text was read where it points."""
+    k = knowledge_input(["culture.hindustani"])
+    cites = {
+        (c["claim_id"], s["id"]): s
+        for p in k["profiles"]
+        for c in p["claims"]
+        for s in c["sources"]
+    }
+    partial = [s for s in cites.values() if s["consulted"] == "partial"]
+    assert partial and all("read_parts" in s for s in partial)
+    assert all("read_parts" not in s for s in cites.values() if s["consulted"] != "partial")
+    clarke = cites[("culture.hindustani#tal-cycle", "SRC-CLARKE-2024")]
+    assert clarke["read_parts"] == ["§1", "§2", "§4"] and clarke["consulted_at_locator"] is True
+    # a mixed locator cannot be checked against the parts read
+    mixed = cites[("culture.hindustani#common-tals", "SRC-CLARKE-2024")]
+    assert mixed["locator"] == "§1.4, Figs 1.4.1-1.4.2" and mixed["consulted_at_locator"] is False
+    # Midya records no parts, so it is record-only wherever it is cited
+    midya = cites[("culture.hindustani#shruti-theory-vs-practice", "SRC-MIDYA-2015")]
+    assert midya["read_parts"] == [] and midya["consulted_at_locator"] is False
+    full = cites[("culture.hindustani#common-tals", "SRC-SRINIVASAMURTHY-2017")]
+    assert full["consulted"] == "full" and full["consulted_at_locator"] is True

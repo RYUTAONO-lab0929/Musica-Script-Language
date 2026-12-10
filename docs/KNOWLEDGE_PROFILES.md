@@ -87,8 +87,10 @@ sources:
   covers `§1`, `§1.4`, ...; not `§10`). `partial` counts as consulted for a claim **only when
   that claim's locator points inside the part that was read**: every `§` section in the
   citation's `locator` must lie inside a `read_parts` entry. Where the locator cannot be
-  checked against what was read — no `read_parts`, no locator, or a locator without a `§`
-  section — `partial` is treated as `record-only` (#255).
+  checked against what was read — no `read_parts`, no locator, a section range (`§1–3`,
+  `§1-3`, `§§1-3`), or a locator with any part that is not a single `§` section (`ch. 3,
+  §1.2`, `p. 12`, `§1.4, Figs 1.4.1-1.4.2`) — `partial` is treated as `record-only` (#255,
+  #259). Cite one or more single sections separated by commas, e.g. `§1.3, §2.4`.
 - `record-only` — bibliographic record, contents list, abstract or publisher extract only.
 - `unknown` — nothing recorded; the default, and treated like `record-only`.
 
@@ -176,6 +178,12 @@ that matches what was actually read (`full`, `partial` with `read_parts`, or `re
 Where no cited source was really read, lower the claim to `confidence: medium` or `low`. Do
 not mark a source `full` to silence the error. Check the result with
 `musica profiles validate path/to/pack`.
+
+A pack with a source marked `consulted: partial` but no `read_parts` now fails validation for
+every `confidence: high` claim that cites no other consulted source, because such a source
+counts as record-only for every claim (#255, #259). Locators that are not `§` sections (pages,
+chapters, figures, tables, or ranges such as `§1–3`) can never count as consulted under
+`partial`, so give such citations a `full` source or a lower confidence.
 
 ## CLI
 

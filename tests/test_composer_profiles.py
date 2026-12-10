@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 from types import ModuleType
 
@@ -59,6 +60,10 @@ FIXTURE = ROOT / "tests" / "fixtures" / "knowledge" / "chorales" / "synthetic-ch
 MACHAUT = ("composer.machaut", "composer.machaut.motets", "composer.machaut.messe")
 BACH = ("composer.bach", "composer.bach.chorales", "composer.bach.fugue")
 
+# #255 warnings on established record-only claims in the built-in pack: 9 Machaut, 2 Machaut
+# motets, 3 Bach, 4 Bach fugue, 1 Bach chorales. Update when a claim's sources change.
+BUILTIN_RECORD_ONLY_ESTABLISHED = 19
+
 
 @pytest.fixture(scope="module")
 def catalog():  # type: ignore[no-untyped-def]
@@ -82,6 +87,17 @@ def test_profiles_validate_without_errors_or_warnings(catalog) -> None:  # type:
     # the only accepted issues are the #255 warnings on established record-only claims
     other = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING not in i.message]
     assert other == [], [i.format() for i in other]
+    warned = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING in i.message]
+    assert all(i.level == "warning" for i in warned), [i.format() for i in warned]
+    assert len(warned) == BUILTIN_RECORD_ONLY_ESTABLISHED, [i.format() for i in warned]
+    per_file = Counter(Path(i.file).stem for i in warned)
+    assert per_file == {
+        "composer.machaut": 9,
+        "composer.machaut.motets": 2,
+        "composer.bach": 3,
+        "composer.bach.fugue": 4,
+        "composer.bach.chorales": 1,
+    }
     assert set(MACHAUT + BACH) <= set(catalog.profiles)
 
 

@@ -58,8 +58,9 @@ AlgorithmStatus = Literal["implemented", "planned"]
 # - `full`: the text was read.
 # - `partial`: only some parts were read; `read_parts` names them. `partial` counts as
 #   consulted for a claim ONLY when that claim's locator points inside a read part. Where the
-#   locator cannot be checked against what was read (no `read_parts`, no locator, or a locator
-#   without a `§` section number), `partial` is treated as record-only.
+#   locator cannot be checked against what was read, `partial` is treated as record-only: no
+#   `read_parts`, no locator, a section range (`§1–3`, `§1-3`, `§§1-3`), or a locator with any
+#   part that is not a single `§` section (`ch. 3, §1.2`, `p. 12`, `§1.4, Figs 1.4.1`) (#259).
 # - `record-only`: bibliographic record, contents list, abstract or publisher extract only.
 # - `unknown`: not recorded; treated like `record-only` by validation.
 Consultation = Literal["full", "partial", "record-only", "unknown"]
@@ -67,6 +68,8 @@ CONSULTED_TEXT: frozenset[str] = frozenset({"full", "partial"})
 # A section number as used in claim locators: `§2`, `§1.4`, `§2.5.9`.
 SectionLocator = Annotated[str, Field(pattern=r"^§[0-9]+(\.[0-9]+)*$", max_length=32)]
 _SECTION = re.compile(r"§\s*([0-9]+(?:\.[0-9]+)*)")
+# Separators between the parts of a claim locator (`§1.6, §2.5.9`).
+_LOCATOR_SEP = re.compile(r"[,;]")
 
 
 def locator_sections(locator: str | None) -> list[tuple[str, ...]]:
@@ -74,11 +77,30 @@ def locator_sections(locator: str | None) -> list[tuple[str, ...]]:
     return [tuple(m.group(1).split(".")) for m in _SECTION.finditer(locator or "")]
 
 
+def checkable_sections(locator: str | None) -> list[tuple[str, ...]] | None:
+    """The `§` sections of a locator that can be checked against `read_parts`, or None.
+
+    A checkable locator is one or more single `§` sections separated by commas or semicolons:
+    `"§1.6, §2.5.9"` -> `[("1", "6"), ("2", "5", "9")]`. Anything else is None (#259): no
+    locator, a range (`§1–3`, `§1-3`, `§§1-3`), or any part that is not a single `§` section
+    (`ch. 3, §1.2`, `p. 12`, `§1.4, Figs 1.4.1-1.4.2`). Reading such a locator by its first
+    section would overstate how much of the source was read."""
+    if not locator or not locator.strip():
+        return None
+    out: list[tuple[str, ...]] = []
+    for part in _LOCATOR_SEP.split(locator):
+        m = _SECTION.fullmatch(part.strip())
+        if m is None:
+            return None
+        out.append(tuple(m.group(1).split(".")))
+    return out
+
+
 def locator_within(locator: str | None, read_parts: list[str]) -> bool:
-    """True if `locator` cites at least one `§` section and every cited section lies inside one
-    of `read_parts` (`§1` covers `§1` and `§1.4`, not `§10`). Anything else cannot be checked
-    against what was read and is False."""
-    cited = locator_sections(locator)
+    """True if `locator` is checkable (see `checkable_sections`) and every cited section lies
+    inside one of `read_parts` (`§1` covers `§1` and `§1.4`, not `§10`). Anything else cannot be
+    checked against what was read and is False."""
+    cited = checkable_sections(locator)
     parts = [p for r in read_parts for p in locator_sections(r)]
     if not cited or not parts:
         return False

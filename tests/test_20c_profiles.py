@@ -49,6 +49,10 @@ NEW = (*STOCKHAUSEN, "composer.takemitsu", "composer.sakamoto")
 OCT = [frozenset((k + i) % 12 for i in (0, 1, 3, 4, 6, 7, 9, 10)) for k in range(3)]
 WT = [frozenset(range(k, 12, 2)) for k in range(2)]
 
+# #255 warnings on established record-only claims in the built-in pack: 9 Machaut, 2 Machaut
+# motets, 3 Bach, 4 Bach fugue, 1 Bach chorales. Update when a claim's sources change.
+BUILTIN_RECORD_ONLY_ESTABLISHED = 19
+
 
 @pytest.fixture(scope="module")
 def catalog():  # type: ignore[no-untyped-def]
@@ -69,6 +73,10 @@ def test_profiles_load_without_issues(catalog) -> None:  # type: ignore[no-untyp
     # the only accepted issues are the #255 warnings on established record-only claims
     other = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING not in i.message]
     assert other == [], [i.format() for i in other]
+    warned = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING in i.message]
+    assert all(i.level == "warning" for i in warned), [i.format() for i in warned]
+    assert len(warned) == BUILTIN_RECORD_ONLY_ESTABLISHED, [i.format() for i in warned]
+    assert not [i for i in warned if any(pid in i.file for pid in NEW)]
     assert set(NEW) <= set(catalog.profiles)
     for pid in STOCKHAUSEN[1:]:
         p = catalog.profiles[pid].profile

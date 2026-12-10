@@ -23,8 +23,8 @@ pull requests (or, where noted, issues) on GitHub.
   grammar/tal checkers (#79); Stockhausen, Takemitsu and Sakamoto (late period) (#83).
 - Local asset registry with a read-only scanner (#35), sample analysis and descriptor-based
   natural-language search (#53).
-- Plugin runtime: render IR through a real AU instrument and effect (#46); plugin IR through
-  the HTTP API (#183); installed-plugin discovery and local smoke evidence (#186).
+- Plugin runtime: render IR through a macOS-bundled AU instrument and effect (#46); plugin IR
+  through the HTTP API (#183); installed-plugin discovery and local smoke evidence (#186).
 - Local-only backend API (FastAPI) and `musica serve` (#42), with persistent job history (#56).
 - AI composition agent: real LLM compose via the `claude-code` provider (#39); a multi-role
   agent (#77); `musica repair` for compile errors (#184); dossier-grounded composition with
@@ -41,7 +41,14 @@ pull requests (or, where noted, issues) on GitHub.
 - Resumable, robots-compliant IMSLP metadata collector (#47).
 - Demonstration works 01-13 (#96, #98).
 - Hypothesis property tests (#66).
-- Documentation: a task-oriented user guide (#241) and release-readiness evidence (#237, #242).
+- Documentation: a task-oriented user guide (#241) and release-readiness evidence for DoD
+  24-28 (#237).
+- Evidence: an owned (user-licensed) commercial AU effect rendered through the sandboxed plugin
+  path (DoD 14, #242); commercial instruments (DoD 13) not yet verified.
+- Knowledge sources record how much of each was read (`consulted`, and `read_parts` for a
+  partial reading). A `confidence: high` claim whose sources were all recorded but not read is
+  an error (capped at `medium`); a `status: established` claim like that gets a warning
+  (#252, #258).
 - `musica --version` and `musicascript.__version__`, read from the package metadata (issue #250).
 
 ### Changed
@@ -50,6 +57,7 @@ pull requests (or, where noted, issues) on GitHub.
   licences; agent state, CI config and the `ui/` app are left out (issue #250).
 - Provider `auto` never picks a paid API (#244).
 - CLI output flags create missing parent folders; `-o -` writes to stdout (#213, #220, #247).
+- Documentation: stale DoD rows 20, 25 and 27 and the README status refreshed (#254).
 
 ### Fixed
 
@@ -62,11 +70,12 @@ pull requests (or, where noted, issues) on GitHub.
   notes or channel-1 bends in plugin MIDI (#203, #209, #216).
 - UI, API and CLI: Studio races, render warnings and spectrogram retries (#126, #148, #152, #168,
   #172, #177, #179, #182); invalid IR reported as location and reason only (#224, #231).
+- Tests: two failures outside CI's setup fixed, and the music21 tests now run in CI (#253).
 
 ### Security
 
-- IR ids restricted to names, hardened stem export (#195, #204); IR limits on loaded IR and a
-  render memory budget (#199).
+- IR ids restricted to names, hardened stem export (#195); case-only duplicate ids and Windows
+  reserved names rejected (#204); IR limits on loaded IR and a render memory budget (#199).
 - PDF engravers confined like the plugin worker (#200, #221, #238); sandbox scope and shared
   deny list (#206).
 - FastAPI 0.120.1 / Starlette 0.49.3 for CVE-2025-62727 (#201); malformed Host values refused

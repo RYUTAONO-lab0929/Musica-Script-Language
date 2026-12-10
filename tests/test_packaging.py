@@ -6,6 +6,7 @@ its members against `[tool.hatch.build.targets.sdist]` in pyproject.toml.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tarfile
@@ -57,12 +58,20 @@ def sdist_members(tmp_path_factory: pytest.TempPathFactory) -> list[str]:
     if uv is None:
         pytest.skip("uv is not on PATH")
     out = tmp_path_factory.mktemp("sdist")
-    subprocess.run(
+    proc = subprocess.run(
         [uv, "build", "--sdist", "--out-dir", str(out), str(ROOT)],
-        check=True,
         capture_output=True,
+        text=True,
         timeout=300,
     )
+    if proc.returncode != 0:
+        # e.g. offline with no hatchling in the uv cache. CI sets the env var, so a real build
+        # failure there still fails the test.
+        tail = "\n".join(proc.stderr.strip().splitlines()[-10:])
+        message = f"`uv build --sdist` failed (exit {proc.returncode}):\n{tail}"
+        if os.environ.get("MUSICASCRIPT_REQUIRE_SDIST_BUILD") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
     (archive,) = out.glob("musicascript-*.tar.gz")
     with tarfile.open(archive) as tf:
         names = tf.getnames()

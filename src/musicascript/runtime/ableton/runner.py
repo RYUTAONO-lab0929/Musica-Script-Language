@@ -12,6 +12,7 @@ Degradation, never a silent skip). Render and save always remain manual steps.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -50,6 +51,13 @@ class ApplyReport:
         }
 
 
+# Error codes that mean the connection itself is gone: the run cannot continue after them.
+CONNECTION_CODES = frozenset({"closed", "unreachable", "timeout", "protocol", "auth", "too_large"})
+# A set_param read-back further than this from the sent value is reported.
+READBACK_REL_TOL = 1e-4
+READBACK_ABS_TOL = 1e-6
+
+
 class _Abort(Exception):
     pass
 
@@ -64,6 +72,9 @@ class _Runner:
             self.backend.verify_test_set()
         except NotTestSetError as e:
             self.report.aborted = f"test Set guard failed before {name}: {e}"
+            raise _Abort from None
+        except BridgeError as e:  # e.g. the connection broke: keep what was done so far
+            self.report.aborted = f"stopped before {name}: {e.code}: {e}"
             raise _Abort from None
         self.report.operations.append({"op": "verify_test_set", "batch": name, "status": "ok"})
 
@@ -83,6 +94,9 @@ class _Runner:
         except BridgeError as e:
             entry["status"] = "error"
             entry["error"] = f"{e.code}: {e}"
+            if e.code in CONNECTION_CODES:  # nothing more can be sent: stop, keep the report
+                self.report.aborted = f"stopped at {op}: {e.code}: {e}"
+                raise _Abort from None
             return None
         entry["status"] = "ok"
         entry["readback"] = _plain(result)
@@ -120,12 +134,23 @@ class _Runner:
                             Degradation("param", f"{t.device.name} has no parameter {name!r}")
                         )
                         continue
-                    self.op(
+                    back = self.op(
                         "set_param",
                         {"device": t.device.name, "name": name, "value": value},
                         lambda n=name, v=value: b.set_param(dev, n, v),
                         t.ir_track,
                     )
+                    if back is not None and not math.isclose(
+                        back, value, rel_tol=READBACK_REL_TOL, abs_tol=READBACK_ABS_TOL
+                    ):
+                        self.report.degradations.append(
+                            Degradation(
+                                "param_readback",
+                                f"{t.device.name} {name!r}: sent {value:g}, Live reports "
+                                f"{back:g} (quantised or clamped)",
+                                t.ir_track,
+                            )
+                        )
         for c in t.clips:
             self.op(
                 "create_midi_clip",
@@ -178,4 +203,6 @@ def apply_plan(plan: LivePlan, backend: LiveBackend) -> ApplyReport:
             run.track(t)
     except _Abort:
         pass
+    except BridgeError as e:  # defensive: any other bridge failure still returns the report
+        report.aborted = f"stopped: {e.code}: {e}"
     return report

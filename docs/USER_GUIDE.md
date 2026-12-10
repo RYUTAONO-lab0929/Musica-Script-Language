@@ -495,7 +495,18 @@ Safety rules the bridge enforces itself, so a client bug cannot bypass them:
 
 Optional `~/.musicascript/ableton/bridge.json` changes the port or the test Set name, e.g.
 `{"port": 9202, "test_set_name": "My-MS-Test.als"}`; restart Live after editing it. The ports
-11000, 11001, 9877 and 9878 are refused because other bridges use them.
+11000, 11001, 9877 and 9878 are refused because other bridges use them. (ADR-0004 speaks of
+`~/.musicascript/config`; the implementation keeps the bridge's settings in this separate
+`ableton/bridge.json` next to the token.)
+
+`MUSICASCRIPT_HOME` and Live: a Live started from the Dock or Finder does not inherit
+environment variables from your shell, so the Remote Script uses the default
+`~/.musicascript` even if you set `MUSICASCRIPT_HOME` for `musica`. Leave `MUSICASCRIPT_HOME`
+unset for `musica ableton ...`, or point it at `~/.musicascript`; otherwise the CLI looks for the
+token in the wrong folder and reports "no session token".
+
+The bridge closes a connection that sends no complete line within 3 seconds, or none for
+2 minutes, so idle connections cannot block it (at most 4 connections at a time).
 
 The plugin and Ableton Live commands were not run for this guide; plugin discovery and the
 runtime are covered by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`, the

@@ -6,10 +6,9 @@ periodically on Live's main thread, `log_message`, `show_message`, and
 `Live.Clip.MidiNoteSpecification`.
 """
 
-try:  # [unverified] `_Framework` ships with Live's MIDI Remote Scripts
-    from _Framework.ControlSurface import ControlSurface
-except ImportError:  # pragma: no cover - newer framework location [unverified]
-    from ableton.v2.control_surface import ControlSurface  # type: ignore
+# [unverified] `_Framework` ships with Live's MIDI Remote Scripts. If it is missing, the import
+# fails and Live does not load the script (it then never listens and writes no token).
+from _Framework.ControlSurface import ControlSurface
 
 from . import config
 from .commands import LiveCommands
@@ -58,7 +57,9 @@ class MusicaScriptSurface(ControlSurface):
             config.write_token(self._dir, token)
             commands = LiveCommands(self.song(), _note_spec_factory(), _live_version())
             dispatcher = Dispatcher(token, cfg["test_set_name"], commands, self.log_message)
-            self._server = BridgeServer(dispatcher, config.DEFAULT_HOST, cfg["port"])
+            self._server = BridgeServer(
+                dispatcher, config.DEFAULT_HOST, cfg["port"], self.log_message
+            )
             port = self._server.start()
             self.log_message("MusicaScript bridge listening on 127.0.0.1:%d" % port)
             self.show_message("MusicaScript bridge ready on port %d" % port)

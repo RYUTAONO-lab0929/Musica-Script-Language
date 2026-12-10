@@ -16,27 +16,47 @@ def _basename(path):
     return path.replace("\\", "/").rsplit("/", 1)[-1]
 
 
+# Reason codes (part of the wire protocol: `hello` reports only these when the guard fails).
+NOT_SAVED = "not_saved"
+WRONG_SET = "wrong_set"
+NO_SENTINEL = "no_sentinel"
+READ_ERROR = "read_error"
+
+
+def public_result(result):
+    """What `hello` may tell a client: pass/fail and a reason code. The file name of a Set
+    that is not the test Set is never sent."""
+    if result["ok"]:
+        return {"ok": True, "code": "", "file_name": result["file_name"]}
+    return {"ok": False, "code": result["code"]}
+
+
 def check_test_set(song, test_set_name):
-    """A dict: ok (bool), reason (str), file_name (str or None), sentinel (bool)."""
-    result = {"ok": False, "reason": "", "file_name": None, "sentinel": False}
+    """A dict: ok (bool), code (str), reason (str), file_name (str or None), sentinel (bool).
+    `file_name` is for the bridge itself; see `public_result` for what clients get."""
+    result = {"ok": False, "code": "", "reason": "", "file_name": None, "sentinel": False}
     try:
         path = getattr(song, "file_path", None)
         if not isinstance(path, str) or not path:
+            result["code"] = NOT_SAVED
             result["reason"] = "the Set is not saved (song.file_path is empty or unavailable)"
             return result
         name = _basename(path)
         result["file_name"] = name
         if name != test_set_name:
+            result["code"] = WRONG_SET
             result["reason"] = "the open Set is not the configured test Set"
             return result
         tracks = list(song.tracks)
         first = tracks[0].name if tracks else None
         result["sentinel"] = first == SENTINEL_TRACK_NAME
         if not result["sentinel"]:
+            result["code"] = NO_SENTINEL
             result["reason"] = "track 1 is not named " + SENTINEL_TRACK_NAME
             return result
     except Exception as exc:  # fail closed on anything the LOM throws
-        result = {"ok": False, "reason": "", "file_name": None, "sentinel": False}
+        result = {"ok": False, "code": READ_ERROR, "reason": "", "file_name": None}
+        result["sentinel"] = False
         result["reason"] = "could not read the Set: " + type(exc).__name__
         return result
     result["ok"] = True

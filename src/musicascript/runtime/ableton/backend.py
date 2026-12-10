@@ -45,6 +45,14 @@ MAX_RESPONSE_BYTES = 1024 * 1024  # same limit as the bridge
 MAX_TOKEN_FILE_BYTES = 1024
 MAX_CONFIG_BYTES = 4096
 RESERVED_PORTS = (11000, 11001, 9877, 9878)
+# The bridge reports only a reason code when the Test Set guard fails (never the open Set's
+# file name); these are the texts shown to the user.
+GUARD_REASONS = {
+    "not_saved": "the open Set is not saved",
+    "wrong_set": "the open Set is not the configured test Set",
+    "no_sentinel": f"track 1 of the open Set is not named {SENTINEL_TRACK_NAME}",
+    "read_error": "the bridge could not read the open Set",
+}
 
 
 class LiveBackend(Protocol):
@@ -201,7 +209,13 @@ class BridgeBackend:
             try:
                 chunk = self._sock.recv(65536)
             except TimeoutError:
+                self.close()
                 raise BridgeError("the bridge did not answer in time", "timeout") from None
+            except OSError as e:  # reset by the bridge, Live quit, ...
+                self.close()
+                raise BridgeError(
+                    f"the connection to the bridge broke ({type(e).__name__})", "closed"
+                ) from None
             if not chunk:
                 self.close()
                 raise BridgeError("the bridge closed the connection", "closed")
@@ -214,7 +228,14 @@ class BridgeBackend:
             raise BridgeError("not connected", "closed")
         req_id = next(self._ids)
         req = {"id": req_id, "token": self._token, "cmd": cmd, "args": args or {}}
-        self._sock.sendall(json.dumps(req, allow_nan=False).encode("utf-8") + b"\n")
+        data = json.dumps(req, allow_nan=False).encode("utf-8") + b"\n"
+        try:
+            self._sock.sendall(data)
+        except OSError as e:  # broken pipe / reset: Live quit or the script was reloaded
+            self.close()
+            raise BridgeError(
+                f"the connection to the bridge broke ({type(e).__name__})", "closed"
+            ) from None
         try:
             resp = json.loads(self._readline().decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
@@ -247,8 +268,9 @@ class BridgeBackend:
         r = self.call("hello")
         guard = _obj(r.get("test_set"))
         ok = guard.get("ok") is True
-        reason = str(guard.get("reason", ""))
-        file_name = guard.get("file_name")
+        code = str(guard.get("code", ""))
+        reason = "" if ok else GUARD_REASONS.get(code, "refused (unknown reason code)")
+        file_name = guard.get("file_name") if ok else None
         # the client re-checks what it expects, so a misconfigured bridge cannot pass
         if ok and file_name != self.marker.file_name:
             ok, reason = False, "the bridge's test Set name differs from the configured one"

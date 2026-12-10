@@ -116,7 +116,10 @@ def test_refuses_a_non_test_set() -> None:
         with pytest.raises(NotTestSetError) as e:
             b.connect()
         print(json.dumps({"refused": str(e.value)}))
-        with pytest.raises(NotTestSetError):
-            b.set_tempo(99.0)  # the bridge refuses server-side as well
+        # Never send a write to a non-test Set: probe the server-side guard with the read-only
+        # guarded command `verify_test_set`; the bridge itself answers `not_test_set`.
+        with pytest.raises(NotTestSetError) as refused:
+            b.call("verify_test_set")
+        assert refused.value.code == "not_test_set"
     finally:
         b.close()

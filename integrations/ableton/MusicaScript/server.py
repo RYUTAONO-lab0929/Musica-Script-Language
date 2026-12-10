@@ -8,6 +8,7 @@ main thread and how often it is called is not yet measured].
 
 import errno
 import socket
+import time
 
 from .protocol import MAX_REQUEST_BYTES, encode
 
@@ -15,11 +16,18 @@ MAX_CLIENTS = 4
 MAX_REQUESTS_PER_POLL = 32  # bound the work done in one UI tick
 RECV_CHUNK = 65536
 MAX_PENDING_OUT = 4 * 1024 * 1024
+# A connection must send its first complete line within this many seconds, and is closed after
+# this long without any complete line, so idle (unauthenticated) sockets cannot hold the
+# MAX_CLIENTS slots.
+FIRST_LINE_TIMEOUT = 3.0
+IDLE_TIMEOUT = 120.0
 
 
 class _Client:
-    def __init__(self, sock):
+    def __init__(self, sock, now):
         self.sock = sock
+        self.opened = now
+        self.last_line = None  # time of the last complete line
         self.inbuf = b""
         self.outbuf = b""
         self.eof = False  # the peer will send nothing more
@@ -27,9 +35,12 @@ class _Client:
 
 
 class BridgeServer:
-    def __init__(self, dispatcher, host="127.0.0.1", port=9201, log=None):
+    def __init__(self, dispatcher, host="127.0.0.1", port=9201, log=None, clock=None):
         if host != "127.0.0.1":
             raise ValueError("the bridge listens on 127.0.0.1 only")
+        self.clock = clock if clock is not None else time.monotonic
+        self.first_line_timeout = FIRST_LINE_TIMEOUT
+        self.idle_timeout = IDLE_TIMEOUT
         self.dispatcher = dispatcher
         self.host = host
         self.port = port
@@ -40,6 +51,10 @@ class BridgeServer:
     def start(self):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
+            # restart on the same port while old connections are in TIME_WAIT (Live restarts
+            # the script when the control surface is re-selected). SO_REUSEPORT is not set: it
+            # would let a second process bind the same port.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((self.host, self.port))
             sock.listen(MAX_CLIENTS)
             sock.setblocking(False)
@@ -79,7 +94,7 @@ class BridgeServer:
                 sock.close()
                 continue
             sock.setblocking(False)
-            self.clients.append(_Client(sock))
+            self.clients.append(_Client(sock, self.clock()))
 
     def _read(self, client):
         while True:
@@ -111,6 +126,7 @@ class BridgeServer:
                 return budget
             line, client.inbuf = client.inbuf[:nl], client.inbuf[nl + 1 :]
             budget -= 1
+            client.last_line = self.clock()
             response, close = self.dispatcher.handle_line(line.rstrip(b"\r"))
             client.outbuf += encode(response)
             if close or len(client.outbuf) > MAX_PENDING_OUT:
@@ -130,18 +146,45 @@ class BridgeServer:
                 return
             client.outbuf = client.outbuf[sent:]
 
+    def _expired(self, client):
+        now = self.clock()
+        if client.last_line is None:
+            return now - client.opened > self.first_line_timeout
+        return now - client.last_line > self.idle_timeout
+
+    def _service(self, client, budget):
+        if not (client.closing or client.eof):
+            self._read(client)
+        budget = self._dispatch(client, budget)
+        if client.eof and b"\n" not in client.inbuf:
+            client.closing = True
+        if not client.closing and not client.outbuf and self._expired(client):
+            client.closing = True
+        self._write(client)
+        if client.closing and not client.outbuf:
+            self._close(client)
+        return budget
+
     def poll(self):
-        """Do the I/O and work that is ready now; never blocks."""
+        """Do the I/O and work that is ready now; never blocks and never raises because of
+        one client: a client whose handling fails is closed and the others are served."""
         if self.listener is None:
             return
-        self._accept()
+        try:
+            self._accept()
+        except Exception as exc:
+            self._log("accept failed: " + type(exc).__name__)
         budget = MAX_REQUESTS_PER_POLL
         for client in list(self.clients):
-            if not (client.closing or client.eof):
-                self._read(client)
-            budget = self._dispatch(client, budget)
-            if client.eof and b"\n" not in client.inbuf:
-                client.closing = True
-            self._write(client)
-            if client.closing and not client.outbuf:
+            try:
+                budget = self._service(client, budget)
+            except Exception as exc:
+                self._log("closing a client after " + type(exc).__name__)
                 self._close(client)
+
+    def _log(self, text):
+        if self.log is not None:
+            try:
+                self.log("MusicaScript bridge: " + text)
+            except Exception:
+                pass

@@ -13,6 +13,7 @@ ADR-0004. `capabilities` probes them with `hasattr` instead of assuming them.
 import math
 
 from .config import SENTINEL_TRACK_NAME
+from .guard import public_result
 
 MAX_NAME_LEN = 64
 MAX_NOTES = 4096
@@ -154,12 +155,12 @@ class LiveCommands:
             "bridge": "musicascript",
             "protocol": 1,
             "live_version": self.live_version,
-            "test_set": guard,
+            "test_set": public_result(guard),
         }
 
     def cmd_verify_test_set(self, args, guard):
         # The protocol layer has already checked the guard; failure never reaches here.
-        return {"test_set": guard}
+        return {"test_set": public_result(guard)}
 
     def cmd_capabilities(self, args, guard):
         song = self.song

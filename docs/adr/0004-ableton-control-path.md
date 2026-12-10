@@ -119,7 +119,8 @@ fail closed (raise `NotTestSetError`, perform no write) otherwise. Both checks m
 
 1. **File marker:** `Song.file_path` (get-only in the LOM [1]) is non-empty and its file name
    equals the configured test Set name from `~/.musicascript/config` (e.g.
-   `MusicaScript-Test.als`). An unsaved/untitled Set fails.
+   `MusicaScript-Test.als`). An unsaved/untitled Set fails. (Implementation note, #25: the
+   name is read from `~/.musicascript/ableton/bridge.json`, next to the session token.)
 2. **Sentinel track:** a track named exactly `__MUSICASCRIPT_TEST_SET__` exists at index 0.
 
 The guard is re-checked at the start of every write batch (the user may switch Sets between

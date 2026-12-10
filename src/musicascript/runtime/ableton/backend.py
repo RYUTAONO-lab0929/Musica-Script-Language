@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import os
 import socket
 import stat
@@ -41,6 +42,9 @@ from .types import (
 )
 
 _T = TypeVar("_T")
+# What a malformed reply can raise while its fields are read (`float(10**400)` and
+# `int(float("inf"))` raise OverflowError).
+_SHAPE_ERRORS = (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError)
 
 LOOPBACK = "127.0.0.1"
 MAX_RESPONSE_BYTES = 1024 * 1024  # same limit as the bridge
@@ -159,6 +163,21 @@ def _error(code: str, message: str) -> BridgeError:
     return _ERRORS.get(code, BridgeError)(message, code)
 
 
+def _no_constant(name: str) -> Any:
+    """`parse_constant` hook: the bridge never sends NaN or Infinity (it encodes with
+    allow_nan=False), so a reply that has them is a protocol error."""
+    raise BridgeError(f"the bridge sent {name}, which is not valid JSON", "protocol")
+
+
+def _finite_float(text: str) -> float:
+    """`parse_float` hook: a number too large for a float (e.g. `1e999`) would decode as
+    infinity, which the bridge never sends."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise BridgeError("the bridge sent a number out of range", "protocol")
+    return value
+
+
 def _obj(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -239,7 +258,11 @@ class BridgeBackend:
                 f"the connection to the bridge broke ({type(e).__name__})", "closed"
             ) from None
         try:
-            resp = json.loads(self._readline().decode("utf-8"))
+            resp = json.loads(
+                self._readline().decode("utf-8"),
+                parse_constant=_no_constant,
+                parse_float=_finite_float,
+            )
         except (UnicodeDecodeError, ValueError):
             raise BridgeError("the bridge sent invalid JSON", "protocol") from None
         if not isinstance(resp, dict) or resp.get("id") not in (req_id, None):
@@ -261,7 +284,7 @@ class BridgeBackend:
         r = self.call(cmd, args)
         try:
             return parse(r)
-        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        except _SHAPE_ERRORS:
             raise BridgeError(f"the bridge sent a malformed reply to {cmd}", "protocol") from None
 
     # ---------------------------------------------------------------- LiveBackend
@@ -281,7 +304,7 @@ class BridgeBackend:
         r = self.call("hello")
         try:
             protocol = int(r.get("protocol", 0))
-        except (TypeError, ValueError):
+        except _SHAPE_ERRORS:
             raise BridgeError("the bridge sent a malformed reply to hello", "protocol") from None
         guard = _obj(r.get("test_set"))
         ok = guard.get("ok") is True

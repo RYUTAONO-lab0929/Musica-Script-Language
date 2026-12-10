@@ -375,6 +375,10 @@ _DEV = DeviceRef(TrackRef(1, "x"), 0, "Operator")
         ({}, lambda b: b.set_output_routing(TrackRef(1, "x"), "Master")),
         ({}, lambda b: b.undo()),
         ({"protocol": "one"}, lambda b: b.hello("a" * 64)),
+        ({"bpm": 10**400}, lambda b: b.set_tempo(120.0)),
+        ({"numerator": float("inf"), "denominator": 4}, lambda b: b.set_signature(4, 4)),
+        ({"protocol": float("inf")}, lambda b: b.hello("a" * 64)),
+        ({"protocol": float("-inf")}, lambda b: b.hello("a" * 64)),
     ],
 )
 def test_malformed_replies_are_protocol_errors(
@@ -385,6 +389,78 @@ def test_malformed_replies_are_protocol_errors(
     with pytest.raises(BridgeError) as e:
         fn(b)
     assert type(e.value) is BridgeError and e.value.code == "protocol"
+
+
+def _wire_backend(tmp_path: Any, reply: bytes) -> tuple[BridgeBackend, socket.socket]:
+    """A BridgeBackend whose socket peer has already queued `reply` as its answer."""
+    ours, theirs = socket.socketpair()
+    theirs.sendall(reply)
+    b = BridgeBackend(home=tmp_path, timeout=5)
+    b._sock = ours
+    b._token = "a" * 64
+    return b, theirs
+
+
+@pytest.mark.parametrize("const", ["Infinity", "-Infinity", "NaN"])
+@pytest.mark.parametrize(
+    ("field", "fn"),
+    [
+        ("bpm", lambda b: b.set_tempo(120.0)),
+        ("numerator", lambda b: b.set_signature(4, 4)),
+        ("protocol", lambda b: b.hello("a" * 64)),
+    ],
+)
+def test_nan_and_infinity_on_the_wire_are_protocol_errors(
+    tmp_path: Any, const: str, field: str, fn: Callable[[Any], Any]
+) -> None:
+    reply = '{"id": null, "ok": true, "result": {"' + field + '": ' + const + "}}\n"
+    b, peer = _wire_backend(tmp_path, reply.encode())
+    try:
+        with pytest.raises(BridgeError) as e:
+            fn(b)
+        assert type(e.value) is BridgeError and e.value.code == "protocol"
+    finally:
+        b.close()
+        peer.close()
+
+
+_HUGE = "1" + "0" * 400
+
+
+@pytest.mark.parametrize(
+    ("result", "fn"),
+    [
+        ('{"bpm": ' + _HUGE + "}", lambda b: b.set_tempo(120.0)),
+        ('{"numerator": ' + _HUGE + '.0, "denominator": 4}', lambda b: b.set_signature(4, 4)),
+        ('{"bpm": 1e999}', lambda b: b.set_tempo(120.0)),
+        ('{"numerator": 1e999, "denominator": 4}', lambda b: b.set_signature(4, 4)),
+        ('{"protocol": 1e999}', lambda b: b.hello("a" * 64)),
+    ],
+)
+def test_huge_numbers_on_the_wire_are_protocol_errors(
+    tmp_path: Any, result: str, fn: Callable[[Any], Any]
+) -> None:
+    reply = '{"id": null, "ok": true, "result": ' + result + "}\n"
+    b, peer = _wire_backend(tmp_path, reply.encode())
+    try:
+        with pytest.raises(BridgeError) as e:
+            fn(b)
+        assert type(e.value) is BridgeError and e.value.code == "protocol"
+    finally:
+        b.close()
+        peer.close()
+
+
+def test_runner_aborts_on_an_overflowing_reply(tmp_path: Any) -> None:
+    class Bridge(_CannedBridge):
+        def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+            if cmd == "verify_test_set":
+                return {"test_set": {"ok": True, "file_name": self.marker.file_name}}
+            return {"bpm": 10**400}
+
+    plan = LivePlan(tempo_bpm=100.0, signature=None, tracks=())
+    report = apply_plan(plan, Bridge({}, tmp_path))
+    assert report.aborted and "protocol" in report.aborted and not report.ok
 
 
 def test_runner_aborts_on_a_malformed_reply(tmp_path: Any) -> None:

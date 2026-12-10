@@ -1,6 +1,7 @@
 """The MusicaScript bridge Remote Script (#25, ADR-0004) without Live: protocol, token, guard,
 allow-list and the non-blocking server, driven with a fake `song`. These tests say nothing
-about how the script behaves inside Live 12 ([unverified] until tests/test_ableton_local.py)."""
+about how the script behaves inside Live 12; that is tests/test_ableton_local.py (run on Live
+12.4.16, docs/evidence/15-ableton-live.md)."""
 
 from __future__ import annotations
 

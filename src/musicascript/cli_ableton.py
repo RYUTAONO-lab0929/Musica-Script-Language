@@ -1,8 +1,8 @@
 """`musica ableton ...`: check the bridge, build a piece in the test Set, install the script.
 
 The CLI layer may use the language (to compile `.msc`); `musicascript.runtime.ableton` itself
-only ever sees Music IR. Working against Live 12 is [unverified] until the ADR-0004 smoke test
-has run (docs/USER_GUIDE.md, "Ableton Live").
+only ever sees Music IR. Verified against Live 12.4.16 by the ADR-0004 smoke test
+(docs/evidence/15-ableton-live.md; docs/USER_GUIDE.md, "Ableton Live").
 """
 
 from __future__ import annotations

@@ -448,13 +448,14 @@ Sandbox limits ([SECURITY](SECURITY.md), [ADR-0005](adr/0005-plugin-host.md)):
   untested ([evidence](evidence/13-14-licensed-plugins.md), [#211](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/issues/211)). The earlier
   runtime runs used Apple's system AUs ([docs/evidence/23-plugin-runtime.md](evidence/23-plugin-runtime.md)).
 
-### Ableton Live (not yet verified on Live)
+### Ableton Live
 
 `musica ableton` builds a piece in a **dedicated test Set** in Ableton Live 12 through a small
-Remote Script, the MusicaScript bridge ([ADR-0004](adr/0004-ableton-control-path.md), #25). The
-code is tested in CI with a fake Live only. **Whether it works inside Live is [unverified]**: the
-first live smoke test (`tests/test_ableton_local.py`) has not run yet. Render/export and saving
-the Set stay manual in Live; every `musica ableton` command says so.
+Remote Script, the MusicaScript bridge ([ADR-0004](adr/0004-ableton-control-path.md), #25). It was
+verified on Live 12.4.16 on one Mac on 2026-12-10 ([evidence](evidence/15-ableton-live.md));
+CI tests it with a fake Live only, and a Live update may break it (run `musica ableton check`
+after updating Live). Render/export and saving the Set stay manual in Live; every
+`musica ableton` command says so.
 
 Setup, once per machine:
 
@@ -513,9 +514,10 @@ closes a connection that stops reading its replies: when nothing could be sent t
 because the bridge listens on 127.0.0.1 only; quit that program, or restart Live, to free the
 slots.
 
-The plugin and Ableton Live commands were not run for this guide; plugin discovery and the
-runtime are covered by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`, the
-Ableton adapter by `tests/test_ableton_runtime.py` and `tests/test_ableton_bridge.py` (fake Live).
+The plugin commands were not run for this guide; plugin discovery and the runtime are covered
+by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`. The Ableton commands
+above were run on Live 12.4.16 ([evidence](evidence/15-ableton-live.md)); in CI the adapter is
+covered by `tests/test_ableton_runtime.py` and `tests/test_ableton_bridge.py` (fake Live).
 
 ## 8. Troubleshooting
 

@@ -1,8 +1,14 @@
 # ADR-0004: Ableton Live control path for the Ableton runtime adapter
 
-Date: 2026-12-08 · Status: proposed (to be confirmed by the live smoke test in MS-052 / #25)
+Date: 2026-12-08 · Status: accepted 2026-12-10 (live smoke test passed on Live 12.4.16 — [evidence](../evidence/15-ableton-live.md); `Song.file_path` is readable from the Python Remote Script)
 
 ## Context
+
+> **Update 2026-12-10:** the live smoke test has now run on Live 12.4.16. For path B (our own
+> Remote Script) tracks, arrangement MIDI clips with notes, `insert_device`, parameter control
+> with read-back, output routing, undo and reading `Song.file_path` were exercised against Live;
+> see [evidence/15-ableton-live.md](../evidence/15-ableton-live.md). The text and table below are
+> the pre-test research and are kept as they were.
 
 MS-052 (#25) builds `musicascript.runtime.ableton`, which must turn a Music IR document into
 tracks, clips, devices and automation in Ableton Live 12 on the development Mac (the installed

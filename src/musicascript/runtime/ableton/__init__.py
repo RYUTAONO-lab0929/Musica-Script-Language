@@ -2,8 +2,8 @@
 
 Music IR -> `plan_from_ir` (pure) -> `apply_plan` through a `LiveBackend`. The primary
 backend is `BridgeBackend`, the client of the MusicaScript bridge Remote Script in
-`integrations/ableton/MusicaScript/`. Implemented and tested in CI against fakes only:
-working against Live 12 is **[unverified]** until the ADR-0004 smoke test has run.
+`integrations/ableton/MusicaScript/`. Tested in CI against fakes; verified against
+Live 12.4.16 by the ADR-0004 smoke test (docs/evidence/15-ableton-live.md).
 
 Layering: this package reads Music IR (`musicascript.ir`) and the shared IR readers in
 `musicascript.export` (tempo map, pitch grid); it never imports `musicascript.lang`.

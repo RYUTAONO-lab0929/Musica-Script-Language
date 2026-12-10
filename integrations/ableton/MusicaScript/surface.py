@@ -1,13 +1,15 @@
 """The Control Surface Live instantiates. Only this module imports Live's own modules.
 
-Everything here is [unverified] until the ADR-0004 smoke test runs on Live 12: the
-`_Framework.ControlSurface` base class, `song()`, `update_display()` being called
-periodically on Live's main thread, `log_message`, `show_message`, and
-`Live.Clip.MidiNoteSpecification`.
+Exercised on Live 12.4.16 by the ADR-0004 smoke test (docs/evidence/15-ableton-live.md):
+the `_Framework.ControlSurface` base class, `song()`, `update_display()` being called
+periodically (the bridge served requests) and `log_message` (lines in Live's Log.txt).
+MIDI clips with notes were written, but whether through `Live.Clip.MidiNoteSpecification`
+or the legacy `set_notes` path was not recorded; `show_message` was not checked.
 """
 
-# [unverified] `_Framework` ships with Live's MIDI Remote Scripts. If it is missing, the import
-# fails and Live does not load the script (it then never listens and writes no token).
+# `_Framework` ships with Live's MIDI Remote Scripts (present in Live 12.4.16). If it is
+# missing, the import fails and Live does not load the script (it then never listens and
+# writes no token).
 from _Framework.ControlSurface import ControlSurface
 
 from . import config

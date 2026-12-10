@@ -14,10 +14,10 @@ Status checked against GitHub on 2026-12-09.
 | M2 First end-to-end composition and audio | MS-020 (#8), MS-021 (#9), MS-022 (#10), MS-023 (#11) | done |
 | M3 Music theory and composer knowledge | MS-030 (#12) … MS-037 (#19) | done |
 | M4 Audio assets and advanced runtime | MS-040 (#20), MS-041 (#21), MS-042 (#22) | done |
-| M5 Ableton and commercial plugins | MS-050 (#23), MS-051 (#24), MS-052 (#25) | open: #23 is closed; #24 is blocked on the user (an empty Live 12 test Set) and #25 waits for #24. Follow-ups #48 and #211 (licensed plugins) are open |
+| M5 Ableton and commercial plugins | MS-050 (#23), MS-051 (#24), MS-052 (#25) | done for #23, #24, #25 (Ableton verified on Live 12.4.16, [evidence](evidence/15-ableton-live.md)). Follow-ups #48 and #211 (licensed plugins) are open |
 | M6 AI composition and evaluation | MS-060 (#26), MS-061 (#27) | done |
 | M7 UI and full integration | MS-070 (#28), MS-071 (#29), MS-072 (#30), MS-073 (#31) | done |
-| M8 Release v1.0.0 | MS-080 (#32), MS-081 (#33) | open: #32 is closed; #33 waits for the Definition of Done rows that are not done yet |
+| M8 Release v1.0.0 | MS-080 (#32), MS-081 (#33) | done: v1.0.0 released (#32, #33 closed); all Definition of Done rows are done after DoD 13 and 15 (2026-12-10) |
 
 ## Dependency DAG
 
@@ -73,6 +73,6 @@ graph LR
 ## Order of work
 
 1. Vertical slice (done in PR for MS-001/010/011/020): text → AST → IR → WAV, with tests.
-2. Unblocked parallel tracks next: MS-012 (IR tooling), MS-030 (theory core), MS-040 (asset registry), MS-051 (Ableton research), MS-022/023 (runtime). Done, except the Live verification of MS-051.
+2. Unblocked parallel tracks next: MS-012 (IR tooling), MS-030 (theory core), MS-040 (asset registry), MS-051 (Ableton research), MS-022/023 (runtime). Done (the Live verification of MS-051/052 ran on 2026-12-10).
 3. Then knowledge profiles (MS-034→035/036/037), plugin runtime (MS-050), backend/UI, exports. Done.
-4. Demos and release. Demos are done (#32). The release (#33) waits for the open rows in [DEFINITION_OF_DONE.md](DEFINITION_OF_DONE.md).
+4. Demos and release. Demos are done (#32). v1.0.0 was released (#33); the rows open at release (13, 15) are done since, see [DEFINITION_OF_DONE.md](DEFINITION_OF_DONE.md).

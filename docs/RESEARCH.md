@@ -36,7 +36,7 @@ No invented sources. Composer-specific sources live with each profile in `knowle
 
 ## 3. Open research items (each has an Issue)
 
-- Ableton control surface options → researched in §4 and ADR-0004 (live smoke test still pending, #25).
+- Ableton control surface options → researched in §4 and ADR-0004 (live smoke test passed 2026-12-10, §4.3).
 - music21 corpus licensing for Bach chorales → decided in ADR-0007 (aggregate statistics only, music21 as an opt-in extra). Openly licensed machine-readable Machaut sources (MEI/Humdrum): none used yet; the Machaut profile is literature-based **[verify]**.
 - CompMusic / Dunya data access terms for Hindustani/Carnatic material **[verify]**.
 - CLAP audio-text embeddings for the asset search: model license and Apple Silicon performance **[verify]**.
@@ -85,9 +85,19 @@ ADR-0004 is documentation-based; the live smoke test is step 1 of #25 and needs 
   browser search; REST API. Render/save not mentioned; "cannot group tracks" is listed as a
   limitation on https://producer-pal.org/features (accessed 2026-12-08).
 
-### 4.3 Still open
+### 4.3 Live smoke test (2026-12-10, measured)
 
-- Live smoke test in the dedicated test Set, incl. token and Test Set guard refusal checks
-  (ADR-0004 "Verification plan").
+Live 12.4.16, dedicated test Set only. The bridge started from the User Library, wrote its
+token (mode 0600) and listened on 127.0.0.1:9201. Requests without or with a wrong token and
+requests against a non-test Set (unsaved; track 1 not the sentinel) were refused. The scripted
+smoke test created a MIDI and an audio track, an arrangement MIDI clip with 4 notes at beat 8,
+inserted Operator (195 parameters), set `Transpose` to −24 and read −24 back, routed the track
+to `Main` (Live 12's name for the main output, not "Master") and undid. `musica ableton build`
+built a 12-EDO piece (tempo, meter, Operator and Analog, two MIDI clips with 6 and 2 notes) with
+matching read-backs. `Song.file_path` is readable from the Python Remote Script. Details:
+[evidence/15-ableton-live.md](evidence/15-ableton-live.md).
+
+### 4.4 Still open
+
 - Whether envelope writing and browser loading work from our own Remote Script **[unverified]**.
 - Whether third-party plug-ins follow Live's tuning system **[unverified]**.

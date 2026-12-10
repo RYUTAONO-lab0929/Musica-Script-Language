@@ -4,6 +4,11 @@ Issue #33. Date: 2026-12-10. This report only summarises results that are alread
 [docs/evidence/](evidence/), in [DEFINITION_OF_DONE.md](DEFINITION_OF_DONE.md) and on GitHub. It makes no new
 measurements.
 
+> **Update after v1.0.0:** this report describes the state at the v1.0.0 release. Since then
+> DoD 13 was accepted by the user (FM8 VST3) and DoD 15 was verified on Live 12.4.16
+> ([evidence](evidence/15-ableton-live.md)); the current status is in
+> [DEFINITION_OF_DONE.md](DEFINITION_OF_DONE.md). The tables below are not rewritten.
+
 ## What MusicaScript is
 
 MusicaScript is an AI-native music programming language and composition system. People and AI agents write

@@ -3,9 +3,9 @@ MusicaScript bridge Remote Script, and an in-memory fake for tests.
 
 `BridgeBackend` talks newline-delimited JSON to the bridge on 127.0.0.1 only. It reads the
 per-session token from `<MUSICASCRIPT_HOME>/ableton/session-token` (written by the bridge
-when Live loads it) and the optional `bridge.json` next to it (port, test Set name). That it
-works against Live 12 is [unverified] until the ADR-0004 smoke test
-(tests/test_ableton_local.py) has run.
+when Live loads it) and the optional `bridge.json` next to it (port, test Set name). It was
+verified against Live 12.4.16 by the ADR-0004 smoke test (tests/test_ableton_local.py,
+docs/evidence/15-ableton-live.md).
 """
 
 from __future__ import annotations

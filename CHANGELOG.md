@@ -9,8 +9,8 @@ pull requests (or, where noted, issues) on GitHub.
 
 ### Added
 
-- Ableton Live adapter, implemented but **not yet verified on Live** (issue #25, ADR-0004, which
-  stays "proposed" until the live smoke test is measured). `integrations/ableton/MusicaScript/` is
+- Ableton Live adapter (issue #25, ADR-0004, accepted 2026-12-10 after the live smoke test on
+  Live 12.4.16 — docs/evidence/15-ableton-live.md). `integrations/ableton/MusicaScript/` is
   a minimal Remote Script: 127.0.0.1 only (default port 9201), newline-delimited JSON, a fixed
   command allow-list, a per-session 32-byte token written with mode 0600 to
   `~/.musicascript/ableton/session-token` and compared in constant time, request and response
@@ -28,7 +28,11 @@ pull requests (or, where noted, issues) on GitHub.
 - DoD 13 is done by user decision: the user's FM8 VST3 (Native Instruments) rendered sound that
   follows the notes in the sandboxed VST3 path. Whether it ran licensed or in demo mode is not
   known. No AU instrument has rendered (issue #211). The v1.0.0 known limitation for DoD 13 is
-  resolved on these terms; DoD 15 (Ableton Live) is still open.
+  resolved on these terms.
+- DoD 15 is done: the Ableton bridge was verified on Live 12.4.16 in the dedicated test Set
+  (token and guard refusals, scripted smoke test, `musica ableton build` of a 12-EDO piece).
+  The local smoke test now routes to `Main` (Live 12's name for the main output) and checks the
+  parameter read-back with a value different from the current one.
 
 ### Security
 

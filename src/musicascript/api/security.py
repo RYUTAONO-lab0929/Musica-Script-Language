@@ -99,8 +99,9 @@ _BAD_HOST_BYTES = frozenset(b"/?#@\x7f" + bytes(range(0x21)))
 
 
 def _host_is_malformed(headers: list[tuple[bytes, bytes]]) -> bool:
-    """True if any `Host` header holds a byte from `_BAD_HOST_BYTES`. Starlette's
-    TrustedHostMiddleware only compares the part before `:`, so `localhost:8765/jobs?` passes it."""
+    """True if any `Host` header holds a byte from `_BAD_HOST_BYTES`. Starlette >= 1.0 already
+    rejects such hosts in TrustedHostMiddleware; this guard keeps the check independent of it and
+    checks every `Host` header, not just the first."""
     return any(k.lower() == b"host" and not _BAD_HOST_BYTES.isdisjoint(v) for k, v in headers)
 
 

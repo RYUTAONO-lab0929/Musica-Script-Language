@@ -22,9 +22,9 @@
                                                                     [K] UI (Nuxt) ─▶ [backend API]
 ```
 
-`[G] Ableton Adapter` は実装済みだが **Live 上では未検証 [unverified]**（#25, ADR-0004）。CI では偽の Live
-（fake song / FakeBackend）でだけテストしている。Live 12 での動作確認（ADR-0004 の検証計画、
-`tests/test_ableton_local.py`）はまだ走っていないので、ADR-0004 は proposed のまま、DoD 15 も未完。
+`[G] Ableton Adapter` は 2026-12-10 に Live 12.4.16 の専用テスト Set で検証済み（#25, ADR-0004 は accepted、
+[証拠](evidence/15-ableton-live.md)）。CI では偽の Live（fake song / FakeBackend）でテストし、実機の確認は
+`tests/test_ableton_local.py`（local_only）と `musica ableton check` で行う。
 
 依存の向きは一方向：`agent → lang → ir ← runtime`、`theory → ir`、`knowledge → theory`、`analysis → (wav)`。
 `lang` は `runtime` を import しない。`runtime` は `lang` を import しない。
@@ -38,7 +38,7 @@
 | `tuning/` | 音律（EDO、純正比、cents 表）。ピッチ名→周波数は必ずここを通す |
 | `runtime/standalone/` | 依存最小の numpy DSP（加算/減算/FM/ノイズ/グラニュラー/共鳴器/サンプル再生）、音響素材処理（`material.py`: 区間・オンセット/等分/時刻スライス・逆再生・クロスフェードループ・フェーズボコーダによるタイムストレッチとピッチシフト, IR 0.4.0）、エフェクト、ミックス、空間化（スピーカーレイアウト上の 2-D VBAP・距離減衰, `spatial.py`）、多チャンネル WAV/ステム書き出し |
 | `runtime/plugin/` | VST3/AU ホスト（ADR-0005）。AU は AVAudioEngine＋PyObjC（MIT, extra `au`）、VST3 は pedalboard（GPL-3.0, extra `plugins`、ワーカープロセス内でのみ import）。プラグインはタイムアウト付き別プロセスで実行。MIDI は楽器への内部伝送のみ。実機テストは `local_only` |
-| `runtime/ableton/` | Ableton Live アダプタ（#25, ADR-0004）。**実装済み・Live 上は未検証 [unverified]**。`plan.py` は IR → `LivePlan` の純粋な写像（秒→拍は `export/timing.py` のテンポマップ、12 半音格子から ±1 cent 以内の音だけ MIDI ノート、それ以外は Degradation として記録し丸めない）、`backend.py` は `LiveBackend` Protocol・`BridgeBackend`（127.0.0.1 の自前 Remote Script へ改行区切り JSON、`<MUSICASCRIPT_HOME>/ableton/session-token` のトークン）・テスト用 `FakeBackend`、`runner.py` は書き込みバッチごとに `verify_test_set` してから適用し、操作・読み戻し・Degradation の報告を返す。Remote Script 本体はリポジトリの `integrations/ableton/MusicaScript/`（Live 内蔵 Python で動くので標準ライブラリだけ・保守的な構文。許可リストのコマンドだけ、トークンは定数時間比較、テスト Set ガードをサーバ側でも毎回確認）。`lang` は import しない（テストで検査）。CLI は `cli_ableton.py`（`musica ableton check / build / install-script`）。レンダリングと Set の保存は Live で手動 |
+| `runtime/ableton/` | Ableton Live アダプタ（#25, ADR-0004）。Live 12.4.16 で検証済み（[証拠](evidence/15-ableton-live.md)）。`plan.py` は IR → `LivePlan` の純粋な写像（秒→拍は `export/timing.py` のテンポマップ、12 半音格子から ±1 cent 以内の音だけ MIDI ノート、それ以外は Degradation として記録し丸めない）、`backend.py` は `LiveBackend` Protocol・`BridgeBackend`（127.0.0.1 の自前 Remote Script へ改行区切り JSON、`<MUSICASCRIPT_HOME>/ableton/session-token` のトークン）・テスト用 `FakeBackend`、`runner.py` は書き込みバッチごとに `verify_test_set` してから適用し、操作・読み戻し・Degradation の報告を返す。Remote Script 本体はリポジトリの `integrations/ableton/MusicaScript/`（Live 内蔵 Python で動くので標準ライブラリだけ・保守的な構文。許可リストのコマンドだけ、トークンは定数時間比較、テスト Set ガードをサーバ側でも毎回確認）。`lang` は import しない（テストで検査）。CLI は `cli_ableton.py`（`musica ableton check / build / install-script`）。レンダリングと Set の保存は Live で手動 |
 | `theory/` | 規則エンジン（hard/soft/statistical/aesthetic/exception）と規則セット |
 | `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |
 | `references/` | 参照ドシエ（ADR-0008）。依頼ごとに保存・再利用する参照ライブラリ（既定 `~/.musicascript/references/`、リポジトリ外）。項目は出典＋内容ハッシュで重複排除し、ライセンスフラグ（NC/SA など）を作品へ伝播。`musica ref list\|show\|new\|add-item`。docs/REFERENCES.md |

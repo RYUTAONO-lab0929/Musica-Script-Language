@@ -1,6 +1,6 @@
 # ADR-0004: Ableton Live control path for the Ableton runtime adapter
 
-Date: 2026-12-08 · Status: proposed (to be confirmed by the live smoke test in MS-052 / #25)
+Date: 2026-12-08 · Status: accepted 2026-12-10 (live smoke test passed on Live 12.4.16 — [evidence](../evidence/15-ableton-live.md); `Song.file_path` is readable from the Python Remote Script)
 
 ## Context
 

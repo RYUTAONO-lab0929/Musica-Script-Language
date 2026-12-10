@@ -90,14 +90,24 @@ def test_verification_plan() -> None:
             params = b.list_params(dev)
             measured["device"] = {"name": dev.name, "params": len(params)}
             target = next(p for p in params if not p.is_quantized and p.name != "Device On")
-            mid = (target.min + target.max) / 2
-            back = b.set_param(dev, target.name, mid)
-            measured["set_param"] = {"name": target.name, "sent": mid, "readback": back}
-            assert back == pytest.approx(mid, rel=1e-3, abs=1e-3)
+            # Pick a value away from the current one so the read-back proves a change.
+            span = target.max - target.min
+            want = target.min + span * 0.25
+            if abs(want - target.value) < span * 0.05:
+                want = target.min + span * 0.75
+            back = b.set_param(dev, target.name, want)
+            measured["set_param"] = {
+                "name": target.name,
+                "before": target.value,
+                "sent": want,
+                "readback": back,
+            }
+            assert back == pytest.approx(want, rel=1e-3, abs=1e-3)
         except UnsupportedError as e:
             measured["device"] = f"unsupported: {e}"
         try:
-            measured["routing"] = b.set_output_routing(midi, "Master")
+            # Live 12 calls the main output "Main" (earlier versions: "Master").
+            measured["routing"] = b.set_output_routing(midi, "Main")
         except BridgeError as e:
             measured["routing"] = f"{e.code}: {e}"
         measured["undo"] = b.undo()

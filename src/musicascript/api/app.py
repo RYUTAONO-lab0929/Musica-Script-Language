@@ -153,7 +153,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             spec = base_openapi()
             item = spec.get("components", {}).get("schemas", {}).get("ValidationError")
             if item is not None:
-                item["properties"].pop("type", None)
+                # keep only loc and msg: newer FastAPI also documents `input` and `ctx`
+                props = item["properties"]
+                item["properties"] = {k: props[k] for k in ("loc", "msg")}
                 item["required"] = ["loc", "msg"]
         return app.openapi_schema  # type: ignore[return-value]
 

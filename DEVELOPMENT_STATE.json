@@ -1,8 +1,8 @@
 {
   "project": "MusicaScript",
   "status": "NEEDS_USER_ACTION",
-  "updated_at": "2026-12-10T15:00:00+00:00",
-  "current_milestone": "v1.0.0 released; only DoD 15 open",
+  "updated_at": "2026-12-10T20:00:00+00:00",
+  "current_milestone": "v1.0.0 released; DoD 15 in progress (bridge merged, not verified on Live)",
   "loop": {
     "cadence": "5m (session cron)",
     "max_parallel_agents": 4,
@@ -123,7 +123,9 @@
       "#250 release packaging (PR #257)",
       "#202 task 3 starlette 1.10 (PR #265)",
       "PR #265 comment nits (PR #266)",
-      "DoD 13 by user decision (PR #267)"
+      "DoD 13 by user decision (PR #267)",
+      "#25 Ableton bridge + runtime.ableton, not yet verified on Live (PR #269)",
+      "#270 bridge hardening (PR #271)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -185,6 +187,6 @@
     "Host disk ~17 GiB free (2026-12-09)"
   ],
   "needs_user": [
-    "DoD 15: open Ableton Live 12 with a new empty Set reserved for MusicaScript tests (#24, #25)"
+    "DoD 15: approve installing the MusicaScript Remote Script into ~/Music/Ableton/User Library/Remote Scripts, then restart Live, select MusicaScript as Control Surface, save the empty Set as MusicaScript-Test.als with track 1 named __MUSICASCRIPT_TEST_SET__"
   ]
 }

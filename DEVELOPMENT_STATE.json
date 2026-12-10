@@ -1,31 +1,14 @@
 {
   "project": "MusicaScript",
-  "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T20:58:04+00:00",
-  "current_milestone": "M3/M4/M7",
+  "status": "NEEDS_USER_ACTION",
+  "updated_at": "2026-12-10T12:00:00+00:00",
+  "current_milestone": "M8 released (v1.0.0); DoD 13/15 open",
   "loop": {
     "cadence": "5m (session cron)",
     "max_parallel_agents": 4,
     "retry_limit": 3
   },
-  "locks": [
-    {
-      "issue": "#250 release packaging",
-      "worker": "subagent",
-      "branch": "chore/250-release-packaging",
-      "started_at": "2026-12-09T20:58:04+00:00",
-      "heartbeat": "2026-12-09T20:58:04+00:00",
-      "state": "coding"
-    },
-    {
-      "issue": "#255 consultation follow-ups",
-      "worker": "subagent",
-      "branch": "fix/255-consultation-followups",
-      "started_at": "2026-12-09T20:58:04+00:00",
-      "heartbeat": "2026-12-09T20:58:04+00:00",
-      "state": "coding"
-    }
-  ],
+  "locks": [],
   "issues": {
     "merged": [
       "#1",
@@ -132,7 +115,12 @@
       "#245 CLI output dirs + spec rows (PR #247)",
       "#251 source consultation (PR #252)",
       "#248 tests outside CI + music21 in CI (PR #253)",
-      "#249 stale DoD/README/state (PR #254)"
+      "#249 stale DoD/README/state (PR #254)",
+      "#255 (PR #258)",
+      "#259 (PR #260)",
+      "#261 (PR #262)",
+      "#33 release prep (PR #263)",
+      "#250 release packaging (PR #257)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -176,7 +164,9 @@
     "spatial": "PR #51: ring8 rotating source 99.98% energy on target channel; constant power |Σg²−1| ≤ 4.4e-16; distance 1/max(r,1m) (-6.02 dB/doubling); legacy fixtures bit-identical on macOS",
     "sample_analysis": "PR #53: synthetic-signal measurements in docs/SAMPLE_ANALYSIS.md; 8ch/192k/60s FLAC peak RSS 505 MB (was 2.4 GB)",
     "ir_schema": "0.6.0 on main (SCHEMA_VERSION in src/musicascript/ir/models.py; 0.5.0 -> 0.6.0 meta string lists, PR #122 (#111)); migrations registered from 0.1.0 (docs/MUSIC_IR_SPEC.md, schemas/music-ir-0.6.0.json)",
-    "composer_profiles": "Machaut + Bach (6 profiles, 13 verified sources) merged in PR #65; Bach chorale stats reproducible from music21 10.5.2 (--check)"
+    "composer_profiles": "Machaut + Bach (6 profiles, 13 verified sources) merged in PR #65; Bach chorale stats reproducible from music21 10.5.2 (--check)",
+    "release": "GitHub Release v1.0.0 (tag at 302a62a), docs/evidence/30-github-release.md",
+    "final_review": "docs/evidence/29-final-review.md (re-check of main 7dfcf98: 3477 passed, ruff/mypy clean)"
   },
   "environment": {
     "python": "3.12 (uv)",
@@ -190,5 +180,9 @@
   "flags": [
     "IMSLP incident: 74 accidental /images/ requests during development (robots.txt gzip parse bug), fixed and documented in PR #47",
     "Host disk ~17 GiB free (2026-12-09)"
+  ],
+  "needs_user": [
+    "DoD 13: approve FM8 VST3 (or another route) for an owned commercial instrument render",
+    "DoD 15: open Ableton Live 12 with a new empty Set reserved for MusicaScript tests (#24, #25)"
   ]
 }

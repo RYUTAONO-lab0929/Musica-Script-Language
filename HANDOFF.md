@@ -38,20 +38,11 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- **DoD 29 (final review).** The read-only review ran on 2026-12-10. It found no principle violations and no secrets in the tree or the history. Its blockers, #249 (stale docs) and #248 (2 test failures outside CI), are both merged now, through PR #254 and PR #253. CI now installs the `corpus` extra and sets `MUSICASCRIPT_REQUIRE_MUSIC21=1`. Next, re-check DoD 29 and record its evidence.
-- **#250 (in progress).** Adds `musica --version`, a single source of truth for the version, a cleaner sdist (no `.claude/`, HANDOFF or state files) and a CHANGELOG skeleton. The version stays 0.1.0; #33 bumps it.
-- **#255 (in progress).** Follow-ups from the #252 review:
-  - a precise definition of `partial`;
-  - a warning for record-only claims marked established;
-  - a plugin migration note;
-  - an unambiguous `consulted` key in `agent/context.py`;
-  - a stricter notes test.
-  The UI display is deferred.
-- **Merged since update 26:** #242, #244, #247, #252, #253, #254. DoD 14 and DoD 27 are done.
+- Nothing. No locks.
+- **Released v1.0.0 (2026-12-10).** Tag at 302a62a (PR #263); release notes = CHANGELOG `[1.0.0]`, known limitations first. The user approved releasing with DoD 13 and 15 as known limitations. Evidence: docs/evidence/30-github-release.md.
+- **DoD 29 done** (PR #262, docs/evidence/29-final-review.md). Merged since update 27: #252, #253, #254, #257, #258, #260, #262, #263.
 - **Incident (2026-12-09).** An unsandboxed `auval -a` most likely rewrote about 20 NI effect preference plists in the real `~/Library/Preferences`. Rule: never load plugins outside `sandbox-exec` with a temp HOME, not even to list them.
-- **DoD status.**
-  - Still open: 13 and 15 (both need the user), 29 (re-check pending) and 30.
-  - Open bugs: only #211 (P2).
+- **DoD status.** All rows done except 13 and 15 (both need the user). Open bugs: only #211 (P2). State: NEEDS_USER_ACTION.
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -77,7 +68,7 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-Merge #250 and #255, then re-check DoD 29 with an evidence file, then the #33 release (version bump to 1.0.0, tag). Needs the user: DoD 13 (FM8 VST3 or another route) and DoD 15 (an empty Live 12 Set).
+Waiting on the user: DoD 13 (FM8 VST3 or another route) and DoD 15 (an empty Live 12 Set). Optional P2 work: #48, #202 task 3 (starlette 1.x), #211. Optional nit: the `BUILTIN_RECORD_ONLY_ESTABLISHED = 19` constant is repeated in three test files. When 13 or 15 lands, add a CHANGELOG entry and consider v1.0.1/v1.1.0.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

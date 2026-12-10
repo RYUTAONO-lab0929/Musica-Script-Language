@@ -7,6 +7,13 @@ pull requests (or, where noted, issues) on GitHub.
 
 ## [Unreleased]
 
+### Security
+
+- Starlette 1.10.0 (pinned directly) and FastAPI 0.141.1, clearing GHSA-82w8-qh3p-5jfq,
+  GHSA-wqp7-x3pw-xc5r, GHSA-x746-7m8f-x49c and GHSA-86qp-5c8j-p5mr (issue #202). The one new
+  dependency is `typing-inspection` 0.4.5 (MIT). The OpenAPI 422 item still documents only
+  `loc` and `msg`.
+
 ## [1.0.0] - 2026-12-10
 
 ### Known limitations

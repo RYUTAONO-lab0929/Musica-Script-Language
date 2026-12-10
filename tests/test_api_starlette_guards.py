@@ -119,16 +119,24 @@ def test_guard_checks_every_host_header() -> None:
     assert _call_guard(b"localhost", extra=[(b"Host", b"localhost/x")]) == 400
 
 
-def test_app_rejects_host_with_path_that_passes_trusted_host(tmp_path: Path) -> None:
-    """`testserver:80/jobs?` passes TrustedHostMiddleware (it compares only the part before
-    `:`); LocalRequestGuard must still refuse it."""
+@pytest.mark.parametrize(
+    "host", ["testserver:80/jobs?", "testserver/x", "testserver:80?x=1", "user@testserver"]
+)
+def test_app_rejects_host_with_url_delimiters(tmp_path: Path, host: str) -> None:
+    """The app refuses a Host that could reshape the request URL. Starlette 0.x
+    TrustedHostMiddleware let `testserver:80/jobs?` through (it compared only the part before
+    `:`) and LocalRequestGuard caught it; Starlette >= 1.3.1 refuses it first. Either layer
+    may answer, but the request must never reach a route. The guard keeps its own checks
+    (tests above) in case either layer changes again."""
     settings = Settings(
         jobs_dir=tmp_path / "jobs",
         allowed_hosts=("127.0.0.1", "localhost", "testserver"),
         min_free_bytes=0,
     )
-    client = TestClient(create_app(settings))
+    app = create_app(settings)
+    assert LocalRequestGuard in [m.cls for m in app.user_middleware]
+    client = TestClient(app)
     assert client.get("/health").status_code == 200
-    r = client.get("/health", headers={"host": "testserver:80/jobs?"})
+    r = client.get("/health", headers={"host": host})
     assert r.status_code == 400
-    assert r.json() == {"detail": "invalid host header"}
+    assert r.text.lower() in ("invalid host header", '{"detail":"invalid host header"}')

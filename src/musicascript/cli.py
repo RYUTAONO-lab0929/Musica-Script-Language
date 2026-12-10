@@ -353,6 +353,10 @@ def main(argv: list[str] | None = None) -> int:
 
     _ref_parser(sub)
 
+    from musicascript.cli_ableton import add_parser as _ableton_parser
+
+    _ableton_parser(sub)
+
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -557,6 +561,10 @@ def main(argv: list[str] | None = None) -> int:
             from musicascript.references.cli import run as _ref
 
             return _ref(a)
+        if a.cmd == "ableton":
+            from musicascript.cli_ableton import run as _ableton
+
+            return _ableton(a)
         if a.cmd == "serve":
             from musicascript.api import is_loopback, serve
 

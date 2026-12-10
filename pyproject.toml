@@ -47,6 +47,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/musicascript"]
 
+# The Ableton bridge Remote Script (#25) ships inside the wheel so that
+# `musica ableton install-script` can copy it from an installed package too.
+[tool.hatch.build.targets.wheel.force-include]
+"integrations/ableton/MusicaScript" = "musicascript/_integrations/ableton/MusicaScript"
+
 # The sdist carries what a user needs to build, test and read the package (#250). Left out:
 # agent and loop state (.claude/, AGENTS.md, CLAUDE.md, HANDOFF.md, DEVELOPMENT_STATE.json),
 # CI config (.github/) and ui/ (a separate pnpm/Nuxt app; the wheel ships nothing from it).
@@ -58,6 +63,7 @@ only-include = [
   "schemas",
   "examples",
   "demos",
+  "integrations",
   "docs",
   "editors",
   "knowledge",
@@ -93,6 +99,9 @@ select = ["E", "F", "I", "B", "UP"]
 "tests/**" = ["E501"]
 "src/musicascript/lang/ast.py" = ["UP007"]  # recursive aliases need Union with forward refs
 "src/musicascript/agent/providers.py" = ["E501"]  # embedded MusicaScript template
+# The Ableton Remote Script runs in Live's embedded Python, whose version is unknown (#25):
+# keep its syntax conservative instead of upgrading it to 3.12 idioms.
+"integrations/ableton/**" = ["UP"]
 
 [tool.mypy]
 python_version = "3.12"

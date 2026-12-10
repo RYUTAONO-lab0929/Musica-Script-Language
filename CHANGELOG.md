@@ -21,7 +21,7 @@ pull requests (or, where noted, issues) on GitHub.
   rendered a MusicaScript piece through the sandboxed plugin worker, with no fallbacks
   ([evidence](docs/evidence/13-14-licensed-plugins.md)).
 - **The plugin sandbox is macOS-only; on Linux the VST3 backend runs without a write or
-  network sandbox.** On macOS each plugin job runs under `sandbox-exec`. On Linux the VST3 backend runs without a write or network sandbox, only an
+  network sandbox.** On macOS each plugin job runs under `sandbox-exec`; on Linux it gets only an
   allow-listed environment and a temporary HOME. The AU backend needs macOS, and every measured
   plugin run was on macOS ([user guide §7](docs/USER_GUIDE.md#7-local-samples-and-plugins)).
 - The plugin sandbox protects against accidents, not against malicious plugins: a plugin is

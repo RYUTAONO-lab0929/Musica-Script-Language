@@ -2,7 +2,7 @@
   "name": "musicascript-syntax",
   "displayName": "MusicaScript",
   "description": "Syntax highlighting for MusicaScript (.msc)",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "engines": { "vscode": "^1.60.0" },

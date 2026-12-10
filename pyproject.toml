@@ -1,6 +1,6 @@
 [project]
 name = "musicascript"
-version = "0.1.0"
+version = "1.0.0"
 description = "MusicaScript: an AI-native music programming language and composition system"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

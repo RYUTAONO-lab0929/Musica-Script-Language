@@ -48,7 +48,9 @@ pull requests (or, where noted, issues) on GitHub.
 - Knowledge sources record how much of each was read (`consulted`, and `read_parts` for a
   partial reading). A `confidence: high` claim whose sources were all recorded but not read is
   an error (capped at `medium`); a `status: established` claim like that gets a warning
-  (#252, #258).
+  (#252, #258). Range and mixed locators count as record-only for a partial source; the agent
+  context gives each cited source `consulted_at_locator`, and each partial source its
+  `read_parts` (#260).
 - `musica --version` and `musicascript.__version__`, read from the package metadata (issue #250).
 
 ### Changed

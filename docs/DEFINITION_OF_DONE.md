@@ -35,9 +35,9 @@
 | 22 | All 13 demo works generated | done (demos/01–13: source, IR, validation, 48 kHz analysis; PR #96, #98) |
 | 23 | Automated tests pass | yes (CI python/ui/ui-e2e green on main) |
 | 24 | Security review | done (review of main 3654c2b; all high/medium findings fixed and merged; open: #202 task 3 deferred, no current exposure, and #211 — [evidence](evidence/24-security-review.md)) |
-| 25 | No critical bugs | done (0 open `bug` issues at P0/P1; open `bug` issues are #211 and #248, both P2 (checked 2026-12-10) — [evidence](evidence/25-no-critical-bugs.md)) |
+| 25 | No critical bugs | done (0 open `bug` issues at P0/P1; the only open `bug` issue is #211, P2; #248 was closed by PR #253 (checked 2026-12-10) — [evidence](evidence/25-no-critical-bugs.md)) |
 | 26 | Reproducible install | done (fresh clone 2026-12-09: `uv sync`, `musica check`/`render`, `pytest` 3323 passed, `musica serve`, UI `pnpm install`/`pnpm build` all pass — [evidence](evidence/26-reproducible-install.md)) |
 | 27 | README and user docs | done (README, ARCHITECTURE, LANGUAGE_SPEC, MUSIC_IR_SPEC match the code after fixes; user guide PR #241, #235 — [evidence](evidence/27-docs-review.md)) |
 | 28 | Issue consistency | done (status labels, follow-up references, ROADMAP checked and fixed — [evidence](evidence/28-issue-consistency.md)) |
-| 29 | Independent final review | not started |
+| 29 | Independent final review | done (first review 2026-12-10 found #248–#251, fixed by PR #252, #253, #254, #257 with follow-ups #258, #260; re-check of main 7dfcf98 passed; doc fixes #261 — [evidence](evidence/29-final-review.md)) |
 | 30 | GitHub Release v1.0.0 | not started (#33) |

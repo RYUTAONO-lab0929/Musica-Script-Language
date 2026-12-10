@@ -8,9 +8,9 @@ render the result to real audio without depending on MIDI or any particular DAW.
 > built-in DSP runtime, together with the theory engine, six knowledge profiles, exports, the AI agents, the local API
 > and the UI. An owned commercial audio effect (AU) has rendered on a real machine through the sandboxed plugin worker
 > ([evidence](docs/evidence/13-14-licensed-plugins.md)); commercial instruments and the Ableton Live link are not
-> verified yet, and the plugin runtime is macOS-only. See the known limitations in the [CHANGELOG](CHANGELOG.md),
-> the [final report](docs/FINAL_REPORT.md), the [Definition of Done](docs/DEFINITION_OF_DONE.md),
-> [ROADMAP](docs/ROADMAP.md) and the GitHub Issues.
+> verified yet, and the plugin sandbox is macOS-only (on Linux the VST3 backend runs without one). See the known
+> limitations in the [CHANGELOG](CHANGELOG.md), the [final report](docs/FINAL_REPORT.md), the
+> [Definition of Done](docs/DEFINITION_OF_DONE.md), [ROADMAP](docs/ROADMAP.md) and the GitHub Issues.
 
 ## What works today (verified by tests)
 

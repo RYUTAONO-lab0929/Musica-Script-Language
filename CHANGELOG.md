@@ -14,18 +14,19 @@ pull requests (or, where noted, issues) on GitHub.
 - **Commercial instruments are not verified (DoD 13).** No owned commercial AU instrument has
   rendered through MusicaScript, because no installed AU instrument is sandbox-safe (declares
   `sandboxSafe = true`), and AudioToolbox will not open the others under `sandbox-exec`
-  ([evidence](docs/evidence/13-14-licensed-plugins.md); #48, #211).
+  ([evidence](docs/evidence/13-14-licensed-plugins.md); issues #48, #211).
 - **The Ableton Live integration is not implemented or verified (DoD 15).** It waits for a
-  dedicated empty Live 12 test Set from the user (#24, #25).
+  dedicated empty Live 12 test Set from the user (issues #24, #25).
 - **Commercial effects are verified (DoD 14).** An owned (user-licensed) commercial AU effect
   rendered a MusicaScript piece through the sandboxed plugin worker, with no fallbacks
   ([evidence](docs/evidence/13-14-licensed-plugins.md)).
-- **The plugin runtime is macOS-only.** The AU backend needs macOS, the plugin sandbox
-  (`sandbox-exec`) exists only on macOS, and every measured plugin run was on macOS. On Linux
-  the VST3 backend has no write or network sandbox, only an allow-listed environment and a
-  temporary HOME ([user guide §7](docs/USER_GUIDE.md#7-local-samples-and-plugins)).
+- **The plugin sandbox is macOS-only; on Linux the VST3 backend runs without a write or
+  network sandbox.** On macOS each plugin job runs under `sandbox-exec`. On Linux the VST3 backend runs without a write or network sandbox, only an
+  allow-listed environment and a temporary HOME. The AU backend needs macOS, and every measured
+  plugin run was on macOS ([user guide §7](docs/USER_GUIDE.md#7-local-samples-and-plugins)).
 - The plugin sandbox protects against accidents, not against malicious plugins: a plugin is
-  native code running as you. Some licensed third-party plugins hang under the sandbox (#211).
+  native code running as you. Some licensed third-party plugins hang under the sandbox
+  (issue #211).
 - Exports have format limits ([user guide §6](docs/USER_GUIDE.md#6-exports-and-their-limits)):
   MIDI carries notes only, with no program changes; MusicXML is quantised to a 32nd-note grid
   with no tuplets; MEI covers only pieces on the 12-semitone grid; PDF needs an engraver you

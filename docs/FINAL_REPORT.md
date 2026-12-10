@@ -83,9 +83,9 @@ reviewing the fixes. No high or medium finding is open. Two items stay open:
 - **Commercial effects are verified (DoD 14).** An owned (user-licensed) commercial AU effect rendered a
   MusicaScript piece through the sandboxed plugin worker, with no fallbacks
   ([evidence](evidence/13-14-licensed-plugins.md)).
-- **The plugin runtime is macOS-only.** The AU backend needs macOS, the plugin sandbox (`sandbox-exec`) exists only
-  on macOS, and every measured plugin run was on macOS. On Linux the VST3 backend has no write or network sandbox
-  ([user guide §7](USER_GUIDE.md#7-local-samples-and-plugins)).
+- **The plugin sandbox is macOS-only; on Linux the VST3 backend runs without a write or network sandbox.** On
+  macOS each plugin job runs under `sandbox-exec`. The AU backend needs macOS, and every measured plugin
+  run was on macOS ([user guide §7](USER_GUIDE.md#7-local-samples-and-plugins)).
 - The plugin sandbox protects against accidents, not against malicious plugins. Some licensed third-party plugins
   hang under the sandbox (#211).
 - Exports have format limits ([user guide §6](USER_GUIDE.md#6-exports-and-their-limits)): MIDI carries notes only;

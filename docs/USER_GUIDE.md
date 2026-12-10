@@ -439,9 +439,14 @@ Sandbox limits ([SECURITY](SECURITY.md), [ADR-0005](adr/0005-plugin-host.md)):
   and start other programs. Install only plugins you trust.
 - On Linux there is no write or network sandbox, only the allow-listed environment and temporary
   HOME.
-- Support for licensed commercial plugins is still being verified: some hang under the sandbox,
-  and the keychain deny is untested with them ([#211](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/issues/211)).
-  Measured runs so far used Apple's system AUs ([docs/evidence/23-plugin-runtime.md](evidence/23-plugin-runtime.md)).
+- Support for licensed commercial plugins is only partly verified. An owned commercial AU effect
+  rendered a piece through the sandboxed worker (DoD 14); owned commercial instruments are not
+  verified (DoD 13), because no installed AU instrument is sandbox-safe
+  ([docs/evidence/13-14-licensed-plugins.md](evidence/13-14-licensed-plugins.md)). Some licensed
+  plugins hang under the sandbox. The keychain (SecurityServer) deny was exercised with two owned
+  commercial AU effects (Audio Damage, DoD 14) and did not break them; other commercial plugins are
+  untested ([evidence](evidence/13-14-licensed-plugins.md), [#211](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/issues/211)). The earlier
+  runtime runs used Apple's system AUs ([docs/evidence/23-plugin-runtime.md](evidence/23-plugin-runtime.md)).
 
 The plugin and Ableton Live commands were not run for this guide; plugin discovery and the
 runtime are covered by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`.

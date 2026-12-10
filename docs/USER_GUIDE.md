@@ -506,7 +506,12 @@ unset for `musica ableton ...`, or point it at `~/.musicascript`; otherwise the 
 token in the wrong folder and reports "no session token".
 
 The bridge closes a connection that sends no complete line within 3 seconds, or none for
-2 minutes, so idle connections cannot block it (at most 4 connections at a time).
+2 minutes, so idle connections cannot block it (at most 4 connections at a time). It also
+closes a connection that stops reading its replies: when nothing could be sent to it for
+30 seconds. Any program on your Mac can still keep reconnecting and occupy the 4 slots, so
+`musica ableton ...` may then report that the bridge closed the connection. This is accepted
+because the bridge listens on 127.0.0.1 only; quit that program, or restart Live, to free the
+slots.
 
 The plugin and Ableton Live commands were not run for this guide; plugin discovery and the
 runtime are covered by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`, the

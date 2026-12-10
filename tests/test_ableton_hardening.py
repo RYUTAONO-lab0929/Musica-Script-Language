@@ -15,7 +15,13 @@ import pytest
 from _ableton_fakes import FakeSong, commands, note_spec, protocol, server
 
 from musicascript.runtime.ableton import BridgeBackend, BridgeError, FakeBackend, apply_plan
-from musicascript.runtime.ableton.types import DeviceRef, DeviceSpec, LivePlan, PlannedTrack
+from musicascript.runtime.ableton.types import (
+    DeviceRef,
+    DeviceSpec,
+    LivePlan,
+    PlannedTrack,
+    TrackRef,
+)
 
 TOKEN = "ab" * 32
 
@@ -206,6 +212,61 @@ def test_idle_connection_is_closed_after_the_idle_timeout() -> None:
         srv.stop()
 
 
+class _NoSend:
+    """Wraps a server-side socket whose peer never reads: every send would block."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self._sock = sock
+
+    def send(self, data: bytes) -> int:
+        raise BlockingIOError
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sock, name)
+
+
+def _stuck_client(clock: _Clock) -> tuple[Any, socket.socket]:
+    srv = server.BridgeServer(_dispatcher(), port=0, clock=clock)
+    srv.start()
+    c = _conn(srv)
+    _poll_until(srv, lambda: len(srv.clients) == 1)
+    srv.clients[0].sock = _NoSend(srv.clients[0].sock)
+    c.sendall(_req("hello") + b"\n")
+    _poll_until(srv, lambda: bool(srv.clients[0].outbuf))
+    return srv, c
+
+
+def test_a_client_that_stops_reading_is_closed_after_the_send_stall_timeout() -> None:
+    clock = _Clock()
+    srv, c = _stuck_client(clock)
+    try:
+        clock.now += server.SEND_STALL_TIMEOUT - 1
+        srv.poll()
+        assert len(srv.clients) == 1
+        clock.now += 2
+        srv.poll()
+        assert srv.clients == []
+        c.close()
+    finally:
+        srv.stop()
+
+
+def test_idle_expiry_applies_while_a_reply_is_queued() -> None:
+    clock = _Clock()
+    srv, c = _stuck_client(clock)
+    try:
+        srv.send_stall_timeout = 10 * server.IDLE_TIMEOUT  # isolate the idle deadline
+        clock.now += server.IDLE_TIMEOUT + 1
+        srv.poll()
+        assert srv.clients[0].closing and srv.clients[0].outbuf
+        clock.now += srv.send_stall_timeout
+        srv.poll()
+        assert srv.clients == []
+        c.close()
+    finally:
+        srv.stop()
+
+
 # ------------------------------------------------------------------ 4. disconnect mid-build
 def _plan() -> LivePlan:
     return LivePlan(
@@ -282,6 +343,62 @@ def test_client_wraps_a_reset_in_bridge_error(tmp_path: Any) -> None:
     finally:
         th.join(5)
         lst.close()
+
+
+class _CannedBridge(BridgeBackend):
+    """BridgeBackend whose `call` returns a canned (malformed) result without a socket."""
+
+    def __init__(self, result: dict[str, Any], home: Any) -> None:
+        super().__init__(home=home)
+        self.result = result
+
+    def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self.result
+
+
+_DEV = DeviceRef(TrackRef(1, "x"), 0, "Operator")
+
+
+@pytest.mark.parametrize(
+    ("result", "fn"),
+    [
+        ({}, lambda b: b.set_param(_DEV, "Volume", 0.0)),
+        ({"value": None}, lambda b: b.set_param(_DEV, "Volume", 0.0)),
+        ({"value": "loud"}, lambda b: b.set_param(_DEV, "Volume", 0.0)),
+        ({"bpm": [1]}, lambda b: b.set_tempo(120.0)),
+        ({"numerator": 4}, lambda b: b.set_signature(4, 4)),
+        ({"track": {"index": "a", "name": "x"}}, lambda b: b.create_track("midi", "x")),
+        ({"device": None}, lambda b: b.insert_device(TrackRef(1, "x"), DeviceSpec("Operator"))),
+        ({"params": [{"index": 0}]}, lambda b: b.list_params(_DEV)),
+        ({"params": 5}, lambda b: b.list_params(_DEV)),
+        ({"clip": "x"}, lambda b: b.create_midi_clip(TrackRef(1, "x"), 0.0, 4.0, [])),
+        ({}, lambda b: b.set_output_routing(TrackRef(1, "x"), "Master")),
+        ({}, lambda b: b.undo()),
+        ({"protocol": "one"}, lambda b: b.hello("a" * 64)),
+    ],
+)
+def test_malformed_replies_are_protocol_errors(
+    tmp_path: Any, result: dict[str, Any], fn: Callable[[Any], Any]
+) -> None:
+    b = _CannedBridge(result, tmp_path)
+    b._sock = object()  # type: ignore[assignment]  # hello() must not open a real socket
+    with pytest.raises(BridgeError) as e:
+        fn(b)
+    assert type(e.value) is BridgeError and e.value.code == "protocol"
+
+
+def test_runner_aborts_on_a_malformed_reply(tmp_path: Any) -> None:
+    class Bridge(_CannedBridge):
+        def call(self, cmd: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+            if cmd == "verify_test_set":
+                return {"test_set": {"ok": True, "file_name": self.marker.file_name}}
+            return {"bpm": "fast"}  # set_tempo reply without a number
+
+    plan = LivePlan(tempo_bpm=100.0, signature=None, tracks=())
+    report = apply_plan(plan, Bridge({}, tmp_path))
+    assert report.aborted and "protocol" in report.aborted and not report.ok
+    assert report.operations[-1]["op"] == "set_tempo"
+    assert report.operations[-1]["status"] == "error"
 
 
 # ------------------------------------------------------------------ 6. set_param read-back

@@ -448,8 +448,58 @@ Sandbox limits ([SECURITY](SECURITY.md), [ADR-0005](adr/0005-plugin-host.md)):
   untested ([evidence](evidence/13-14-licensed-plugins.md), [#211](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/issues/211)). The earlier
   runtime runs used Apple's system AUs ([docs/evidence/23-plugin-runtime.md](evidence/23-plugin-runtime.md)).
 
+### Ableton Live (not yet verified on Live)
+
+`musica ableton` builds a piece in a **dedicated test Set** in Ableton Live 12 through a small
+Remote Script, the MusicaScript bridge ([ADR-0004](adr/0004-ableton-control-path.md), #25). The
+code is tested in CI with a fake Live only. **Whether it works inside Live is [unverified]**: the
+first live smoke test (`tests/test_ableton_local.py`) has not run yet. Render/export and saving
+the Set stay manual in Live; every `musica ableton` command says so.
+
+Setup, once per machine:
+
+1. Copy the Remote Script into your User Library. `--dest` is required (nothing is written
+   without it; running the command without `--dest` prints the default folder):
+   `musica ableton install-script --dest "<User Library>/Remote Scripts"`. On macOS the
+   default User Library is `~/Music/Ableton/User Library`, so this is usually
+   `musica ableton install-script --dest "$HOME/Music/Ableton/User Library/Remote Scripts"`.
+2. Restart Live.
+3. In Preferences (Settings) → Link, Tempo & MIDI → Control Surface, choose **MusicaScript**
+   (leave its Input and Output at None). When the script starts it writes a fresh session token
+   to `~/.musicascript/ableton/session-token` (mode 0600) and listens on `127.0.0.1:9201`.
+4. Save an empty Set as `MusicaScript-Test.als`. Use it only for MusicaScript; never a real
+   project.
+5. Rename track 1 of that Set to `__MUSICASCRIPT_TEST_SET__` (the sentinel track), and save.
+6. Run `musica ableton check`. It prints the Test Set guard result and the capabilities the
+   bridge found (exit 0 = guard passed, 1 = the open Set is refused, 2 = no bridge or bad token).
+
+Then `musica ableton build piece.msc` (or a Music IR `.json`) compiles the piece, plans it and
+builds it in the test Set: tempo, meter, one track per part, a native stand-in instrument for
+some built-in synths (`synth.fm` / `synth.sine` / `synth.additive` → Operator,
+`synth.subtractive` → Analog, `synth.pluck` → Tension; parameters are not transferred) and one
+arrangement MIDI clip per part. It prints a JSON report with every operation, its read-back and
+every Degradation, i.e. what was not done and why: microtonal notes more than ±1 cent off the
+12-semitone grid (never rounded; the render-to-audio fallback is not implemented yet), synth
+gestures, audio events, control curves (automation), buses and effects, tempo changes after the
+first tempo.
+
+Safety rules the bridge enforces itself, so a client bug cannot bypass them:
+
+- It listens on 127.0.0.1 only and needs the session token on every request; a missing or wrong
+  token closes the connection before anything runs. The token changes each time Live starts the
+  script.
+- It writes only when the open Set's file name is `MusicaScript-Test.als` **and** track 1 is
+  named `__MUSICASCRIPT_TEST_SET__`, checked again before every write. Anything else fails closed.
+- It runs a fixed list of commands only (no code evaluation, no arbitrary Live API calls), never
+  modifies the sentinel track, and `set_param` accepts only parameter names the device reports.
+
+Optional `~/.musicascript/ableton/bridge.json` changes the port or the test Set name, e.g.
+`{"port": 9202, "test_set_name": "My-MS-Test.als"}`; restart Live after editing it. The ports
+11000, 11001, 9877 and 9878 are refused because other bridges use them.
+
 The plugin and Ableton Live commands were not run for this guide; plugin discovery and the
-runtime are covered by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`.
+runtime are covered by `tests/test_plugin_discovery.py` and `tests/test_plugin_runtime.py`, the
+Ableton adapter by `tests/test_ableton_runtime.py` and `tests/test_ableton_bridge.py` (fake Live).
 
 ## 8. Troubleshooting
 
@@ -496,6 +546,7 @@ Unexpected data errors print one line. Set `MUSICASCRIPT_DEBUG=1` to get the ful
 | Reference dossiers | `~/.musicascript/references/` or `$MUSICASCRIPT_REFERENCES` |
 | Server jobs | `<home>/api/jobs/<job id>/` (`mix.wav`, `stems/`, `piece.msc`, `piece.ir.json`, ...) |
 | Job history | `<home>/api/history.sqlite`; one server per home (`<home>/api/server.lock`) |
+| Ableton bridge token and config | `<home>/ableton/session-token` (written by the Remote Script in Live, mode 0600), optional `<home>/ableton/bridge.json` |
 
 Since #245 (PR #247), the file output flags (`-o`, `--ir-out`, `--report`, `--png`) create
 missing parent folders but refuse a target that is a symlink or exists and is not a regular file,

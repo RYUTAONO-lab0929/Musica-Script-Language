@@ -7,6 +7,22 @@ pull requests (or, where noted, issues) on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Ableton Live adapter, implemented but **not yet verified on Live** (issue #25, ADR-0004, which
+  stays "proposed" until the live smoke test is measured). `integrations/ableton/MusicaScript/` is
+  a minimal Remote Script: 127.0.0.1 only (default port 9201), newline-delimited JSON, a fixed
+  command allow-list, a per-session 32-byte token written with mode 0600 to
+  `~/.musicascript/ableton/session-token` and compared in constant time, request and response
+  size limits, and a server-side Test Set guard (`MusicaScript-Test.als` + sentinel track
+  `__MUSICASCRIPT_TEST_SET__`) re-checked before every write. `musicascript.runtime.ableton`
+  adds the pure `plan_from_ir` (seconds to beats through the IR tempo map; notes within ±1 cent of
+  the 12-semitone grid become MIDI notes, anything else is a recorded Degradation, never rounded),
+  `BridgeBackend` / `FakeBackend` and a runner that checks the guard before every write batch.
+  New commands: `musica ableton check`, `musica ableton build FILE`, and
+  `musica ableton install-script --dest DIR` (no default destination). Render and save stay
+  manual in Live. The Remote Script ships in the sdist and wheel.
+
 ### Changed
 
 - DoD 13 is done by user decision: the user's FM8 VST3 (Native Instruments) rendered sound that

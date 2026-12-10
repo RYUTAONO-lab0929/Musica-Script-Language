@@ -43,8 +43,8 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - **DoD 29 done** (PR #262, docs/evidence/29-final-review.md). Merged since update 27: #252, #253, #254, #257, #258, #260, #262, #263.
 - **Incident (2026-12-09).** An unsandboxed `auval -a` most likely rewrote about 20 NI effect preference plists in the real `~/Library/Preferences`. Rule: never load plugins outside `sandbox-exec` with a temp HOME, not even to list them.
 - **After the release (2026-12-10).** PR #265: Starlette 1.10.0 / FastAPI 0.141.1 clear the four #202 advisories (issue #202 closed); PR #266: stale comments. PR #267: DoD 13 done by user decision (FM8 VST3; licensed vs demo mode unknown; no AU instrument rendered, #211).
-- **Ableton (#25).** PR #269 merged: the bridge Remote Script (`integrations/ableton/MusicaScript/`), `runtime/ableton` and `musica ableton check|build|install-script`. Two security reviews (the second one APPROVE); hardening follow-ups merged in PR #271 (#270). Nothing has been run inside Live yet: everything Live-side is [unverified] and ADR-0004 is still "proposed". The user opened an empty Live 12 Set on 2026-12-10.
-- **DoD status.** All rows done except 15. State: NEEDS_USER_ACTION (install approval for the Remote Script).
+- **Ableton (#24, #25).** PR #269 (bridge, `runtime/ableton`, `musica ableton`), PR #271 (hardening), PR #273 (live verification). On 2026-12-10, with the user's approval, the Remote Script was installed into the User Library and run on Live 12.4.16 in the dedicated test Set: token and guard refusals, the scripted smoke test and `musica ableton build` all passed with read-backs. ADR-0004 accepted. Evidence: docs/evidence/15-ableton-live.md. Not checked: listening in Live; which note API (`MidiNoteSpecification` or legacy) wrote the notes.
+- **DoD status.** All 30 rows done with evidence; main CI green at b533231. State: **PROJECT_COMPLETE**. Open issues are P2 only (#48, #211).
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -66,14 +66,11 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - A pre-existing `catalog.sqlite3` from an unknown earlier run sits next to it; left untouched.
 
 ## Blocked / needs user
-- #24/#25: open Ableton Live 12 with a new, empty Set reserved for MusicaScript tests.
-- Optional: update the local `claude` CLI (2.0.37 is old).
+- Nothing blocks. Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-1. Waiting on the user to approve `musica ableton install-script --dest "$HOME/Music/Ableton/User Library/Remote Scripts"` (it adds one new `MusicaScript` folder).
-2. Then the user restarts Live, selects MusicaScript as the Control Surface, saves the Set as `MusicaScript-Test.als`, and renames track 1 to `__MUSICASCRIPT_TEST_SET__`.
-3. Run `musica ableton check`, then `MUSICASCRIPT_ABLETON_SMOKE=1 uv run pytest -m local_only tests/test_ableton_local.py -s`. Record the results in docs/RESEARCH.md §4, flip ADR-0004 accordingly, and write the DoD 15 evidence.
-Optional P2: #48, #211.
+Project complete. Optional follow-ups (P2): #48 (plugin runtime), #211 (plugin sandbox with licensed plugins). A release (v1.0.1 or v1.1.0) for the CHANGELOG `[Unreleased]` section needs the user's OK.
+The test Set `MusicaScript-Test.als` holds tracks from the smoke runs; the user can close it without saving.
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

@@ -31,7 +31,13 @@ CI on `main` (python, ui, ui-e2e) was green at `191a5a1`, and the full suite pas
 Update 2026-12-10 (`gh issue list --state open --label bug`): two open `bug` issues, #211 and #248
 (test failures outside CI's setup), both priority:P2. Open `bug` issues with priority P0 or P1: still **0**.
 
+Update 2026-12-10, later the same day (`gh issue list --state open --label bug`): #248 was closed by PR #253. The
+only open `bug` issue is #211 (priority:P2). Open `bug` issues with priority P0 or P1: **0**.
+
 ## Assessment
 
-No critical open bug. #211 is a known limitation for licensed commercial plugins, and it is tied to DoD 13/14, which
-stay "not done".
+No critical open bug. #211 is a known limitation for licensed commercial plugins. It is tied to DoD 13, which stays
+"not done". DoD 14 is done (PR #242).
+
+Corrected 2026-12-10: the assessment used to say #211 "is tied to DoD 13/14, which stay 'not done'". DoD 14 is
+done, so only DoD 13 stays not done (#261).

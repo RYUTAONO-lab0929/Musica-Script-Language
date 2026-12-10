@@ -14,13 +14,16 @@
                                                 │            │             │
                          [D] Theory Engine ◀────┘            │             │
                          (規則セット切替・違反の返却)            ▼             ▼
-                                          [H] Standalone Runtime   [G] Ableton Adapter
-                                          numpy DSP / pedalboard   (MCP / M4L / OSC)
+                                          [H] Standalone Runtime   [G] Ableton Adapter（計画中・未実装）
+                                          numpy DSP / pedalboard   (MCP / M4L / OSC 予定。#25, DoD 15)
                                                 │
                                           WAV / stems ─▶ [J] Analysis ─▶ Agent (Revise)
                                                                     [E] Asset Registry (local only)
                                                                     [K] UI (Nuxt) ─▶ [backend API]
 ```
+
+`[G] Ableton Adapter` は計画中で、まだ実装していない（`src/` にコードはない）。#24 / #25 はユーザーの
+Live 12 テスト Set 待ちで blocked、DoD 15 も blocked。
 
 依存の向きは一方向：`agent → lang → ir ← runtime`、`theory → ir`、`knowledge → theory`、`analysis → (wav)`。
 `lang` は `runtime` を import しない。`runtime` は `lang` を import しない。
@@ -29,20 +32,23 @@
 
 | モジュール | 役割 |
 |---|---|
-| `lang/` | `grammar.lark`、`parser.py`（Lark LALR）、`ast.py`（frozen dataclass）、`types.py`、`checker.py`（意味検証）、`compiler.py`（AST→IR）、`formatter.py`、`diagnostics.py` |
+| `lang/` | `grammar.lark`、`parser.py`（Lark LALR）、`ast.py`（frozen dataclass）、`stdlib.py`（組み込みデバイス・関数の型付きシグネチャ）、`compiler.py`（意味・型検査と AST→IR）、`formatter.py`、`diagnostics.py` |
 | `ir/` | Pydantic v2 モデル、`SCHEMA_VERSION`、JSON シリアライズ、JSON Schema 出力、互換性移行 |
 | `tuning/` | 音律（EDO、純正比、cents 表）。ピッチ名→周波数は必ずここを通す |
 | `runtime/standalone/` | 依存最小の numpy DSP（加算/減算/FM/ノイズ/グラニュラー/共鳴器/サンプル再生）、音響素材処理（`material.py`: 区間・オンセット/等分/時刻スライス・逆再生・クロスフェードループ・フェーズボコーダによるタイムストレッチとピッチシフト, IR 0.4.0）、エフェクト、ミックス、空間化（スピーカーレイアウト上の 2-D VBAP・距離減衰, `spatial.py`）、多チャンネル WAV/ステム書き出し |
 | `runtime/plugin/` | VST3/AU ホスト（ADR-0005）。AU は AVAudioEngine＋PyObjC（MIT, extra `au`）、VST3 は pedalboard（GPL-3.0, extra `plugins`、ワーカープロセス内でのみ import）。プラグインはタイムアウト付き別プロセスで実行。MIDI は楽器への内部伝送のみ。実機テストは `local_only` |
-| `runtime/ableton/` | Ableton アダプタ |
+| （`runtime/ableton/`） | **計画中・未実装**。Ableton アダプタはまだ `src/` にない（#25、DoD 15 は blocked） |
 | `theory/` | 規則エンジン（hard/soft/statistical/aesthetic/exception）と規則セット |
 | `knowledge/` | 作曲家・文化プロファイル（YAML + 出典）。形式とローダは docs/KNOWLEDGE_PROFILES.md |
 | `references/` | 参照ドシエ（ADR-0008）。依頼ごとに保存・再利用する参照ライブラリ（既定 `~/.musicascript/references/`、リポジトリ外）。項目は出典＋内容ハッシュで重複排除し、ライセンスフラグ（NC/SA など）を作品へ伝播。`musica ref list\|show\|new\|add-item`。docs/REFERENCES.md |
+| `corpus/` | 外部コーパス（`<root>/MANIFEST.json`）のローカル増分インデックス（SQLite、コーパス側に置く）。`musica corpus`。docs/CORPUS_INDEX.md |
+| `datasets/` | 研究用データセットの収集。`datasets/imslp/` は IMSLP メタデータ収集（データはリポジトリ外の保存先だけに書く）。docs/datasets/IMSLP.md |
 | `assets/` | ローカル資産レジストリ（`~/.musicascript/registry.sqlite`）。`analysis.py` がサンプル記述子を測定し同レジストリの `sample_analysis` に保存、`search.py` が明示的な語彙表で自然言語検索（docs/SAMPLE_ANALYSIS.md, ADR-0006） |
 | `analysis/` | 音響特徴量と評価レポート。評価 v2（#27）: `loudness.py`（ITU-R BS.1770-5 統合ラウドネス、EBU Tech 3341 M/S 最大値、Tech 3342 LRA）、`structure.py`（自己類似行列・novelty による区間境界、フレーム数上限あり）、`image.py`（標準ライブラリだけのスペクトログラム PNG）、`timbre.py`（音色類似度フック。既定で無効、品質スコアではない）、`evaluate.py`（上記の統合と、改訂ループ停止判定用の objective-check deficit）。docs/evidence/27-eval-v2.md |
 | `agent/` | LLM プロバイダ抽象、役割別プロンプト、Compose→Compile→Validate→Render→Analyze→Revise ループ。多役割エージェント（`team.py`, `roles.py`）は docs/AGENT_ROLES.md |
 | `export/` | IR だけを入力に MIDI / MusicXML / MEI / PDF（インストール済みの彫版ソフトがあれば）/ 出典レポート。下記「Export」参照。WAV・ステムは runtime 側 |
 | `cli.py` | `musica` コマンド |
+| `echo.py`、`confine.py`、`safexml.py` | パッケージ内の他モジュールに依存しない末端モジュール。`echo.py` はメッセージに載せるユーザー文字列の短縮とエスケープ、`confine.py` はプラグインワーカーと PDF engraver の閉じ込め、`safexml.py` は DTD・エンティティを拒否する XML 読み込み |
 | `api/` | ローカル専用 HTTP API（FastAPI、UI 用）。下記「Backend API」参照 |
 
 UI は `ui/`（Nuxt 3 + Vue + TypeScript、`ssr: false` のクライアント描画、#29。[ui/README.md](../ui/README.md)）。

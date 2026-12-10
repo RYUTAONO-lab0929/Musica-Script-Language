@@ -16,11 +16,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from _ableton_fakes import BRIDGE_PARENT, SENTINEL, FakeSong, note_spec
+from _ableton_fakes import (
+    BRIDGE_PARENT,
+    SENTINEL,
+    FakeSong,
+    commands,
+    guard,
+    note_spec,
+    protocol,
+    server,
+)
+from _ableton_fakes import bridge_config as config
 
-from MusicaScript import config, protocol, server
-from MusicaScript.commands import NATIVE_DEVICES, LiveCommands
-from MusicaScript.guard import check_test_set
+NATIVE_DEVICES = commands.NATIVE_DEVICES
+LiveCommands = commands.LiveCommands
+check_test_set = guard.check_test_set
 
 TOKEN = "ab" * 32
 BRIDGE = BRIDGE_PARENT / "MusicaScript"

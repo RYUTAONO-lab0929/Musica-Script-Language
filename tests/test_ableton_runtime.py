@@ -12,12 +12,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from _ableton_fakes import ROOT, FakeSong, note_spec
+from _ableton_fakes import ROOT, FakeSong, bridge_config, commands, note_spec, protocol, server
 
-from MusicaScript import config as bridge_config
-from MusicaScript import protocol, server
 from musicascript.cli import main
-from MusicaScript.commands import NATIVE_DEVICES, LiveCommands
 from musicascript.ir.models import MusicIR, NoteEvent, TempoSegment
 from musicascript.lang.compiler import compile_source
 from musicascript.runtime.ableton import (
@@ -33,6 +30,9 @@ from musicascript.runtime.ableton import (
 from musicascript.runtime.ableton.backend import read_bridge_config, read_token
 from musicascript.runtime.ableton.plan import NATIVE_INSTRUMENT
 from musicascript.runtime.ableton.types import DeviceSpec, LiveNote
+
+NATIVE_DEVICES = commands.NATIVE_DEVICES
+LiveCommands = commands.LiveCommands
 
 PIECE = """piece "T" {
   tempo 120

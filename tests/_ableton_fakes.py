@@ -3,6 +3,7 @@ attributes the bridge's command handlers read and write; it says nothing about L
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 BRIDGE_PARENT = ROOT / "integrations" / "ableton"
 if str(BRIDGE_PARENT) not in sys.path:
     sys.path.insert(0, str(BRIDGE_PARENT))
+
+# The bridge modules, loaded after the path is set (the bridge is not an installed package).
+bridge_config = importlib.import_module("MusicaScript.config")
+protocol = importlib.import_module("MusicaScript.protocol")
+server = importlib.import_module("MusicaScript.server")
+commands = importlib.import_module("MusicaScript.commands")
+guard = importlib.import_module("MusicaScript.guard")
 
 SENTINEL = "__MUSICASCRIPT_TEST_SET__"
 TEST_SET = "/Users/someone/Music/MusicaScript-Test.als"

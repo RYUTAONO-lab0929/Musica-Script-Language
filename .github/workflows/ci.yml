@@ -38,6 +38,8 @@ jobs:
         env:
           MUSICASCRIPT_REQUIRE_MEI_VALIDATION: "1"
           MUSICASCRIPT_REQUIRE_MUSIC21: "1"
+          # tests/test_packaging.py: a failed `uv build --sdist` fails here instead of skipping (#250)
+          MUSICASCRIPT_REQUIRE_SDIST_BUILD: "1"
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15

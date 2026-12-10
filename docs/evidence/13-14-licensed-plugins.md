@@ -2,7 +2,8 @@
 
 Date: 2026-12-09 · Machine: Apple Silicon (arm64), macOS 26.6 (build 25G70) · Python 3.12 · PyObjC 13.1 (`au` extra)
 Result: **DoD 14 done** (an owned (user-licensed) commercial AU effect rendered a MusicaScript piece through the
-sandboxed plugin path). **DoD 13 not done**: no installed AU instrument declares `sandboxSafe = true`.
+sandboxed plugin path). **DoD 13 done by user decision (2026-12-10)**: the FM8 VST3 run from #48 counts;
+see section 4. No AU instrument rendered: none installed declares `sandboxSafe = true`.
 
 Ground rules for every run (the user's conditions): the plugins are the user's own installed ones; each
 plugin job ran in a fresh worker under `sandbox-exec` (writes only in a temp job dir, temp HOME/TMPDIR,
@@ -97,7 +98,24 @@ L/R correlation 0.886, i.e. a stereo reverb from a mono source. The centroid dro
 The output does not show whether Eos 2 ran licensed or in a demo mode. Its licence state was not
 provided to the sandbox, and nothing was done to change that.
 
-## 4. DoD 13: why it stays "not done", and the options
+## 4. DoD 13: FM8 VST3, accepted by the user
+
+**Update 2026-12-10.** The user decided that the FM8 VST3 render below counts for DoD 13. What that run
+shows, and what it does not:
+
+- It is the user's own installed FM8 (Native Instruments), VST3 component `FM8`, loaded through the VST3
+  host path (pedalboard) inside `sandbox-exec` with a temp HOME ([48-plugin-smoke.md](48-plugin-smoke.md)).
+- It rendered sound that follows the notes (peak −17.98 dBFS, RMS −26.69 dBFS, sound in 84 % of
+  1024-frame blocks, silent tail after the release).
+- **Licensed or demo mode is unknown.** The output does not show it, the licence state was not provided
+  to the sandbox, and nothing was done to find out or to change it. No licence check was bypassed.
+- The first FM8 VST3 attempt (with an older sandbox profile) created
+  `~/Library/Preferences/com.native-instruments.FM8.plist` through `cfprefsd`; it was later removed with
+  the user's OK. The sandbox profile now denies `cfprefsd` (PR #186), and the re-run with that profile
+  changed nothing in `~/Documents` or the plugin vendors' folders, and did not touch that file.
+- No AU instrument has rendered. The routes below stay open for that.
+
+### Earlier analysis (2026-12-09)
 
 There is no sandbox-safe AU instrument on this machine, and AudioToolbox will not open a
 non-sandbox-safe component for a `sandbox-exec` process (ADR-0005, #211). No AU instrument was rendered.

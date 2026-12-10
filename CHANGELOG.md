@@ -7,6 +7,13 @@ pull requests (or, where noted, issues) on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+- DoD 13 is done by user decision: the user's FM8 VST3 (Native Instruments) rendered sound that
+  follows the notes in the sandboxed VST3 path. Whether it ran licensed or in demo mode is not
+  known. No AU instrument has rendered (issue #211). The v1.0.0 known limitation for DoD 13 is
+  resolved on these terms; DoD 15 (Ableton Live) is still open.
+
 ### Security
 
 - Starlette 1.10.0 (pinned directly) and FastAPI 0.141.1, clearing GHSA-82w8-qh3p-5jfq,

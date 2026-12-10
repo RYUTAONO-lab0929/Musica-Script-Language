@@ -89,7 +89,9 @@ def test_verification_plan() -> None:
             dev = b.insert_device(midi, DeviceSpec("Operator"))
             params = b.list_params(dev)
             measured["device"] = {"name": dev.name, "params": len(params)}
-            target = next(p for p in params if not p.is_quantized and p.name != "Device On")
+            target = next(
+                p for p in params if not p.is_quantized and p.name != "Device On" and p.max > p.min
+            )
             # Pick a value away from the current one so the read-back proves a change.
             span = target.max - target.min
             want = target.min + span * 0.25

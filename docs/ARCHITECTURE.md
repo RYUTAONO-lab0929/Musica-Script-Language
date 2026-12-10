@@ -14,7 +14,7 @@
                                                 │            │             │
                          [D] Theory Engine ◀────┘            │             │
                          (規則セット切替・違反の返却)            ▼             ▼
-                                          [H] Standalone Runtime   [G] Ableton Adapter（実装済み・Live 未検証）
+                                          [H] Standalone Runtime   [G] Ableton Adapter（Live 12.4.16 で検証済み）
                                           numpy DSP / pedalboard   (自前 Remote Script + localhost。#25, ADR-0004)
                                                 │
                                           WAV / stems ─▶ [J] Analysis ─▶ Agent (Revise)

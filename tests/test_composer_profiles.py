@@ -36,7 +36,7 @@ from musicascript.knowledge.chorale_stats import (
     piece_to_ir,
     roman_base,
 )
-from musicascript.knowledge.loader import builtin_pack_dir
+from musicascript.knowledge.loader import RECORD_ONLY_ESTABLISHED_WARNING, builtin_pack_dir
 from musicascript.theory import (
     COMMON_PRACTICE_STYLES,
     MEDIEVAL_STYLES,
@@ -79,7 +79,9 @@ def load_script() -> ModuleType:
 
 # ------------------------------------------------------------------ schema + sources
 def test_profiles_validate_without_errors_or_warnings(catalog) -> None:  # type: ignore[no-untyped-def]
-    assert catalog.issues == [], [i.format() for i in catalog.issues]
+    # the only accepted issues are the #255 warnings on established record-only claims
+    other = [i for i in catalog.issues if RECORD_ONLY_ESTABLISHED_WARNING not in i.message]
+    assert other == [], [i.format() for i in other]
     assert set(MACHAUT + BACH) <= set(catalog.profiles)
 
 

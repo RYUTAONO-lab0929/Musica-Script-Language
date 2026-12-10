@@ -20,7 +20,9 @@ jobs:
           version: "0.9.22"
       # libxml2-utils: xmllint for the MEI RelaxNG schema tests (#107)
       - run: sudo apt-get update && sudo apt-get install -y libsndfile1 libxml2-utils
-      - run: uv sync --frozen
+      # corpus extra: music21 (bundled corpus, no download at test time) so the
+      # music21-dependent tests run here instead of being skipped (#248).
+      - run: uv sync --frozen --extra corpus
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src
@@ -35,6 +37,7 @@ jobs:
       - run: uv run pytest -q -m "not local_only"
         env:
           MUSICASCRIPT_REQUIRE_MEI_VALIDATION: "1"
+          MUSICASCRIPT_REQUIRE_MUSIC21: "1"
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15

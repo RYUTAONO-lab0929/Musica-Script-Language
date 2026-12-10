@@ -95,7 +95,8 @@ uv run musica compose-team "..." -o out/team --provider claude-code \
 - Structured roles are not retried on malformed JSON (to keep calls bounded); the failure is
   recorded and later roles receive `null` for that hand-off.
 - Asset search uses only an already existing local registry; without one the agent records
-  `consulted: false`. With a search, rendering uses the registry loader
+  `consulted_material_search: false` (named apart from a knowledge source's `consulted`
+  reading status, #255). With a search, rendering uses the registry loader
   (`musicascript.assets.load_asset`: registered ids inside allow-listed roots, read-only),
   restricted to the ids the search returned; any other id is a render error fed back to
   the code role.

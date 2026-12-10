@@ -253,7 +253,12 @@ def test_musicxml_overlapping_notes_use_separate_voices() -> None:
 
 
 def test_music21_parses_musicxml_if_available(tmp_path: Path) -> None:
-    music21 = pytest.importorskip("music21")
+    # CI installs the `corpus` extra and sets MUSICASCRIPT_REQUIRE_MUSIC21=1, so a missing
+    # music21 there fails instead of silently skipping (#248).
+    if os.environ.get("MUSICASCRIPT_REQUIRE_MUSIC21") == "1":
+        import music21
+    else:
+        music21 = pytest.importorskip("music21")
     data, _ = export_musicxml(_compile(HELLO_SRC.read_text(encoding="utf-8")))
     assert data is not None
     p = tmp_path / "hello.musicxml"
@@ -261,7 +266,12 @@ def test_music21_parses_musicxml_if_available(tmp_path: Path) -> None:
     s = music21.converter.parse(str(p))
     pitches = [p for n in s.flatten().notes for p in n.pitches]
     assert len(pitches) == 11
-    assert any(abs(p.microtone.cents - 50) < 1 for p in pitches)
+    # A4+50c is written as <alter>0.5</alter> and its 7st transposition (E5+50c) as F5 with
+    # <alter>-0.5</alter>. music21 10.5.2 reads these as quarter-tone accidentals (A~4, F`5)
+    # with microtone 0, so check the pitch-space value, which counts the accidental and any
+    # microtone together and holds for either representation (#248).
+    fractional = sorted(p.ps for p in pitches if p.ps % 1)
+    assert fractional == pytest.approx([69.5, 76.5])
 
 
 # ---------------------------------------------------------------- MEI

@@ -38,14 +38,20 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - PR #94: MS232 for event positions before 0s or non-finite (#91); section pickups that land >= 0s stay valid; TempoMap extends first tempo for beats < 0.
 
 ## In flight
-- **#48 / DoD 13-14 (PR #242, approved, wording fix pending).**
-  - DoD 14 is done: an owned Audio Damage reverb AU (sandbox-safe) rendered through the sandboxed worker. The evidence compares it against a bypass render. Licensed vs. demo mode cannot be observed from the output.
-  - DoD 13 is not done: no installed `aumu` instrument is sandbox-safe. The options are a VST3 host path, an App Sandbox helper with the `audio-unit-host` entitlement, or the Komplete SSD. The user was asked whether the earlier FM8 VST3 render can count.
-- **#243 (PR #244).** `auto` never picks a paid API; `--provider anthropic` / `--provider openai` is the explicit opt-in. The PR is being updated to change the user guide, then goes to review.
-- **#245** (CLI output into a missing parent folder crashes; MS202/MS203 are missing from the spec). It touches `cli.py`, so it starts after #244 merges.
-- **Merged since update 25:** #238, #240, #241. Closed: #235, #236. #211 is left with item 2, which is covered by the #242 smoke test (the SecurityServer deny did not break the licensed effects).
-- **Incident.** Before the #211 investigation, the orchestrator ran `auval -a` once **outside** the sandbox to list components. This most likely rewrote about 20 small NI effect preference plists in the real `~/Library/Preferences` at 21:41 JST on 2026-12-09. They were not restored, because the earlier content is unknown. The user was told. Rule from now on: never run `auval` or any plugin-loading tool outside `sandbox-exec` with a temp HOME, not even for listing.
-- **DoD.** 27 can now be marked done (the user guide is merged). Update the DoD row once #242 merges, because #242 edits the same file. Still open: 13 and 15 (both need the user), plus 29 and 30.
+- **DoD 29 (final review).** The read-only review ran on 2026-12-10. It found no principle violations and no secrets in the tree or the history. Its blockers, #249 (stale docs) and #248 (2 test failures outside CI), are both merged now, through PR #254 and PR #253. CI now installs the `corpus` extra and sets `MUSICASCRIPT_REQUIRE_MUSIC21=1`. Next, re-check DoD 29 and record its evidence.
+- **#250 (in progress).** Adds `musica --version`, a single source of truth for the version, a cleaner sdist (no `.claude/`, HANDOFF or state files) and a CHANGELOG skeleton. The version stays 0.1.0; #33 bumps it.
+- **#255 (in progress).** Follow-ups from the #252 review:
+  - a precise definition of `partial`;
+  - a warning for record-only claims marked established;
+  - a plugin migration note;
+  - an unambiguous `consulted` key in `agent/context.py`;
+  - a stricter notes test.
+  The UI display is deferred.
+- **Merged since update 26:** #242, #244, #247, #252, #253, #254. DoD 14 and DoD 27 are done.
+- **Incident (2026-12-09).** An unsandboxed `auval -a` most likely rewrote about 20 NI effect preference plists in the real `~/Library/Preferences`. Rule: never load plugins outside `sandbox-exec` with a temp HOME, not even to list them.
+- **DoD status.**
+  - Still open: 13 and 15 (both need the user), 29 (re-check pending) and 30.
+  - Open bugs: only #211 (P2).
 
 ## Obsidian vault (user request, 2026-12-09)
 - Obsidian is installed (Homebrew cask). The vault is `MusicaScript-Datasets/MusicaScript-Library` on the external SSD, registered in Obsidian.
@@ -71,7 +77,7 @@ _Last updated: 2026-12-09 by the orchestrator (Claude Code session, /loop 5m)._
 - Optional: update the local `claude` CLI (2.0.37 is old).
 
 ## Next
-Merge #242 and #244, then #245, then the DoD 27 row. After that, DoD 29 final review and the #33 release. Needs the user: DoD 13 (VST3 FM8 or another route) and DoD 15 (an empty Live 12 Set).
+Merge #250 and #255, then re-check DoD 29 with an evidence file, then the #33 release (version bump to 1.0.0, tag). Needs the user: DoD 13 (FM8 VST3 or another route) and DoD 15 (an empty Live 12 Set).
 
 ## Notes for the next agent
 - Python 3.12 via uv; run `uv sync` first.

@@ -314,7 +314,38 @@ def test_default_root_follows_environment(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert default_root() == Path.home() / ".musicascript" / "references"
 
 
-def test_root_inside_checkout_is_refused() -> None:
+def _fake_checkout(base: Path, git: str | None) -> Path:
+    """A minimal MusicaScript source tree (`src/musicascript/`).
+
+    `git` is "dir" (a clone), "file" (a `git worktree`, whose `.git` is a file) or None
+    (a `git archive` / sdist copy).
+    """
+    (base / "src" / "musicascript").mkdir(parents=True)
+    if git == "dir":
+        (base / ".git").mkdir()
+    elif git == "file":
+        (base / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    return base
+
+
+@pytest.mark.parametrize("git", ["dir", "file", None], ids=["clone", "worktree", "no-git"])
+def test_root_inside_checkout_guard(tmp_path: Path, git: str | None) -> None:
+    # Builds its own tree so it does not depend on ROOT being a git working tree (#248):
+    # a `git archive` or unpacked sdist copy has no `.git`.
+    repo = _fake_checkout(tmp_path / "repo", git)
+    root = repo / "out" / "refs"
+    store = ReferenceStore(root, clock=clock(T0))
+    if git:
+        with pytest.raises(DossierError, match="checkout"):
+            store.open_dossier(REQ)
+        assert not root.exists()
+    else:
+        _, created = store.open_dossier(REQ)
+        assert created and root.is_dir()
+
+
+@pytest.mark.skipif(not (ROOT / ".git").exists(), reason="needs a git checkout (#248)")
+def test_root_inside_this_checkout_is_refused() -> None:
     store = ReferenceStore(ROOT / "out" / "refs-should-not-exist")
     with pytest.raises(DossierError, match="checkout"):
         store.open_dossier(REQ)

@@ -30,7 +30,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from musicascript.knowledge.bindings import ANALYSIS_TOOLS, known_algorithms, rule_index
-from musicascript.knowledge.models import Profile, Source, SourceRegistry
+from musicascript.knowledge.models import Claim, Profile, Source, SourceRegistry
 from musicascript.theory import normalize_style
 
 ENTRY_POINT_GROUP = "musicascript.profiles"
@@ -170,6 +170,26 @@ def load_profile_file(path: Path, issues: list[Issue]) -> Profile | None:
 
 
 # -------------------------------------------------------------- semantic checks
+# Highest confidence a claim may carry when none of its sources was read beyond the record.
+RECORD_ONLY_MAX_CONFIDENCE = "medium"
+# Start of the warning for a `status: established` claim with no consulted source (#255).
+RECORD_ONLY_ESTABLISHED_WARNING = "status 'established' rests on record-only sources"
+
+
+def record_only(claim: Claim, sources: Mapping[str, Source]) -> bool:
+    """True if every cited source is known and none was read where the claim cites it (#251).
+
+    `consulted: unknown` counts as record-only. `partial` counts as consulted only when the
+    citation's locator points inside the source's `read_parts`; otherwise it counts as
+    record-only (#255, see `Source.consulted_for`). A claim citing an unknown source id is
+    not judged here (that is reported separately).
+    """
+    cited = [(sources.get(c.id), c.locator) for c in claim.sources]
+    if any(s is None for s, _ in cited):
+        return False
+    return not any(s.consulted_for(loc) for s, loc in cited if s is not None)
+
+
 def check_profile(profile: Profile, sources: Mapping[str, Source], file: str) -> list[Issue]:
     """Cross-reference checks: sources, theory rules and their scope, algorithms."""
     issues: list[Issue] = []
@@ -187,6 +207,24 @@ def check_profile(profile: Profile, sources: Mapping[str, Source], file: str) ->
         for c in claim.sources:
             if c.id not in sources:
                 err(f"{base}.sources", f"unknown source id {c.id!r} (not in any source registry)")
+        rec_only = record_only(claim, sources)
+        if claim.confidence == "high" and rec_only:
+            err(
+                f"{base}.confidence",
+                "confidence 'high' needs at least one source whose text was consulted "
+                "(consulted: full, or partial with the locator inside read_parts); every cited "
+                f"source is record-only or unknown, so use at most {RECORD_ONLY_MAX_CONFIDENCE!r}",
+            )
+        if claim.status == "established" and rec_only:
+            issues.append(
+                Issue(
+                    "warning",
+                    file,
+                    f"{base}.status",
+                    f"{RECORD_ONLY_ESTABLISHED_WARNING}: every cited source is record-only or "
+                    "unknown (no text consulted where the claim cites it)",
+                )
+            )
         for b in claim.rules:
             where = f"{base}.rules.{b.rule}"
             ref = rules.get(b.rule)

@@ -75,8 +75,28 @@ sources:
     license: "terms as stated by the provider"
     retrieved: 2026-12-08     # date the source was actually accessed
     stored_in_repo: "no"      # or derived-data-only
+    consulted: partial        # full | partial | record-only | unknown (default)
+    read_parts: ["§1", "§2"]  # only with partial: the sections that were read
     notes: ...
 ```
+
+`consulted` (#251) says how much of the source was actually read:
+
+- `full` — the text was read.
+- `partial` — only some parts were read, named in `read_parts` as section numbers (`§1`
+  covers `§1`, `§1.4`, ...; not `§10`). `partial` counts as consulted for a claim **only when
+  that claim's locator points inside the part that was read**: every `§` section in the
+  citation's `locator` must lie inside a `read_parts` entry. Where the locator cannot be
+  checked against what was read — no `read_parts`, no locator, or a locator without a `§`
+  section — `partial` is treated as `record-only` (#255).
+- `record-only` — bibliographic record, contents list, abstract or publisher extract only.
+- `unknown` — nothing recorded; the default, and treated like `record-only`.
+
+Record what was actually done; never upgrade it without reading the text. In the built-in
+registry every value was derived from the entry's `notes` and its DATA_PROVENANCE row (a test
+checks the two agree). The same definition is used by validation, `profiles show`
+(`record_only_claims`) and the code (`Source.consulted_for` in
+`musicascript.knowledge.models`).
 
 Every source in the built-in registry must also have a row in
 [DATA_PROVENANCE.md](DATA_PROVENANCE.md) (a test checks this), and must not be
@@ -131,14 +151,40 @@ Dimensions: `melody`, `harmony`, `counterpoint`, `voice_leading`, `rhythm`, `met
 - a bound analysis tool is tuning- or style-scoped (e.g. `theory.harmony.analyze_harmony`:
   12-EDO, common-practice styles; `theory.posttonal.isorhythm_from_track`: medieval styles)
   and the profile's scope is missing or outside it — the same check as for rules;
+- a claim has `confidence: high` but no cited source was consulted where the claim cites it
+  (each is `record-only` / `unknown`, or `partial` with a locator outside `read_parts`); such
+  claims are capped at `medium` (#251);
 - an unknown `parent` or a parent cycle, duplicate claim ids, duplicate profile/source ids, bad YAML, structural
   errors (missing fields, unknown keys, bad patterns).
+
+## Validation (warnings)
+
+Warnings are printed by `profiles validate` (and `list`) but do not change the exit code.
+
+- an algorithm binding is `planned` only;
+- a claim has `status: established` but no cited source was consulted where the claim cites it
+  (same test as the `confidence: high` error above). The claim may be right, but nobody here
+  has read the text that establishes it (#255). Read a source, or lower the status.
+
+## Migrating a plugin pack (since #251 / PR #252)
+
+A plugin pack written before `consulted` existed has no `consulted` field on its sources, so
+every source is `unknown` and treated as record-only. Any claim with `confidence: high` in
+such a pack is now a validation **error**, and the whole pack fails `musica profiles validate`
+and `musica profiles list` (exit code 1). To fix it, for each source add the `consulted` level
+that matches what was actually read (`full`, `partial` with `read_parts`, or `record-only`).
+Where no cited source was really read, lower the claim to `confidence: medium` or `low`. Do
+not mark a source `full` to silence the error. Check the result with
+`musica profiles validate path/to/pack`.
 
 ## CLI
 
 ```bash
 uv run musica profiles list [--json]             # built-in + plugin profiles
-uv run musica profiles show <id>                 # profile + resolved sources (JSON)
+uv run musica profiles show <id>                 # profile + resolved sources (JSON);
+                                                 # each source shows `consulted`, and
+                                                 # `record_only_claims` lists claims whose
+                                                 # sources were all seen as records only
 uv run musica profiles validate                  # all built-in + plugin packs
 uv run musica profiles validate path/to/pack     # a pack directory
 uv run musica profiles validate p.yaml [--sources s.yaml]   # one profile (its pack's

@@ -63,7 +63,10 @@ Sources cited by knowledge profiles are also kept machine-readably in a source r
 [KNOWLEDGE_PROFILES.md](KNOWLEDGE_PROFILES.md)). Rules:
 
 - Each registry entry records id, type, title, author, year, publisher and/or URL,
-  license / usage terms and retrieval date.
+  license / usage terms, retrieval date and `consulted` (how much was actually read: `full`,
+  `partial`, `record-only` or `unknown`, #251). The built-in values follow the table above
+  and the notes below; `SRC-CUTHBERT-ARIZA-2010` has no recorded reading status and is
+  `unknown`. A claim whose sources are all `record-only`/`unknown` cannot be `confidence: high`.
 - Every id in the built-in registry must have a row in the table above with the same id; a
   test (`tests/test_knowledge_profiles.py`) fails otherwise.
 - `musica profiles validate` fails if any claim cites an id missing from the loaded registries.

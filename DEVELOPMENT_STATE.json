@@ -1,7 +1,7 @@
 {
   "project": "MusicaScript",
   "status": "IN_PROGRESS",
-  "updated_at": "2026-12-09T13:35:40+00:00",
+  "updated_at": "2026-12-09T20:58:04+00:00",
   "current_milestone": "M3/M4/M7",
   "loop": {
     "cadence": "5m (session cron)",
@@ -10,20 +10,20 @@
   },
   "locks": [
     {
-      "issue": "#48 DoD 13/14 licensed AU evidence (PR #242)",
+      "issue": "#250 release packaging",
       "worker": "subagent",
-      "branch": "feat/48-licensed-au-render",
-      "started_at": "2026-12-09T13:35:40+00:00",
-      "heartbeat": "2026-12-09T13:35:40+00:00",
-      "state": "approved; wording fix"
+      "branch": "chore/250-release-packaging",
+      "started_at": "2026-12-09T20:58:04+00:00",
+      "heartbeat": "2026-12-09T20:58:04+00:00",
+      "state": "coding"
     },
     {
-      "issue": "#243 auto provider never paid (PR #244)",
+      "issue": "#255 consultation follow-ups",
       "worker": "subagent",
-      "branch": "fix/243-auto-provider-free-only",
-      "started_at": "2026-12-09T13:35:40+00:00",
-      "heartbeat": "2026-12-09T13:35:40+00:00",
-      "state": "guide update, then review"
+      "branch": "fix/255-consultation-followups",
+      "started_at": "2026-12-09T20:58:04+00:00",
+      "heartbeat": "2026-12-09T20:58:04+00:00",
+      "state": "coding"
     }
   ],
   "issues": {
@@ -126,7 +126,13 @@
       "DoD 24-28 evidence + docs (PR #237)",
       "#211 items 1+3 root cause + probe positive control (PR #238)",
       "#236 evidence API DoD rows (PR #240)",
-      "#235 user guide (PR #241)"
+      "#235 user guide (PR #241)",
+      "#48 DoD 14 owned AU effect evidence (PR #242)",
+      "#243 auto provider never paid (PR #244)",
+      "#245 CLI output dirs + spec rows (PR #247)",
+      "#251 source consultation (PR #252)",
+      "#248 tests outside CI + music21 in CI (PR #253)",
+      "#249 stale DoD/README/state (PR #254)"
     ],
     "research_merged_pending_verification": [
       "#24 (PR #36 design notes; Live verification pending)"
@@ -155,7 +161,7 @@
     ]
   },
   "evidence": {
-    "tests": "main after PR #72: CI green; PR #70 head 868 passed (implementer), PR #64 779 passed (reviewer)",
+    "tests": "CI (python, ui, ui-e2e) green on main f650687 (PR #247); fresh clone 2026-12-09: pytest 3323 passed, 1 skipped, 20 deselected local_only (docs/evidence/26-reproducible-install.md); the 2 failures outside CI setup were fixed in PR #253 (music21 tests now run in CI)",
     "lint": "ruff check + format clean; mypy src clean",
     "first_render": {
       "source": "examples/hello.msc",
@@ -169,7 +175,7 @@
     "imslp_metadata": "External SSD only, collection finished exit 0 on 2026-12-09: Bach + Machaut, 1,278 works parsed, 184 redirects, 24,491 file records (21,248 score / 2,283 recording / 927 MIDI / 33 other); 24,406 metadata, 85 blocked_robots; 9 file pages missing on IMSLP; 0 fetch failures; 0 files stored (robots.txt disallows /images/); state 31.7 MB + cache 4.0 MB; verify bad=0; PRAGMA integrity_check ok",
     "spatial": "PR #51: ring8 rotating source 99.98% energy on target channel; constant power |Σg²−1| ≤ 4.4e-16; distance 1/max(r,1m) (-6.02 dB/doubling); legacy fixtures bit-identical on macOS",
     "sample_analysis": "PR #53: synthetic-signal measurements in docs/SAMPLE_ANALYSIS.md; 8ch/192k/60s FLAC peak RSS 505 MB (was 2.4 GB)",
-    "ir_schema": "0.4.0 on main (audio material, PR #64); 0.5.0 pending in PR #70 (form, note params)",
+    "ir_schema": "0.6.0 on main (SCHEMA_VERSION in src/musicascript/ir/models.py; 0.5.0 -> 0.6.0 meta string lists, PR #122 (#111)); migrations registered from 0.1.0 (docs/MUSIC_IR_SPEC.md, schemas/music-ir-0.6.0.json)",
     "composer_profiles": "Machaut + Bach (6 profiles, 13 verified sources) merged in PR #65; Bach chorale stats reproducible from music21 10.5.2 (--check)"
   },
   "environment": {

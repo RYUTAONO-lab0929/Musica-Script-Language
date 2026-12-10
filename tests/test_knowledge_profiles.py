@@ -27,7 +27,11 @@ from musicascript.knowledge import (
     register_algorithm,
     validate_path,
 )
-from musicascript.knowledge.loader import KnowledgeError, builtin_pack_dir
+from musicascript.knowledge.loader import (
+    RECORD_ONLY_ESTABLISHED_WARNING,
+    KnowledgeError,
+    builtin_pack_dir,
+)
 from musicascript.knowledge.schema import schema_files
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -333,9 +337,12 @@ def test_cli_validate_fixture_and_errors(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["profiles", "validate", str(FIX)]) == 0
-    # the built-in pack (#17) is loaded too; only the fixture's planned-algorithm warning
-    out_text = capsys.readouterr().out
-    assert "profiles: ok (" in out_text and "0 errors, 1 warnings)" in out_text
+    # the built-in pack (#17) is loaded too; besides the fixture's planned-algorithm warning
+    # only the built-in pack's established-but-record-only warnings (#255) are reported
+    out = capsys.readouterr()
+    n_rec = out.err.count(RECORD_ONLY_ESTABLISHED_WARNING)
+    assert n_rec > 0 and "planned only" in out.err
+    assert "profiles: ok (" in out.out and f"0 errors, {n_rec + 1} warnings)" in out.out
     # single file: sources.yaml and sibling profiles (for `parent`) of its pack are discovered
     assert main(["profiles", "validate", str(TONAL)]) == 0
     out = capsys.readouterr()

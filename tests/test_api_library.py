@@ -26,7 +26,7 @@ from musicascript.api.library import (
     evidence_refs,
 )
 from musicascript.knowledge import load_catalog
-from musicascript.knowledge.loader import builtin_pack_dir
+from musicascript.knowledge.loader import RECORD_ONLY_ESTABLISHED_WARNING, builtin_pack_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 FAKE_KEY = "sk-test-not-a-real-key-0123456789"
@@ -123,7 +123,11 @@ def test_profile_detail_sources_are_the_registry_entries(client: TestClient) -> 
             assert s["retrieved"] == reg.retrieved.isoformat()
             assert s["cited_by"]
         assert d["file"] == f"builtin:musicascript/profiles/{lp.file.name}"
-        assert d["issues"] == []
+        # only the #255 warnings on established claims resting on record-only sources
+        assert all(
+            i["level"] == "warning" and RECORD_ONLY_ESTABLISHED_WARNING in i["message"]
+            for i in d["issues"]
+        ), d["issues"]
         assert d["profile"]["id"] == pid
     bach = client.get("/profiles/composer.bach").json()
     assert bach["children"] == ["composer.bach.chorales", "composer.bach.fugue"]

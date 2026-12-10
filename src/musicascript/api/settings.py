@@ -11,7 +11,7 @@ from musicascript.lang.parser import MAX_SOURCE_BYTES
 
 from .library import default_evidence_dir
 
-# IPv6 loopback is not offered: Starlette's Host check cannot parse "[::1]:port".
+# IPv6 loopback ("[::1]") is not offered; only these two names are trusted Host values.
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 
 # Providers that call an LLM. A request alone can never enable them: the server operator must

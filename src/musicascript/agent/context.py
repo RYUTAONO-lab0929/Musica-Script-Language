@@ -77,7 +77,12 @@ def _source(sources: dict[str, Any], sid: str, locator: str | None) -> dict[str,
         "title": s.title,
         "year": s.year,
         "consulted": s.consulted,  # full | partial | record-only | unknown (#251)
+        # #259: whether the text was read where THIS citation points (`Source.consulted_for`),
+        # so `partial` never reaches the model without saying which parts were read
+        "consulted_at_locator": s.consulted_for(locator),
     }
+    if s.consulted == "partial":
+        d["read_parts"] = list(s.read_parts)
     if s.author:
         d["author"] = list(s.author)
     if locator:

@@ -19,7 +19,7 @@ historian ─▶ theorist ─▶ orchestrator ─▶ sound designer ─▶ perfo
 
 | Role | Structured input | Output model | Deterministic check on the hand-off |
 |---|---|---|---|
-| historian | request, knowledge-profile claims with sources (bibliographic data), status, confidence, limitations | `HistorianBrief` | claim ids not in the input are removed (`rejected_claim_ids`) |
+| historian | request, knowledge-profile claims with sources (bibliographic data, `consulted`, per-citation `consulted_at_locator`, and `read_parts` for `partial` sources, #259), status, confidence, limitations | `HistorianBrief` | claim ids not in the input are removed (`rejected_claim_ids`) |
 | theorist | historian brief, registered rulesets with scope | `TheoryPlan` | unknown ruleset → `generic.ranges`; scope mismatch at validation → fallback recorded |
 | orchestrator | theory plan, instrument kinds, asset search results (id, name, score, measured-descriptor explanation; never paths) | `OrchestrationPlan` | asset ids not in the search results are removed |
 | sound designer | orchestration, device catalogue from `lang.stdlib.DEVICES`, chosen asset metadata | `SoundDesign` | unknown kinds/params removed, out-of-range values and unsearched assets reported |

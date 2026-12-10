@@ -121,11 +121,24 @@ def test_one_consulted_source_allows_high(tmp_path: Path) -> None:
         ("§2", True),
         ("§2.5.9", True),
         ("§2.1, §2.4", True),
-        ("§2.4, Figs 2.4.1-2.4.2", True),  # figures beside a § section need no § of their own
+        ("§2; §2.3", True),
+        ("§ 2.4", True),
         ("§20", False),  # §2 does not cover §20
         ("§1", False),
         ("§2.1, §3", False),  # every cited section must be inside what was read
         ("p. 12", False),  # cannot be checked against what was read
+        # #259: ranges and mixed locators cannot be checked either, so they are record-only
+        ("§2–3", False),
+        ("§2-3", False),
+        ("§2 – 3", False),
+        ("§2.1–2.4", False),
+        ("§§2-3", False),
+        ("§§2.1, 2.2", False),
+        ("ch. 3, §2.2", False),
+        ("§2.2, p. 14", False),
+        ("§2.4, Figs 2.4.1-2.4.2", False),
+        ("§2.4, Table 1", False),
+        ("§2,", False),
         ("", False),
         (None, False),
     ],
@@ -144,6 +157,13 @@ def test_locator_within_read_parts(locator: str | None, inside: bool) -> None:
         ('[{id: TEST-0004, locator: "ch. 2"}]', False),  # no § section: cannot be checked
         ('[{id: TEST-0005, locator: "§1"}]', False),  # the parts read are not recorded
         ('[{id: TEST-0005, locator: "§1"}, {id: TEST-0001}]', True),
+        # #259: a range or a mixed locator is record-only even when it starts inside §2
+        ('[{id: TEST-0004, locator: "§2–3"}]', False),
+        ('[{id: TEST-0004, locator: "§2-3"}]', False),
+        ('[{id: TEST-0004, locator: "§§2-3"}]', False),
+        ('[{id: TEST-0004, locator: "ch. 3, §2.2"}]', False),
+        ('[{id: TEST-0004, locator: "§2.4, Figs 2.4.1-2.4.2"}]', False),
+        ('[{id: TEST-0004, locator: "§2-3"}, {id: TEST-0001}]', True),
     ],
 )
 def test_partial_counts_only_inside_the_part_read(
@@ -298,14 +318,33 @@ def test_builtin_partial_sources_follow_the_rule() -> None:
     cat = load_catalog(plugins=False)
     clarke, midya = cat.sources["SRC-CLARKE-2024"], cat.sources["SRC-MIDYA-2015"]
     assert clarke.consulted == "partial" and clarke.read_parts == ["§1", "§2", "§4"]
-    assert clarke.consulted_for("§1.4, Figs 1.4.1-1.4.2") and not clarke.consulted_for("§3.1")
+    assert clarke.consulted_for("§1.4") and not clarke.consulted_for("§3.1")
+    assert not clarke.consulted_for("§1.4, Figs 1.4.1-1.4.2")  # mixed locator (#259)
+    assert not clarke.consulted_for("§1–2") and not clarke.consulted_for("§§1-2")
     assert midya.consulted == "partial" and not midya.read_parts
     assert not midya.consulted_for("§1")
     for lp in cat.profiles.values():
         for _, c in lp.profile.claims():
             for ref in c.sources:
                 if ref.id == "SRC-CLARKE-2024":
-                    assert clarke.consulted_for(ref.locator), (lp.profile.id, c.id, ref.locator)
+                    key = (lp.profile.id, c.id, ref.locator)
+                    assert clarke.consulted_for(ref.locator) is (key not in CLARKE_MIXED), key
+
+
+# The only built-in Clarke citation whose locator mixes a § section with other parts (#259).
+# It counts as record-only; the claim stays consulted through SRC-SRINIVASAMURTHY-2017 (full).
+CLARKE_MIXED = {("culture.hindustani", "common-tals", "§1.4, Figs 1.4.1-1.4.2")}
+
+
+def test_mixed_locator_claim_keeps_a_consulted_source() -> None:
+    cat = load_catalog(plugins=False)
+    ((pid, cid, _),) = CLARKE_MIXED
+    claim = next(c for _, c in cat.profiles[pid].profile.claims() if c.id == cid)
+    assert claim.confidence == "high" and not record_only(claim, cat.sources)
+    assert any(
+        cat.sources[r.id].consulted == "full" and cat.sources[r.id].consulted_for(r.locator)
+        for r in claim.sources
+    )
 
 
 def test_builtin_pack_still_valid_and_record_only_claims_are_not_high() -> None:

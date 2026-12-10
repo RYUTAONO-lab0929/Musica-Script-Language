@@ -16,6 +16,9 @@ uv run musica compose-team "A short original piece of about 30 seconds, 2/4 or 4
 Asset registry: none exists on this machine, so the orchestrator got
 `asset_search.consulted = false` (no assets used).
 
+> Note (2026-12-10, #259): since PR #258 (#255) this key is named
+> `asset_search.consulted_material_search`; the record above keeps the name used at the time.
+
 ## Result (report.json)
 
 | Field | Value |

@@ -19,8 +19,12 @@ MAX_PENDING_OUT = 4 * 1024 * 1024
 # A connection must send its first complete line within this many seconds, and is closed after
 # this long without any complete line, so idle (unauthenticated) sockets cannot hold the
 # MAX_CLIENTS slots.
+# Both deadlines apply even while a reply is still queued. A client that stops reading is closed
+# once nothing of its pending reply could be sent for SEND_STALL_TIMEOUT seconds, so a token
+# holder that never reads cannot keep a slot either.
 FIRST_LINE_TIMEOUT = 3.0
 IDLE_TIMEOUT = 120.0
+SEND_STALL_TIMEOUT = 30.0
 
 
 class _Client:
@@ -30,6 +34,7 @@ class _Client:
         self.last_line = None  # time of the last complete line
         self.inbuf = b""
         self.outbuf = b""
+        self.send_progress = now  # last time outbuf was empty or a send made progress
         self.eof = False  # the peer will send nothing more
         self.closing = False  # close once outbuf is flushed
 
@@ -41,6 +46,7 @@ class BridgeServer:
         self.clock = clock if clock is not None else time.monotonic
         self.first_line_timeout = FIRST_LINE_TIMEOUT
         self.idle_timeout = IDLE_TIMEOUT
+        self.send_stall_timeout = SEND_STALL_TIMEOUT
         self.dispatcher = dispatcher
         self.host = host
         self.port = port
@@ -113,6 +119,11 @@ class BridgeServer:
             if len(client.inbuf) > MAX_REQUEST_BYTES + 1 and b"\n" not in client.inbuf:
                 return  # oversized line: handled in _dispatch
 
+    def _queue(self, client, data):
+        if not client.outbuf:
+            client.send_progress = self.clock()  # the stall clock starts with the first byte
+        client.outbuf += data
+
     def _dispatch(self, client, budget):
         while budget > 0 and not client.closing:
             nl = client.inbuf.find(b"\n")
@@ -121,14 +132,14 @@ class BridgeServer:
                     # never buffer more than one maximal request; answer and close
                     line, client.inbuf = client.inbuf, b""
                     response, _ = self.dispatcher.handle_line(line)
-                    client.outbuf += encode(response)
+                    self._queue(client, encode(response))
                     client.closing = True
                 return budget
             line, client.inbuf = client.inbuf[:nl], client.inbuf[nl + 1 :]
             budget -= 1
             client.last_line = self.clock()
             response, close = self.dispatcher.handle_line(line.rstrip(b"\r"))
-            client.outbuf += encode(response)
+            self._queue(client, encode(response))
             if close or len(client.outbuf) > MAX_PENDING_OUT:
                 client.closing = True
                 client.inbuf = b""
@@ -145,6 +156,8 @@ class BridgeServer:
                 client.closing = True
                 return
             client.outbuf = client.outbuf[sent:]
+            if sent:
+                client.send_progress = self.clock()
 
     def _expired(self, client):
         now = self.clock()
@@ -152,15 +165,21 @@ class BridgeServer:
             return now - client.opened > self.first_line_timeout
         return now - client.last_line > self.idle_timeout
 
+    def _stalled(self, client):
+        return bool(client.outbuf) and self.clock() - client.send_progress > self.send_stall_timeout
+
     def _service(self, client, budget):
         if not (client.closing or client.eof):
             self._read(client)
         budget = self._dispatch(client, budget)
         if client.eof and b"\n" not in client.inbuf:
             client.closing = True
-        if not client.closing and not client.outbuf and self._expired(client):
-            client.closing = True
+        if not client.closing and self._expired(client):
+            client.closing = True  # whatever is queued is still flushed, within the stall limit
         self._write(client)
+        if self._stalled(client):
+            client.outbuf = b""  # the peer stopped reading: drop the reply and free the slot
+            client.closing = True
         if client.closing and not client.outbuf:
             self._close(client)
         return budget

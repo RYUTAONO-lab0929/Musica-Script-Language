@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import os
 import socket
 import stat
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from .types import (
     DEFAULT_PORT,
@@ -39,6 +40,11 @@ from .types import (
     TrackRef,
     UnsupportedError,
 )
+
+_T = TypeVar("_T")
+# What a malformed reply can raise while its fields are read (`float(10**400)` and
+# `int(float("inf"))` raise OverflowError).
+_SHAPE_ERRORS = (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError)
 
 LOOPBACK = "127.0.0.1"
 MAX_RESPONSE_BYTES = 1024 * 1024  # same limit as the bridge
@@ -157,6 +163,21 @@ def _error(code: str, message: str) -> BridgeError:
     return _ERRORS.get(code, BridgeError)(message, code)
 
 
+def _no_constant(name: str) -> Any:
+    """`parse_constant` hook: the bridge never sends NaN or Infinity (it encodes with
+    allow_nan=False), so a reply that has them is a protocol error."""
+    raise BridgeError(f"the bridge sent {name}, which is not valid JSON", "protocol")
+
+
+def _finite_float(text: str) -> float:
+    """`parse_float` hook: a number too large for a float (e.g. `1e999`) would decode as
+    infinity, which the bridge never sends."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise BridgeError("the bridge sent a number out of range", "protocol")
+    return value
+
+
 def _obj(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -237,7 +258,11 @@ class BridgeBackend:
                 f"the connection to the bridge broke ({type(e).__name__})", "closed"
             ) from None
         try:
-            resp = json.loads(self._readline().decode("utf-8"))
+            resp = json.loads(
+                self._readline().decode("utf-8"),
+                parse_constant=_no_constant,
+                parse_float=_finite_float,
+            )
         except (UnicodeDecodeError, ValueError):
             raise BridgeError("the bridge sent invalid JSON", "protocol") from None
         if not isinstance(resp, dict) or resp.get("id") not in (req_id, None):
@@ -250,6 +275,17 @@ class BridgeBackend:
         if code == "auth":
             self.close()
         raise _error(code, str(err.get("message", "the bridge refused the command")))
+
+    def _reply(
+        self, cmd: str, args: dict[str, Any] | None, parse: Callable[[dict[str, Any]], _T]
+    ) -> _T:
+        """`call`, then read the result with `parse`. A result that lacks a field or has one of
+        the wrong type is a protocol error (so the runner aborts with a report), not a crash."""
+        r = self.call(cmd, args)
+        try:
+            return parse(r)
+        except _SHAPE_ERRORS:
+            raise BridgeError(f"the bridge sent a malformed reply to {cmd}", "protocol") from None
 
     # ---------------------------------------------------------------- LiveBackend
     def connect(self, token: str | None = None, test_set: TestSetMarker | None = None) -> LiveInfo:
@@ -266,6 +302,10 @@ class BridgeBackend:
         if self._sock is None:
             self._open()
         r = self.call("hello")
+        try:
+            protocol = int(r.get("protocol", 0))
+        except _SHAPE_ERRORS:
+            raise BridgeError("the bridge sent a malformed reply to hello", "protocol") from None
         guard = _obj(r.get("test_set"))
         ok = guard.get("ok") is True
         code = str(guard.get("code", ""))
@@ -278,7 +318,7 @@ class BridgeBackend:
             ok, reason = False, "unexpected sentinel track name"
         return LiveInfo(
             live_version=r.get("live_version") if isinstance(r.get("live_version"), str) else None,
-            protocol=int(r.get("protocol", 0)),
+            protocol=protocol,
             test_set_ok=ok,
             test_set_reason=reason,
             file_name=file_name if isinstance(file_name, str) else None,
@@ -294,59 +334,70 @@ class BridgeBackend:
         return Capabilities.from_dict(self.call("capabilities"))
 
     def set_tempo(self, bpm: float) -> float:
-        return float(self.call("set_tempo", {"bpm": bpm})["bpm"])
+        return self._reply("set_tempo", {"bpm": bpm}, lambda r: float(r["bpm"]))
 
     def set_signature(self, num: int, den: int) -> tuple[int, int]:
-        r = self.call("set_signature", {"numerator": num, "denominator": den})
-        return int(r["numerator"]), int(r["denominator"])
+        return self._reply(
+            "set_signature",
+            {"numerator": num, "denominator": den},
+            lambda r: (int(r["numerator"]), int(r["denominator"])),
+        )
 
     def create_track(self, kind: TrackKind, name: str) -> TrackRef:
         if kind == "return":
             raise UnsupportedError("return tracks are not supported by the bridge", "unsupported")
-        return _track(self.call("create_track", {"kind": kind, "name": name})["track"])
+        return self._reply(
+            "create_track", {"kind": kind, "name": name}, lambda r: _track(r["track"])
+        )
 
     def insert_device(self, track: TrackRef, device: DeviceSpec) -> DeviceRef:
-        r = self.call("insert_device", {"track": track.to_wire(), "device": device.name})
-        d = r["device"]
-        return DeviceRef(track=_track(d["track"]), index=int(d["index"]), name=str(d["name"]))
+        def parse(r: dict[str, Any]) -> DeviceRef:
+            d = r["device"]
+            return DeviceRef(track=_track(d["track"]), index=int(d["index"]), name=str(d["name"]))
+
+        return self._reply(
+            "insert_device", {"track": track.to_wire(), "device": device.name}, parse
+        )
 
     def list_params(self, device: DeviceRef) -> list[ParamInfo]:
-        r = self.call("list_params", {"device": device.to_wire()})
-        return [
-            ParamInfo(
-                index=int(p["index"]),
-                name=str(p["name"]),
-                value=float(p["value"]),
-                min=float(p["min"]),
-                max=float(p["max"]),
-                is_quantized=bool(p.get("is_quantized", False)),
-            )
-            for p in r["params"]
-        ]
+        def parse(r: dict[str, Any]) -> list[ParamInfo]:
+            return [
+                ParamInfo(
+                    index=int(p["index"]),
+                    name=str(p["name"]),
+                    value=float(p["value"]),
+                    min=float(p["min"]),
+                    max=float(p["max"]),
+                    is_quantized=bool(p.get("is_quantized", False)),
+                )
+                for p in r["params"]
+            ]
+
+        return self._reply("list_params", {"device": device.to_wire()}, parse)
 
     def set_param(self, device: DeviceRef, name: str, value: float) -> float:
-        r = self.call("set_param", {"device": device.to_wire(), "name": name, "value": value})
-        return float(r["value"])
+        args = {"device": device.to_wire(), "name": name, "value": value}
+        return self._reply("set_param", args, lambda r: float(r["value"]))
 
     def create_midi_clip(
         self, track: TrackRef, start_beat: float, length_beats: float, notes: Sequence[LiveNote]
     ) -> ClipRef:
-        r = self.call(
-            "create_midi_clip",
-            {
-                "track": track.to_wire(),
-                "start": start_beat,
-                "length": length_beats,
-                "notes": [n.to_wire() for n in notes],
-            },
-        )
-        count = r.get("note_count")
-        return ClipRef(
-            track=track,
-            start_beat=float(r["clip"]["start"]),
-            length_beats=float(r["clip"]["length"]),
-            note_count=count if isinstance(count, int) else None,
-        )
+        def parse(r: dict[str, Any]) -> ClipRef:
+            count = r.get("note_count")
+            return ClipRef(
+                track=track,
+                start_beat=float(r["clip"]["start"]),
+                length_beats=float(r["clip"]["length"]),
+                note_count=count if isinstance(count, int) else None,
+            )
+
+        args = {
+            "track": track.to_wire(),
+            "start": start_beat,
+            "length": length_beats,
+            "notes": [n.to_wire() for n in notes],
+        }
+        return self._reply("create_midi_clip", args, parse)
 
     def create_audio_clip(self, track: TrackRef, asset_path: Path, start_beat: float) -> ClipRef:
         raise UnsupportedError("arrangement audio clips are not in bridge v1", "unsupported")
@@ -355,11 +406,11 @@ class BridgeBackend:
         raise UnsupportedError("automation writing is not in bridge v1", "unsupported")
 
     def set_output_routing(self, track: TrackRef, target: str) -> str:
-        r = self.call("set_output_routing", {"track": track.to_wire(), "target": target})
-        return str(r["output"])
+        args = {"track": track.to_wire(), "target": target}
+        return self._reply("set_output_routing", args, lambda r: str(r["output"]))
 
     def undo(self) -> bool:
-        return bool(self.call("undo")["undone"])
+        return self._reply("undo", None, lambda r: bool(r["undone"]))
 
 
 # --------------------------------------------------------------------------- fake

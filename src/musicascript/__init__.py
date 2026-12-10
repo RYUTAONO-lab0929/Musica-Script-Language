@@ -6,7 +6,7 @@ from importlib.metadata import version as _distribution_version
 # `[project].version` in pyproject.toml is the single source of the package version; it reaches
 # `__version__` through the installed package metadata. This copy is used only when the package
 # is not installed (e.g. `PYTHONPATH=src`); tests/test_version.py fails if the two disagree.
-_SOURCE_VERSION = "0.1.0"
+_SOURCE_VERSION = "1.0.0"
 
 
 def _package_version() -> str:

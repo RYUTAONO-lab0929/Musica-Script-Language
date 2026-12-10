@@ -4,12 +4,13 @@
 AI agents program musical thought, compositional principles, tuning, sound design and space — and
 render the result to real audio without depending on MIDI or any particular DAW.
 
-> Status: **pre-release** (v1.0.0 is not released yet). Text → AST → Music IR → audio works end-to-end with the
+> Status: **v1.0.0**. Text → AST → Music IR → audio works end-to-end with the
 > built-in DSP runtime, together with the theory engine, six knowledge profiles, exports, the AI agents, the local API
 > and the UI. An owned commercial audio effect (AU) has rendered on a real machine through the sandboxed plugin worker
 > ([evidence](docs/evidence/13-14-licensed-plugins.md)); commercial instruments and the Ableton Live link are not
-> verified yet. See
-> [Definition of Done](docs/DEFINITION_OF_DONE.md), [ROADMAP](docs/ROADMAP.md) and the GitHub Issues.
+> verified yet, and the plugin runtime is macOS-only. See the known limitations in the [CHANGELOG](CHANGELOG.md),
+> the [final report](docs/FINAL_REPORT.md), the [Definition of Done](docs/DEFINITION_OF_DONE.md),
+> [ROADMAP](docs/ROADMAP.md) and the GitHub Issues.
 
 ## What works today (verified by tests)
 

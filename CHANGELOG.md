@@ -7,6 +7,31 @@ pull requests (or, where noted, issues) on GitHub.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
+### Known limitations
+
+- **Commercial instruments are not verified (DoD 13).** No owned commercial AU instrument has
+  rendered through MusicaScript, because no installed AU instrument is sandbox-safe (declares
+  `sandboxSafe = true`), and AudioToolbox will not open the others under `sandbox-exec`
+  ([evidence](docs/evidence/13-14-licensed-plugins.md); #48, #211).
+- **The Ableton Live integration is not implemented or verified (DoD 15).** It waits for a
+  dedicated empty Live 12 test Set from the user (#24, #25).
+- **Commercial effects are verified (DoD 14).** An owned (user-licensed) commercial AU effect
+  rendered a MusicaScript piece through the sandboxed plugin worker, with no fallbacks
+  ([evidence](docs/evidence/13-14-licensed-plugins.md)).
+- **The plugin runtime is macOS-only.** The AU backend needs macOS, the plugin sandbox
+  (`sandbox-exec`) exists only on macOS, and every measured plugin run was on macOS. On Linux
+  the VST3 backend has no write or network sandbox, only an allow-listed environment and a
+  temporary HOME ([user guide §7](docs/USER_GUIDE.md#7-local-samples-and-plugins)).
+- The plugin sandbox protects against accidents, not against malicious plugins: a plugin is
+  native code running as you. Some licensed third-party plugins hang under the sandbox (#211).
+- Exports have format limits ([user guide §6](docs/USER_GUIDE.md#6-exports-and-their-limits)):
+  MIDI carries notes only, with no program changes; MusicXML is quantised to a 32nd-note grid
+  with no tuplets; MEI covers only pieces on the 12-semitone grid; PDF needs an engraver you
+  installed yourself (MuseScore, or LilyPond with musicxml2ly). Sounds that are not notes are
+  never in a score.
+
 ### Added
 
 - Language and compiler: the v0.1 vertical slice, MusicaScript to Music IR to WAV (#34);
@@ -55,6 +80,7 @@ pull requests (or, where noted, issues) on GitHub.
 
 ### Changed
 
+- The package version is 1.0.0; `musica --version` prints `musica 1.0.0` (issue #33).
 - The sdist now carries only the package source, tests, schemas, examples, demos, docs and
   licences; agent state, CI config and the `ui/` app are left out (issue #250).
 - Provider `auto` never picks a paid API (#244).

@@ -40,4 +40,4 @@
 | 27 | README and user docs | done (README, ARCHITECTURE, LANGUAGE_SPEC, MUSIC_IR_SPEC match the code after fixes; user guide PR #241, #235 — [evidence](evidence/27-docs-review.md)) |
 | 28 | Issue consistency | done (status labels, follow-up references, ROADMAP checked and fixed — [evidence](evidence/28-issue-consistency.md)) |
 | 29 | Independent final review | done (first review 2026-12-10 found #248–#251, fixed by PR #252, #253, #254, #257 with follow-ups #258, #260; re-check of main 7dfcf98 passed; doc fixes #261 — [evidence](evidence/29-final-review.md)) |
-| 30 | GitHub Release v1.0.0 | not started (#33) |
+| 30 | GitHub Release v1.0.0 | done ([v1.0.0](https://github.com/RYUTAONO-lab0929/Musica-Script-Language/releases/tag/v1.0.0), tag at 302a62a, PR #263; released with DoD 13 and 15 as known limitations — [evidence](evidence/30-github-release.md)) |
